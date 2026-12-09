@@ -1,0 +1,3 @@
+# Architecture (proposed)
+
+Local-first CLI -> pipeline runner -> adapters -> verifier -> assertions -> reporters. Core owns typed artifacts and observations; CLI owns arguments and exit codes. Use c2patool behind a replaceable interface; invoke without shell, with timeout and bounded output. Capture tool version, asset SHA-256, trust policy and raw diagnostics. Separate presence, integrity, signer trust and execution status. Only attribute loss to an observed transition; black-box tests cannot identify hidden nodes. Support linear pipelines first, then branching. Reports must escape untrusted metadata. No network retrieval by default; isolate media parsing and enforce resource limits. No production signing, compliance certification or hosted service in MVP.
