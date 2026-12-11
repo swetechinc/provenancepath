@@ -36,7 +36,7 @@ const fixturesInput = z
   .object({
     fixtures: z.string().describe("Folder made by `provenancepath fixtures`; must hold index.json."),
     cases: z.array(z.string()).optional(),
-    formats: z.array(z.enum(["jpeg", "png", "webp"])).optional(),
+    formats: z.array(z.enum(["jpeg", "png", "webp", "avif"])).optional(),
   })
   .strict();
 
@@ -57,7 +57,7 @@ const sharpStep = z
       .strict()
       .optional(),
     rotate: z.number().optional(),
-    format: z.enum(["jpeg", "png", "webp"]).optional(),
+    format: z.enum(["jpeg", "png", "webp", "avif"]).optional(),
     quality: z.number().int().min(1).max(100).optional(),
     keepMetadata: z.boolean().optional(),
   })
@@ -165,8 +165,10 @@ export const configSchema = z
     version: z.literal(1),
     trust: z
       .object({
-        anchors: z.string().optional(),
-        allowedList: z.string().optional(),
+        /** PEM files of trust anchors, e.g. the C2PA trust list. One path or several. */
+        anchors: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+        /** PEM files of end-entity certificates to accept directly. */
+        allowedList: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
       })
       .strict()
       .optional(),

@@ -8,13 +8,26 @@
  * by explicit rules (see verdict.ts).
  */
 
-export type MediaFormat = "jpeg" | "png" | "webp" | "unknown";
+export type MediaFormat = "jpeg" | "png" | "webp" | "avif" | "heic" | "gif" | "tiff" | "svg" | "mp4" | "unknown";
 
 export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
   jpeg: "image/jpeg",
   png: "image/png",
   webp: "image/webp",
+  avif: "image/avif",
+  heic: "image/heic",
+  gif: "image/gif",
+  tiff: "image/tiff",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
 };
+
+/**
+ * Formats whose container ProvenancePath parses byte by byte (structure, essence
+ * hash, store location). Other known formats are verified by the C2PA engine
+ * alone, and their carrier report says so.
+ */
+export const DEEP_FORMATS = ["jpeg", "png", "webp", "avif", "heic", "mp4"] as const satisfies readonly MediaFormat[];
 
 /** Where the credential lives, if anywhere. */
 export type Presence = "embedded" | "remote" | "none";
@@ -48,6 +61,8 @@ export interface ActionSummary {
   action: string;
   digitalSourceType?: string;
   softwareAgent?: string;
+  /** Free-text description, e.g. "AI Generated Image". Not machine-readable disclosure. */
+  description?: string;
 }
 
 export interface IngredientSummary {
@@ -59,6 +74,8 @@ export interface IngredientSummary {
   /** Hash of the ingredient asset, as recorded by the signer (base64, algorithm-specific). */
   hash?: string;
   validationState?: string;
+  /** Failure codes the engine reported for this ingredient's own manifest. */
+  failures?: string[];
 }
 
 export interface ManifestSummary {
@@ -98,6 +115,14 @@ export interface VerificationResult {
   manifests?: ManifestSummary[];
   codes: ValidationCodes;
   remoteUrl?: string;
+  /**
+   * Problems with the signing certificate rather than with the bytes, such as
+   * "expired" or "revoked". The bindings can still hold (integrity valid), but
+   * the credential is not acceptable, so trust is reported as untrusted.
+   */
+  credentialProblems?: string[];
+  /** Ingredients whose own manifests failed validation. The active manifest can still be valid. */
+  ingredientProblems?: Array<{ title?: string; manifest?: string; failures: string[] }>;
   /** Set when the engine could not evaluate the asset. */
   error?: string;
   unsupported?: boolean;
@@ -132,6 +157,12 @@ export interface CarrierReport {
   essenceSha256: string | null;
   wellFormed: boolean;
   problems: string[];
+  /**
+   * Set when ProvenancePath does not parse this container byte by byte (GIF,
+   * TIFF, SVG). The C2PA engine still verifies it; structure, essence hash and
+   * store location are then not available.
+   */
+  limited?: string;
   structure: StructureUnit[];
   c2pa: {
     present: boolean;

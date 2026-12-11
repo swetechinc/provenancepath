@@ -10,8 +10,13 @@ export type DisclosureClass = "ai-generated" | "ai-modified" | "synthetic" | "ca
 
 export interface Disclosure {
   class: DisclosureClass;
-  /** Where the answer came from. */
-  basis: "active-manifest" | "ingredient-chain" | "none";
+  /**
+   * Where the answer came from. "free-text" means no IPTC digital source type
+   * was declared and only an action's description or software agent names AI:
+   * a person can read it, but a platform looking for the machine-readable
+   * label will not find one.
+   */
+  basis: "active-manifest" | "ingredient-chain" | "free-text" | "none";
   /** IPTC digital source type codes (short form) behind the answer. */
   sourceTypes: string[];
   /** Whether the signer chains to the active trust policy. A class from an untrusted signer is a claim, not a fact. */
@@ -117,7 +122,30 @@ export function classifyDisclosure(v: VerificationResult): Disclosure {
       reason: "inherited from an ingredient; tools that read only the active manifest will not show it",
     };
   }
+  const hint = freeTextAiHint([active, ...(v.manifests ?? [])]);
+  if (hint) {
+    return {
+      class: hint.action === "c2pa.created" ? "ai-generated" : "ai-modified",
+      basis: "free-text",
+      sourceTypes: [],
+      trusted,
+      reason: `no IPTC digital source type is declared; only free text says ${JSON.stringify(hint.text)}, which tools that read the machine-readable label will miss`,
+    };
+  }
   return { class: "unknown", basis: "none", sourceTypes: [], trusted, reason: "the credential declares no digital source type" };
+}
+
+const AI_WORDS = /\b(ai[- ]generated|generated (by|with) ai|generative ai|artificial intelligence|dall[·.\- ]?e|midjourney|firefly|stable diffusion|imagen|gemini|image creator|sora)\b/i;
+
+/** A description or software agent that names AI, for credentials that carry no IPTC source type. */
+export function freeTextAiHint(manifests: Array<ManifestSummary | undefined>): { text: string; action: string } | undefined {
+  for (const m of manifests) {
+    for (const a of m?.actions ?? []) {
+      if (a.action !== "c2pa.created" && a.action !== "c2pa.edited") continue;
+      for (const text of [a.description, a.softwareAgent]) if (text && AI_WORDS.test(text)) return { text, action: a.action };
+    }
+  }
+  return undefined;
 }
 
 export interface LineageCheck {

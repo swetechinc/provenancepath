@@ -128,27 +128,46 @@ async function resolveSigner(loaded: LoadedConfig, step: Extract<PipelineConfig[
   };
 }
 
-/** Trust anchors come from the config, or from the fixture index when the config names none. */
+const list = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
+
+/**
+ * Trust anchors come from the config and from the fixture index. Both are used
+ * when both exist, so one run can check real files against the C2PA trust list
+ * and generated fixtures against their throwaway test CA.
+ */
 export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; source: TrustSource }> {
   const t = loaded.config.trust;
-  if (t?.anchors || t?.allowedList) {
-    return {
-      ...(t.anchors ? { anchors: await readFile(resolve(loaded.baseDir, t.anchors), "utf8") } : {}),
-      ...(t.allowedList ? { allowedList: await readFile(resolve(loaded.baseDir, t.allowedList), "utf8") } : {}),
-      source: { kind: "config", ...(t.anchors ? { anchors: t.anchors } : {}), ...(t.allowedList ? { allowedList: t.allowedList } : {}) },
-    };
-  }
+  const read = async (paths: string[]) => Promise.all(paths.map((p) => readFile(resolve(loaded.baseDir, p), "utf8")));
+  const anchorPaths = list(t?.anchors);
+  const allowedPaths = list(t?.allowedList);
+  const anchors = await read(anchorPaths);
+  const allowed = await read(allowedPaths);
+  let fixtureAnchors: string | undefined;
   const fx = loaded.config.inputs.find((i): i is Extract<typeof i, { fixtures: string }> => "fixtures" in i);
   if (fx) {
     const dir = resolve(loaded.baseDir, fx.fixtures);
     const index = await readFixtureIndex(dir);
     if (index.trustAnchors) {
-      return {
-        anchors: await readFile(join(dir, index.trustAnchors), "utf8"),
-        source: { kind: "fixtures-test-ca", anchors: join(fx.fixtures, index.trustAnchors) },
-      };
+      anchors.push(await readFile(join(dir, index.trustAnchors), "utf8"));
+      fixtureAnchors = join(fx.fixtures, index.trustAnchors);
     }
   }
+  const joined = {
+    ...(anchors.length ? { anchors: anchors.join("\n") } : {}),
+    ...(allowed.length ? { allowedList: allowed.join("\n") } : {}),
+  };
+  if (anchorPaths.length || allowedPaths.length) {
+    return {
+      ...joined,
+      source: {
+        kind: "config",
+        ...(anchorPaths.length ? { anchors: anchorPaths } : {}),
+        ...(allowedPaths.length ? { allowedList: allowedPaths } : {}),
+        ...(fixtureAnchors ? { fixtureAnchors } : {}),
+      },
+    };
+  }
+  if (fixtureAnchors) return { ...joined, source: { kind: "fixtures-test-ca", anchors: fixtureAnchors } };
   return { source: { kind: "none" } };
 }
 
@@ -159,7 +178,7 @@ export async function observe(step: string, bytes: Uint8Array, verifier: Verifie
   return { step, carrier, verification };
 }
 
-const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", unknown: "bin" };
+const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", unknown: "bin" };
 const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^\.+/, "_");
 /** A folder name for an input: readable, and unique even when two ids sanitize to the same string. */
 const folderFor = (id: string) => (safe(id) === id ? id : `${safe(id)}-${createHash("sha256").update(id).digest("hex").slice(0, 8)}`);

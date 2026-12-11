@@ -272,7 +272,7 @@ function stepDetail(s: StepRecord): string {
     if (facts.length) rows.push(`<p class="facts">${htmlEscape(facts.join(" · "))}</p>`);
   }
   const prov = [
-    s.disclosure ? `disclosure: ${s.disclosure.class}${s.disclosure.basis === "ingredient-chain" ? " (from an ingredient only)" : ""}${s.disclosure.class !== "unknown" && !s.disclosure.trusted ? " (untrusted signer)" : ""}` : null,
+    s.disclosure ? `disclosure: ${s.disclosure.class}${s.disclosure.basis === "ingredient-chain" ? " (from an ingredient only)" : s.disclosure.basis === "free-text" ? " (free text only, no machine-readable label)" : ""}${s.disclosure.class !== "unknown" && !s.disclosure.trusted ? " (untrusted signer)" : ""}` : null,
     s.lineage && s.lineage.lineage !== "none" ? `lineage: ${s.lineage.lineage}, ${s.lineage.reason}` : null,
   ].filter(Boolean);
   if (prov.length) rows.push(`<p class="facts">${htmlEscape(prov.join(" · "))}</p>`);

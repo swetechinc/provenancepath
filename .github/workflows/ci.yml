@@ -31,6 +31,8 @@ jobs:
           (magick -version || convert -version) | head -1
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Download the real-world corpus
+        run: node scripts/fetch-corpus.mjs
       - run: pnpm test
 
   action:

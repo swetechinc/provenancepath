@@ -5,3 +5,4 @@ coverage/
 .provenancepath/
 reports/
 .DS_Store
+.corpus/

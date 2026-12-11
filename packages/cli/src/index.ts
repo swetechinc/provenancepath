@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
+import { type Observation, classifyDisclosure, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
@@ -23,8 +23,8 @@ Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
                       [--concurrency <n>] [--baseline <file> [--update-baseline]] [--no-color]
-  provenancepath inspect <file>... [--trust <anchors.pem>] [--json]
-  provenancepath diff <before> <after> [--trust <anchors.pem>] [--json]
+  provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
+  provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp] [--json <file>] [--markdown <file>]
@@ -69,9 +69,12 @@ function fail(io: Io, msg: string): number {
   return EXIT.usage;
 }
 
-async function verifierFor(trust: string | undefined, io: Io): Promise<C2paVerifier> {
-  if (!trust) return new C2paVerifier();
-  return new C2paVerifier({ trustAnchors: await readFile(resolve(io.cwd, trust), "utf8") });
+async function verifierFor(trust: string[] | undefined, allowed: string[] | undefined, io: Io): Promise<C2paVerifier> {
+  const read = (paths: string[] | undefined) => Promise.all((paths ?? []).map((p) => readFile(resolve(io.cwd, p), "utf8")));
+  const anchors = await read(trust);
+  const allowedList = await read(allowed);
+  if (!anchors.length && !allowedList.length) return new C2paVerifier();
+  return new C2paVerifier({ ...(anchors.length ? { trustAnchors: anchors } : {}), ...(allowedList.length ? { allowedList } : {}) });
 }
 
 function describeObservation(o: Observation, verdict: string): string {
@@ -94,15 +97,23 @@ function describeObservation(o: Observation, verdict: string): string {
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
+  if (v.credentialProblems?.length) lines.push(`  certificate  ${v.credentialProblems.join(", ")} (the file's bytes still match; the signer cannot be relied on)`);
+  for (const p of v.ingredientProblems ?? []) lines.push(`  ingredient ! ${p.title ?? p.manifest ?? "(untitled)"}: ${p.failures.join(", ")}`);
+  const d = classifyDisclosure(v);
+  if (v.presence !== "none") {
+    const basis = d.basis === "ingredient-chain" ? ", from an ingredient only" : d.basis === "free-text" ? ", free text only (no machine-readable label)" : "";
+    lines.push(`  disclosure   ${d.class}${d.sourceTypes.length ? ` [${d.sourceTypes.join(", ")}]` : ""}${basis}`);
+  }
+  if (c.limited) lines.push(`  limited      ${c.limited}`);
   if (v.error) lines.push(`  error        ${v.error}`);
   if (v.trust === "unknown") lines.push(`  note         no trust anchors given (--trust), so the signer cannot be judged`);
   return lines.join("\n");
 }
 
 async function cmdInspect(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string" }, json: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, json: { type: "boolean" } } });
   if (positionals.length === 0) return fail(io, "inspect needs at least one file");
-  const verifier = await verifierFor(values.trust, io);
+  const verifier = await verifierFor(values.trust, values.allowed, io);
   const results = [];
   for (const p of positionals) {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
@@ -116,9 +127,9 @@ async function cmdInspect(args: string[], io: Io): Promise<number> {
 }
 
 async function cmdDiff(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string" }, json: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, json: { type: "boolean" } } });
   if (positionals.length !== 2) return fail(io, "diff needs exactly two files: <before> <after>");
-  const verifier = await verifierFor(values.trust, io);
+  const verifier = await verifierFor(values.trust, values.allowed, io);
   const [a, b] = positionals as [string, string];
   const before = await observe(a, new Uint8Array(await readFile(resolve(io.cwd, a))), verifier);
   const after = await observe(b, new Uint8Array(await readFile(resolve(io.cwd, b))), verifier);

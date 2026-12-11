@@ -1,0 +1,127 @@
+{
+  "about": "Real-world C2PA files that ProvenancePath is checked against. The files are not stored in this repository; scripts/fetch-corpus.mjs downloads them into .corpus/ and checks each against its sha256. Expected results are what ProvenancePath reports with the C2PA trust list and the interim Verify lists as anchors.",
+  "trust": [
+    { "id": "c2pa-trust-list", "file": "C2PA-TRUST-LIST.pem", "url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem", "kind": "anchors", "source": "C2PA conformance program trust list" },
+    { "id": "verify-anchors", "file": "verify-anchors.pem", "url": "https://raw.githubusercontent.com/contentauth/verify-site/main/static/trust/anchors.pem", "kind": "anchors", "source": "Content Authenticity Initiative Verify interim known anchors" },
+    { "id": "verify-allowed", "file": "verify-allowed.pem", "url": "https://raw.githubusercontent.com/contentauth/verify-site/main/static/trust/allowed.pem", "kind": "allowed", "source": "Content Authenticity Initiative Verify interim known end-entity certificates" }
+  ],
+  "files": [
+    {
+      "id": "bing-image-creator",
+      "file": "bing_creator_cloud_surfing_puppy.jpg",
+      "url": "https://raw.githubusercontent.com/microsoft/c2pa-extension-validator/main/test/media/bing_creator_cloud_surfing_puppy.jpg",
+      "sha256": "a0de05cb8ba2ee4647c0c630464826d2bae17ce14681e8f4220b7f53d4a6c1bb",
+      "source": "Microsoft c2pa-extension-validator test media (MIT). Made by Bing Image Creator.",
+      "expect": { "verdict": "verified", "presence": "embedded", "integrity": "valid", "trust": "trusted", "disclosure": "ai-generated", "disclosureBasis": "free-text" },
+      "finding": "A real AI image whose credential has no IPTC digital source type: only the action's free-text description says \"AI Generated Image\"."
+    },
+    {
+      "id": "chatgpt-dalle",
+      "file": "DALL-E_cloud_surfing_puppy.webp",
+      "url": "https://raw.githubusercontent.com/microsoft/c2pa-extension-validator/main/test/media/DALL-E_cloud_surfing_puppy.webp",
+      "sha256": "d80b027d34c510655d73190326279987d60bd764d546a939da3c48139554ab65",
+      "source": "Microsoft c2pa-extension-validator test media (MIT). Made by DALL-E in ChatGPT.",
+      "expect": { "verdict": "verified", "presence": "embedded", "integrity": "valid", "trust": "trusted", "disclosure": "ai-generated", "disclosureBasis": "ingredient-chain" },
+      "finding": "The AI label (trainedAlgorithmicMedia) is only in the ingredient's manifest; the active manifest declares none."
+    },
+    {
+      "id": "adobe-no-credential",
+      "file": "adobe-20220124-A.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-A.jpg",
+      "sha256": "f999fd78bfe8a83c96e468a078830ba94485bc1bc6fd086fb94a43bd29dd0f23",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "missing", "presence": "none", "integrity": "not-applicable", "trust": "not-applicable", "disclosure": "unknown" }
+    },
+    {
+      "id": "adobe-valid",
+      "file": "adobe-20220124-CA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-CA.jpg",
+      "sha256": "cafc48c53e651f7ba4622d1f72783827074211e42b9634cc863ec3be3c7651b3",
+      "source": "C2PA public test files (CC BY-SA 4.0). Signed with a C2PA test certificate.",
+      "expect": { "verdict": "untrusted", "presence": "embedded", "integrity": "valid", "trust": "untrusted" }
+    },
+    {
+      "id": "adobe-two-ingredients",
+      "file": "adobe-20220124-CAI.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-CAI.jpg",
+      "sha256": "37ac97882b8d9371d8a5a781ff9434804b8c19addda0048251a6f64ea0a0c40f",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "untrusted", "presence": "embedded", "integrity": "valid", "trust": "untrusted" }
+    },
+    {
+      "id": "adobe-bad-ingredient-signature",
+      "file": "adobe-20220124-CIE-sig-CA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-CIE-sig-CA.jpg",
+      "sha256": "9179857be72dd627ab192ee88776885ce07a31353a627f3d09ccf296bfe068ba",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "untrusted", "presence": "embedded", "integrity": "valid", "trust": "untrusted", "ingredientProblems": ["claimSignature.mismatch"] },
+      "finding": "The active manifest is valid but an ingredient's signature is not. Earlier versions ignored this."
+    },
+    {
+      "id": "adobe-bad-signature",
+      "file": "adobe-20220124-E-sig-CA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-E-sig-CA.jpg",
+      "sha256": "0d4c2774f1b7e94b9613bb952b0a76b6a178d22ac6d206d257d2af1376cbbff2",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "broken", "presence": "embedded", "integrity": "invalid", "failures": ["claimSignature.mismatch"] }
+    },
+    {
+      "id": "adobe-data-hash-mismatch",
+      "file": "adobe-20220124-E-dat-CA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-E-dat-CA.jpg",
+      "sha256": "dae9d121060cec4b6f27ee8acda85ad461cf75f2261d90b463319b787342d7f9",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "broken", "presence": "embedded", "integrity": "invalid", "failures": ["assertion.dataHash.mismatch"] }
+    },
+    {
+      "id": "adobe-assertion-tampered",
+      "file": "adobe-20220124-E-uri-CA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-E-uri-CA.jpg",
+      "sha256": "56014faf6b97532252c9bb90dcf484923a8aa7bba197e84a8555044a35e4f3a6",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "broken", "presence": "embedded", "integrity": "invalid", "failures": ["assertion.hashedURI.mismatch"] }
+    },
+    {
+      "id": "adobe-pixels-changed",
+      "file": "adobe-20220124-XCA.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/adobe-20220124-XCA.jpg",
+      "sha256": "4524a15f71dbdd9e96cd6e78a1a17c1260fff04f68900a10fd1279664d260c9e",
+      "source": "C2PA public test files (CC BY-SA 4.0)",
+      "expect": { "verdict": "broken", "presence": "embedded", "integrity": "invalid", "failures": ["assertion.dataHash.mismatch"] }
+    },
+    {
+      "id": "nikon-expired-certificate",
+      "file": "nikon-20221019-building.jpeg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/main/legacy/1.4/image/jpeg/nikon-20221019-building.jpeg",
+      "sha256": "721e75362ccc4ff943f5140ebc89897aa501d056cfb0dc7a6aeb68382e412cc5",
+      "source": "C2PA public test files (CC BY-SA 4.0). A Nikon Z 9 sample.",
+      "expect": { "verdict": "untrusted", "presence": "embedded", "integrity": "valid", "trust": "untrusted", "credentialProblems": ["expired"] },
+      "finding": "The signing certificate has expired. Earlier versions reported this as a broken (tampered) credential."
+    },
+    {
+      "id": "remote-manifest",
+      "file": "cloud.jpg",
+      "url": "https://raw.githubusercontent.com/contentauth/c2pa-rs/main/sdk/tests/fixtures/cloud.jpg",
+      "sha256": "e6ad9f51be5bb83f137322a3f260b5881738e3528aee208727e75b6daaba6092",
+      "source": "c2pa-rs test fixtures (Apache-2.0 or MIT)",
+      "expect": { "verdict": "unsupported", "presence": "remote", "integrity": "not-applicable" },
+      "finding": "The credential lives at a URL. ProvenancePath does not fetch it, so nothing is verified."
+    },
+    {
+      "id": "mp4-video",
+      "file": "video1.mp4",
+      "url": "https://raw.githubusercontent.com/contentauth/c2pa-rs/main/sdk/tests/fixtures/video1.mp4",
+      "sha256": "b310ba339ca89950e3c921754566d5e44ef52c45dd1ddbbfe1383c8e7761cfd0",
+      "source": "c2pa-rs test fixtures (Apache-2.0 or MIT)",
+      "expect": { "verdict": "untrusted", "presence": "embedded", "integrity": "valid", "trust": "untrusted", "format": "mp4" }
+    },
+    {
+      "id": "heic-no-credential",
+      "file": "sample1.heic",
+      "url": "https://raw.githubusercontent.com/contentauth/c2pa-rs/main/sdk/tests/fixtures/sample1.heic",
+      "sha256": "46ac93516093b70bfed23d11f651819a4fb946088a6a933d6a5d34f4fb967bad",
+      "source": "c2pa-rs test fixtures (Apache-2.0 or MIT)",
+      "expect": { "verdict": "missing", "presence": "none", "format": "heic" }
+    }
+  ]
+}

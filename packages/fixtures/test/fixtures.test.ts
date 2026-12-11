@@ -110,7 +110,7 @@ describe("carrier forensics on real signed files", () => {
   });
 
   it("reports unknown containers without throwing", () => {
-    const r = inspect(Buffer.from("GIF89a....."));
+    const r = inspect(Buffer.from("BM6\x00\x00\x00....."));
     expect(r.format).toBe("unknown");
     expect(r.c2pa.present).toBe(false);
   });

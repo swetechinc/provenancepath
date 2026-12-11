@@ -61,13 +61,13 @@ describe("run", () => {
         pipelines: [{ name: "p", steps: [{ name: "copy", use: "copy" }, { name: "cdn", use: "simulate", with: { action: "strip" } }], expect: [SURVIVES] }],
       }),
     );
-    expect(report.summary.failed).toBe(3);
+    expect(report.summary.failed).toBe(4);
     for (const c of report.cases) {
       expect(c.steps.map((s) => s.verdict)).toEqual(["verified", "stripped"]);
       expect(c.firstBreak).toMatchObject({ step: "cdn", cause: "stripped-container-only" });
       expect(c.expectations[0]).toMatchObject({ status: "fail", at: "cdn" });
     }
-    expect(report.summary.byBreakCause).toEqual({ "stripped-container-only": 3 });
+    expect(report.summary.byBreakCause).toEqual({ "stripped-container-only": 4 });
   });
 
   it("sharp resize drops credentials and keeps step outputs as artifacts", async () => {
