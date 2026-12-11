@@ -1,0 +1,176 @@
+import { classifyDisclosure } from "@provenancepath/core";
+import type { Disclosure, Observation, Verdict } from "@provenancepath/core";
+import type { Expectation } from "./config.js";
+import type { ExpectationResult, StepRecord } from "./report.js";
+
+const DEFAULT_FOR: Verdict[] = ["verified", "untrusted"];
+const CREDENTIALED = new Set<Verdict>(["verified", "untrusted", "re-signed"]);
+
+export interface ExpectationContext {
+  original: Observation;
+  originalVerdict: Verdict;
+  /** Defaults to "unknown" when not given. */
+  originalDisclosure?: Disclosure;
+  steps: StepRecord[];
+  /** False when a step failed and the pipeline stopped early. */
+  finished: boolean;
+  stepNames: string[];
+}
+
+type Check = { status: "pass" | "fail" | "skipped"; message: string };
+
+export function describeExpectation(e: Expectation): string {
+  const parts: string[] = [];
+  if (e.verdict) parts.push(`verdict is ${e.verdict.join(" or ")}`);
+  if (e.cause) parts.push(`cause is ${e.cause.join(" or ")}`);
+  if (e.causeNot) parts.push(`cause is not ${e.causeNot.join(" or ")}`);
+  if (e.digitalSourceTypeKept) parts.push("digital source type is kept");
+  if (e.digitalSourceTypeKept === false) parts.push("digital source type may be dropped");
+  if (e.disclosureKept) parts.push("disclosure is kept");
+  if (e.disclosure) parts.push(`disclosure is ${e.disclosure.join(" or ")}`);
+  if (e.lineage) parts.push(`lineage is ${e.lineage.join(" or ")}`);
+  const at = e.at === "final" ? "after the last step" : e.at === "each" ? "after every step" : `after "${e.at}"`;
+  return `${parts.join(", ")} ${at}`;
+}
+
+function sourceTypes(obs: Observation | undefined): string[] {
+  return [
+    ...new Set(
+      (obs?.verification.activeManifest?.actions ?? [])
+        .map((a) => a.digitalSourceType)
+        .filter((t): t is string => typeof t === "string"),
+    ),
+  ];
+}
+
+const short = (uri: string) => uri.slice(uri.lastIndexOf("/") + 1);
+
+/** Whether every wanted source type is still declared somewhere in the output's ingredient chain. */
+function keptInChain(rec: StepRecord, wanted: string[]): boolean {
+  const d = rec.disclosure ?? (rec.observation ? classifyDisclosure(rec.observation.verification) : undefined);
+  return !!d && d.basis === "ingredient-chain" && wanted.every((w) => d.sourceTypes.includes(short(w)));
+}
+
+function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Check[] {
+  const checks: Check[] = [];
+  const v = rec.verdict;
+  if (e.verdict) {
+    checks.push(
+      v && e.verdict.includes(v)
+        ? { status: "pass", message: `"${rec.step}" reads as ${v}` }
+        : { status: "fail", message: `"${rec.step}" reads as ${v ?? "nothing"}, expected ${e.verdict.join(" or ")}` },
+    );
+  }
+  const cause = rec.diagnosis?.cause;
+  if (e.cause) {
+    checks.push(
+      cause && e.cause.includes(cause)
+        ? { status: "pass", message: `"${rec.step}": ${cause}` }
+        : { status: "fail", message: `"${rec.step}": ${cause ?? "no diagnosis"}, expected ${e.cause.join(" or ")}` },
+    );
+  }
+  if (e.causeNot) {
+    checks.push(
+      cause && e.causeNot.includes(cause)
+        ? { status: "fail", message: `"${rec.step}": ${cause}. ${rec.diagnosis?.summary ?? ""}`.trim() }
+        : { status: "pass", message: `"${rec.step}": ${cause ?? "no diagnosis"}` },
+    );
+  }
+  if (e.digitalSourceTypeKept) {
+    const wanted = sourceTypes(ctx.original);
+    if (wanted.length === 0) {
+      checks.push({ status: "skipped", message: "the input declares no digital source type" });
+    } else if (!v || !CREDENTIALED.has(v)) {
+      checks.push({ status: "fail", message: `"${rec.step}" reads as ${v ?? "nothing"}, so the digital source type (${wanted.map(short).join(", ")}) is lost` });
+    } else {
+      const have = sourceTypes(rec.observation);
+      const missing = wanted.filter((w) => !have.includes(w));
+      if (missing.length === 0) {
+        checks.push({ status: "pass", message: `"${rec.step}" still declares ${wanted.map(short).join(", ")} in its active manifest` });
+      } else if (v === "re-signed" && keptInChain(rec, missing)) {
+        checks.push({
+          status: "pass",
+          message: `"${rec.step}" keeps ${missing.map(short).join(", ")} only through its ingredient chain; tools that read just the active manifest will not see it`,
+        });
+      } else {
+        checks.push({
+          status: "fail",
+          message: `"${rec.step}" no longer declares ${missing.map(short).join(", ")}${v === "re-signed" ? ", in its active manifest or its ingredient chain" : ""}`,
+        });
+      }
+    }
+  }
+  const d = rec.disclosure?.class ?? "unknown";
+  if (e.disclosure) {
+    checks.push(
+      e.disclosure.includes(d)
+        ? { status: "pass", message: `"${rec.step}" can be disclosed as ${d}` }
+        : { status: "fail", message: `"${rec.step}" can be disclosed as ${d} (${rec.disclosure?.reason ?? "no credential"}), expected ${e.disclosure.join(" or ")}` },
+    );
+  }
+  if (e.disclosureKept) {
+    const was = ctx.originalDisclosure?.class ?? "unknown";
+    if (was === "unknown") checks.push({ status: "skipped", message: "the input allows no disclosure to keep" });
+    else if (d === was) {
+      checks.push({
+        status: "pass",
+        message: `"${rec.step}" still discloses ${d}${rec.disclosure?.basis === "ingredient-chain" ? ", but only through its ingredient chain" : ""}`,
+      });
+    } else checks.push({ status: "fail", message: `"${rec.step}" discloses ${d} where the input disclosed ${was}: ${rec.disclosure?.reason ?? "no credential"}` });
+  }
+  if (e.lineage) {
+    const l = rec.lineage?.lineage ?? "none";
+    checks.push(
+      e.lineage.includes(l)
+        ? { status: "pass", message: `"${rec.step}" lineage ${l}` }
+        : { status: "fail", message: `"${rec.step}" lineage ${l} (${rec.lineage?.reason ?? "no new manifest"}), expected ${e.lineage.join(" or ")}` },
+    );
+  }
+  return checks;
+}
+
+function combine(checks: Check[]): Check {
+  const failed = checks.filter((c) => c.status === "fail");
+  if (failed.length) return { status: "fail", message: failed.map((c) => c.message).join("; ") };
+  const passed = checks.filter((c) => c.status === "pass");
+  if (passed.length) return { status: "pass", message: passed.map((c) => c.message).join("; ") };
+  return { status: "skipped", message: checks.map((c) => c.message).join("; ") || "nothing to check" };
+}
+
+export function evaluateExpectations(expectations: Expectation[], ctx: ExpectationContext): ExpectationResult[] {
+  return expectations.map((e, i) => {
+    const id = e.id ?? `expect-${i + 1}`;
+    const description = describeExpectation(e);
+    const appliesTo = e.for ?? DEFAULT_FOR;
+    const result = (status: ExpectationResult["status"], at: string, message: string): ExpectationResult => ({
+      id,
+      description,
+      status,
+      at,
+      message,
+    });
+
+    if (!appliesTo.includes(ctx.originalVerdict)) {
+      return result("skipped", "original", `input reads as ${ctx.originalVerdict}; this check applies to ${appliesTo.join(", ")} inputs`);
+    }
+    const done = ctx.steps.filter((s) => !s.error);
+    if (e.at === "final") {
+      if (!ctx.finished) return result("fail", ctx.steps.at(-1)?.step ?? "original", "the pipeline did not finish, so the final output cannot be checked");
+      const last = done.at(-1)!;
+      const c = combine(checkStep(e, last, ctx));
+      return result(c.status, last.step, c.message);
+    }
+    if (e.at === "each") {
+      const per = done.map((s) => ({ s, c: combine(checkStep(e, s, ctx)) }));
+      const firstFail = per.find((p) => p.c.status === "fail");
+      if (firstFail) return result("fail", firstFail.s.step, firstFail.c.message);
+      if (!ctx.finished) return result("fail", ctx.steps.at(-1)?.step ?? "original", "the pipeline did not finish");
+      const c = combine(per.map((p) => p.c));
+      return result(c.status, done.at(-1)?.step ?? "original", c.message);
+    }
+    const rec = done.find((s) => s.step === e.at);
+    if (!rec) return result("fail", e.at, `step "${e.at}" did not run`);
+    const c = combine(checkStep(e, rec, ctx));
+    return result(c.status, rec.step, c.message);
+  });
+}

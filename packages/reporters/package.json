@@ -1,0 +1,31 @@
+{
+  "name": "@provenancepath/reporters",
+  "version": "0.1.0-alpha.0",
+  "description": "Terminal, JSON, JUnit XML, Markdown and self-contained HTML reports for ProvenancePath runs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/reporters"
+  },
+  "dependencies": {
+    "@provenancepath/core": "workspace:*",
+    "@provenancepath/runner": "workspace:*"
+  }
+}

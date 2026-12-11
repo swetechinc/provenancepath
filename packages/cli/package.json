@@ -1,0 +1,38 @@
+{
+  "name": "@provenancepath/cli",
+  "version": "0.1.0-alpha.0",
+  "description": "The provenancepath command line: test pipelines, inspect and diff assets, generate fixtures.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/cli"
+  },
+  "dependencies": {
+    "@provenancepath/core": "workspace:*",
+    "@provenancepath/forensics": "workspace:*",
+    "@provenancepath/verifier-c2pa": "workspace:*",
+    "@provenancepath/fixtures": "workspace:*",
+    "@provenancepath/runner": "workspace:*",
+    "@provenancepath/reporters": "workspace:*"
+  },
+  "bin": {
+    "provenancepath": "./dist/bin.js"
+  }
+}

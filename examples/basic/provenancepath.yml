@@ -1,0 +1,30 @@
+# Run from this folder:
+#   npx provenancepath fixtures fixtures
+#   npx provenancepath test --report html=report.html
+
+version: 1
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: sharp-thumbnail
+    steps:
+      - name: resize
+        use: sharp
+        with: { resize: { width: 160 }, keepMetadata: true }
+    expect:
+      - id: credential-survives
+        verdict: [verified, untrusted, re-signed]
+  - name: imagemagick-resize
+    steps:
+      - name: upload-copy
+        use: copy
+      - name: resize
+        use: imagemagick
+        with: { args: ["-resize", "50%"] }
+    expect:
+      - id: never-looks-tampered
+        at: each
+        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+      - id: ai-label-kept
+        for: [verified]
+        digitalSourceTypeKept: true

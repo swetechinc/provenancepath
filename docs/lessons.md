@@ -1,0 +1,110 @@
+# Lessons and self-review log
+
+Each round ends with a short review: what broke, what was learned, what to change next.
+
+## Round 1 (2026-12-11)
+
+**Findings from real runs**
+
+- `@contentauth/c2pa-node` 0.12.3: `Builder.signAsync` rejects a `LocalSigner` (it expects a callback signer). Use `Builder.sign` for local test signing.
+- c2pa-rs now requires the first action to be `c2pa.created` or `c2pa.opened`; a manifest without actions fails to sign.
+- The engine refuses to sign with a certificate that is expired at signing time, so an "expired signer" fixture cannot be produced by normal signing. Deferred; it needs a back-dated signing path or a pre-built file.
+- ImageMagick 6.9 keeps the APP11 store on JPEG re-encode, so the output carries a credential that fails as tampered. sharp, Pillow and ffmpeg drop it.
+- Inserting any segment ahead of the APP11 store breaks the data hash even when pixels are untouched. This is the `carried-container-rewritten` cause.
+
+**Bug caught by the tests**
+
+- `Buffer#slice` returns a view, not a copy. The tamper helper modified the shared fixture buffer in place, which made the "stripped" fixture silently differ from its source. Fixed by copying with `new Uint8Array(buf)`; a regression test now checks that helpers never mutate their input.
+
+**Gaps to close next**
+
+- No CLI yet, so the work is only usable as a library.
+- Essence hashing tells "same coded data" from "different coded data", but not "re-encoded to identical pixels" (for example lossless `jpegtran -optimize`). A decode-based pixel comparison, as an optional adapter feature, would close that.
+- Trust is binary against one anchor set; real deployments need the C2PA trust list plus local anchors, with the list version recorded in every result.
+
+## Round 2 (2026-12-11)
+
+**Findings from real runs**
+
+- ImageMagick 6.9.12 treats JPEG APP11 as an opaque profile. A store that fits in one segment is copied unchanged (so a re-encode leaves a stale manifest that reads as tampered), but a store larger than one segment is concatenated and re-cut at 65,533 bytes without the JPEG XT packet header on each continuation. The engine then cannot even read it ("JUMBF box declares 222498 bytes, but APP11 segments provide 65525"). Forensics now detects this and the diagnosis says so.
+- Derived (re-signed) JPEG fixtures carry their parent's manifest, so they exceed 64 KiB and hit the same ImageMagick problem. Real platforms re-sign derivatives, so large stores are the normal case, not an edge case.
+- The first tampered fixtures for PNG and WebP flipped a bit in compressed data, which made them undecodable. Every pipeline step then crashed on them and the run reported errors instead of results. Tampered PNG now changes one filtered pixel byte and recompresses; tampered WebP swaps in the coded data of another encode of the same size. All three decode, and all three still fail validation.
+
+**Review of my own output**
+
+- The first terminal report repeated the same two-line explanation and fix for every failing file (29 times in one run). Causes and fixes are now grouped once per pipeline, and each file gets one line with the chain of verdicts and where it broke.
+- A test caught that my test HTTP server matched the request URL including its query string; the adapter was right. Worth remembering that a failing test can be the test.
+
+**Gaps to close next**
+
+- The http adapter reads the whole response before checking its size when the server sends no length. Stream with a byte cap instead.
+- Grouped causes show the first case's specifics (for example a store size) for the whole group.
+- The JSON report keeps every observation in full (about 650 KB for 54 cases). Fine for CI artifacts; a summary mode would help for large inputs.
+- Not yet checked in a browser: the HTML report's layout. It is escaped and has a no-script CSP, and its structure is tested, but nobody has looked at it.
+
+## Round 3 (2026-12-11)
+
+**Findings from real runs**
+
+- Re-signing a resized fixture with the original as parent ingredient gives a valid credential, a byte-identical embedded parent manifest and the same disclosure class, on every format: the fix the diagnoses recommend works with the reference engine.
+- When the re-signer does not repeat the parent's digital source type, the AI disclosure survives only in the ingredient chain. A viewer that reads only the active manifest would show no AI label. ProvenancePath now reports this as `basis: ingredient-chain`.
+
+**Bugs caught by the tests**
+
+- Lineage first compared each output only with the step right before it, so `resize → resign (parent: original)` reported no lineage. It now looks for the parent among all earlier assets.
+- The ingredient-chain walk kept its visited set per call, so a cyclic (or crafted) chain recursed until the stack overflowed. The set is now shared across the walk; a test covers the cycle.
+- My own manual check of the baseline exit code was wrong: I piped the CLI into `tail`, so `$?` was `tail`'s. The CLI test now asserts exit 1 on a regression and 0 on known failures.
+
+**Closed from round 2**
+
+- The http adapter now stops reading a response as soon as it passes the size cap, even without a Content-Length.
+
+**Gaps to close next**
+
+- The terminal and HTML reports do not yet show lineage and disclosure per step (they are in JSON).
+- The Action has been exercised locally through its script, including an input crafted to inject shell code; its first real run is the CI self-test on the pull request.
+- Still not checked in a browser: the HTML report's layout.
+
+## Round 4 (2026-12-11)
+
+**Findings from real runs**
+
+- The first CI run failed on Linux, and the failure was a finding: GitHub's `ubuntu-latest` (26.04) ships ImageMagick 7.1.2, which drops the credential on a JPEG re-encode, while ImageMagick 6.9 keeps it and leaves the file reading as tampered. My tests had assumed version 6. They now assert each version's behaviour, and CI prints the version it installed.
+- The compatibility matrix on 9 tools: most drop the credential, but ExifTool (setting a single tag), `jpegtran -copy all -optimize` and OptiPNG keep it while changing bytes it covers, so the file reads as tampered. Lossless and metadata-only tools are the risk, not re-encoders.
+
+**Review of my own output**
+
+- The first compat terminal output stripped the symbols with a regex that only removed the first one, so a split cell printed a stray emoji. It now renders plain words for the terminal and symbols only in Markdown, and says why a kept credential is invalid.
+
+**Limits I hit**
+
+- I could not install the extra tools in my own environment, so the 9-tool table comes from CI. Downloading the CI artifact was blocked by my network, so I copied the table from the job log; the next run's summary will carry the causes too.
+
+**Gaps to close next**
+
+- OptiPNG's lossless recompression is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged". (I expected this for jpegtran too, but the second CI run showed jpegtran kept the coded image data and only rewrote the container. My guess was wrong; the measurement corrected it.)
+- Closed in this round: terminal and HTML reports now say "ai-generated label lost" when a step drops an AI disclosure, and show lineage when a step re-signs.
+
+## Independent code review (2026-12-11)
+
+An independent review of the whole pull request found 5 important issues and 5 small ones. All are fixed, each with a test in `packages/runner/test/review-fixes.test.ts`.
+
+**Important**
+
+- A credential that points to a remote manifest, or a file too damaged to parse, was reported as an embedded, invalid credential. The verifier now reports `remote` when the engine asks for a remote fetch, and `none` when no C2PA store is in the bytes at all.
+- The resign adapter and the fixture signer used the engine's default context, which fetches remote manifests. A pipeline output could make the test machine fetch any URL. Both now use an offline context with remote and OCSP fetches turned off.
+- `digitalSourceTypeKept` failed after a re-sign even when the AI label survived in the ingredient chain. It now passes when every wanted label is in the chain.
+- A re-sign two steps after the original, with a lossless step in between, was reported as "replaced". Lineage now checks every earlier step's manifest.
+- The HTTP adapter overwrote a configured `Content-Type` and could send a header that broke multipart bodies.
+
+**Small**
+
+- A command that wrote over 16 MB, or was cancelled, was reported as a timeout. Each cause now has its own message.
+- A truncated JPEG with no end marker counted its last bytes as trailing data.
+- The PNG tamper helper miscounted row length for interlaced images.
+- With a baseline, the Markdown and terminal headline coloured known failures as new failures. It now follows regressions.
+- Two case ids that sanitise to the same folder name overwrote each other's artifacts. Folders now get a short hash suffix when sanitising changes the id.
+
+**Lesson**
+
+- My own reviews while building missed all of these. A fresh review with no stake in the design found the network-fetch risk, which matters most for a tool that runs on untrusted pipeline output. I will run one before every merge.

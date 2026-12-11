@@ -1,0 +1,26 @@
+# A pipeline that resizes uploads and re-signs the result with the upload as
+# its parent ingredient: the fix most diagnoses recommend. Every check passes.
+#   npx provenancepath fixtures fixtures
+#   npx provenancepath test
+version: 1
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: resize-and-resign
+    steps:
+      - name: resize
+        use: sharp
+        with: { resize: { width: 160 } }
+      - name: resign
+        use: resign            # signs with the fixtures' TEST signer unless with.signer is set
+        with: { parent: original, actions: [c2pa.resized] }
+    expect:
+      - id: credential-survives
+        verdict: [verified, untrusted, re-signed]
+      - id: lineage-verified
+        lineage: [verified]
+      - id: disclosure-kept
+        disclosureKept: true
+      - id: disclosure-in-active-manifest
+        for: [verified]
+        digitalSourceTypeKept: true

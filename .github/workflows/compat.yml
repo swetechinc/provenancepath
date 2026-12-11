@@ -1,0 +1,41 @@
+name: Compatibility matrix
+
+# Measures what common image tools do to C2PA Content Credentials, with the
+# versions the runner image ships. The table is written to the job summary and
+# uploaded as an artifact (compat.json and compat.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: Measure (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install the tools under test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            imagemagick libvips-tools python3-pil ffmpeg libjpeg-turbo-progs webp libimage-exiftool-perl optipng
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the matrix
+        run: |
+          node packages/cli/dist/bin.js compat --json out/compat.json --markdown out/compat.md
+          cat out/compat.md
+          cat out/compat.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-matrix
+          path: out/

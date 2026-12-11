@@ -1,0 +1,19 @@
+{
+  "name": "@provenancepath/fixtures",
+  "version": "0.1.0-alpha.0",
+  "description": "Generates license-clean, test-signed C2PA fixtures with a throwaway test CA.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src"],
+  "engines": { "node": ">=22.12" },
+  "repository": { "type": "git", "url": "git+https://github.com/swetechinc/provenancepath.git", "directory": "packages/fixtures" },
+  "dependencies": {"@provenancepath/core": "workspace:*", "@provenancepath/forensics": "workspace:*", "@contentauth/c2pa-node": "0.12.3", "@peculiar/x509": "^3.1.0", "reflect-metadata": "^0.2.2", "sharp": "^0.35.6"}
+}

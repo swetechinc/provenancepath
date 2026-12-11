@@ -1,0 +1,234 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { Context, Reader } from "@contentauth/c2pa-node";
+import type {
+  ActionSummary,
+  EngineInfo,
+  IngredientSummary,
+  ManifestSummary,
+  MediaFormat,
+  ValidationCodes,
+  VerificationResult,
+  Verifier,
+} from "@provenancepath/core";
+import { mimeTypeOf, sha256Hex, sniffFormat } from "@provenancepath/core";
+
+export interface C2paVerifierOptions {
+  /**
+   * PEM trust anchors (one string with several certificates, or a list).
+   * When omitted, trust is reported as "unknown" rather than "untrusted":
+   * without a trust policy there is no basis to call a signer untrusted.
+   */
+  trustAnchors?: string | string[];
+  /** PEM end-entity certificates to accept directly (C2PA "allowed list"). */
+  allowedList?: string | string[];
+  /**
+   * Fetch remote manifests referenced by XMP. Off by default: following URLs
+   * found inside untrusted media is a server-side request forgery risk.
+   */
+  remoteManifestFetch?: boolean;
+  /** Check certificate revocation over the network. Off by default for reproducibility. */
+  ocspFetch?: boolean;
+}
+
+const TRUST_CODES = new Set(["signingCredential.untrusted", "signingCredential.trusted"]);
+
+function engineVersion(): string {
+  try {
+    const require = createRequire(import.meta.url);
+    const entry = require.resolve("@contentauth/c2pa-node");
+    // dist/index.js -> package root
+    const pkg = JSON.parse(readFileSync(join(dirname(entry), "..", "package.json"), "utf8")) as { version?: string };
+    return pkg.version ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const codesOf = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map((x) => (isObj(x) ? str(x.code) : undefined)).filter((x): x is string => !!x) : [];
+
+function summarizeManifest(label: string, m: Json): ManifestSummary {
+  const actions: ActionSummary[] = [];
+  const assertions = Array.isArray(m.assertions) ? m.assertions : [];
+  for (const a of assertions) {
+    if (!isObj(a)) continue;
+    const l = str(a.label) ?? "";
+    if (!/^c2pa\.actions(\.v\d+)?$/.test(l)) continue;
+    const data = isObj(a.data) ? a.data : {};
+    for (const act of Array.isArray(data.actions) ? data.actions : []) {
+      if (!isObj(act)) continue;
+      const agent = isObj(act.softwareAgent) ? str(act.softwareAgent.name) : str(act.softwareAgent);
+      actions.push({
+        action: str(act.action) ?? "unknown",
+        ...(str(act.digitalSourceType) ? { digitalSourceType: str(act.digitalSourceType)! } : {}),
+        ...(agent ? { softwareAgent: agent } : {}),
+      });
+    }
+  }
+  const ingredients: IngredientSummary[] = [];
+  for (const ing of Array.isArray(m.ingredients) ? m.ingredients : []) {
+    if (!isObj(ing)) continue;
+    const vr = isObj(ing.validation_results) ? ing.validation_results : undefined;
+    const active = vr && isObj(vr.activeManifest) ? vr.activeManifest : undefined;
+    const state = active && codesOf(active.failure).length > 0 ? "Invalid" : active ? "Valid" : undefined;
+    ingredients.push({
+      ...(str(ing.title) ? { title: str(ing.title)! } : {}),
+      ...(str(ing.relationship) ? { relationship: str(ing.relationship)! } : {}),
+      ...(str(ing.active_manifest) ? { activeManifest: str(ing.active_manifest)! } : {}),
+      ...(str(ing.instance_id) ? { instanceId: str(ing.instance_id)! } : {}),
+      ...(str(ing.hash) ? { hash: str(ing.hash)! } : {}),
+      ...(state ? { validationState: state } : {}),
+    });
+  }
+  const si = isObj(m.signature_info) ? m.signature_info : {};
+  const gen = Array.isArray(m.claim_generator_info) && isObj(m.claim_generator_info[0]) ? m.claim_generator_info[0] : undefined;
+  const claimGenerator = str(m.claim_generator) ?? (gen ? [str(gen.name), str(gen.version)].filter(Boolean).join("/") : undefined);
+  const signer = {
+    ...(str(si.common_name) ? { commonName: str(si.common_name)! } : {}),
+    ...(str(si.issuer) ? { issuer: str(si.issuer)! } : {}),
+    ...(str(si.alg) ? { alg: str(si.alg)! } : {}),
+    ...(str(si.cert_serial_number) ? { serial: str(si.cert_serial_number)! } : {}),
+    ...(str(si.time) ? { time: str(si.time)! } : {}),
+  };
+  return {
+    label,
+    ...(str(m.title) ? { title: str(m.title)! } : {}),
+    ...(claimGenerator ? { claimGenerator } : {}),
+    ...(Object.keys(signer).length ? { signer } : {}),
+    actions,
+    ingredients,
+  };
+}
+
+/**
+ * Whether the bytes contain a C2PA JUMBF store at all: a "jumb" superbox whose
+ * description box carries the C2PA store UUID. Used only to decide how to
+ * report an asset the engine could not parse.
+ */
+export function hasJumbfStore(bytes: Uint8Array): boolean {
+  const C2PA_UUID = [0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+  outer: for (let i = 0; i + C2PA_UUID.length <= bytes.length; i++) {
+    for (let j = 0; j < C2PA_UUID.length; j++) if (bytes[i + j] !== C2PA_UUID[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */
+export class C2paVerifier implements Verifier {
+  readonly engine: EngineInfo;
+  private readonly context: InstanceType<typeof Context>;
+  private readonly hasTrustPolicy: boolean;
+
+  constructor(private readonly options: C2paVerifierOptions = {}) {
+    this.engine = { name: "c2pa-rs via @contentauth/c2pa-node", version: engineVersion() };
+    this.hasTrustPolicy = !!(options.trustAnchors || options.allowedList);
+    this.context = new Context({
+      verify: {
+        verifyTrust: this.hasTrustPolicy,
+        remoteManifestFetch: options.remoteManifestFetch ?? false,
+        ocspFetch: options.ocspFetch ?? false,
+      },
+      ...(this.hasTrustPolicy
+        ? {
+            trust: {
+              ...(options.trustAnchors ? { trustAnchors: options.trustAnchors } : {}),
+              ...(options.allowedList ? { allowedList: options.allowedList } : {}),
+            },
+          }
+        : {}),
+    });
+  }
+
+  async verify(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes)): Promise<VerificationResult> {
+    const base = {
+      engine: this.engine,
+      format,
+      assetSha256: sha256Hex(bytes),
+      manifestLabels: [] as string[],
+      codes: { success: [], informational: [], failure: [] } as ValidationCodes,
+    };
+    const mimeType = mimeTypeOf(format);
+    if (!mimeType) {
+      return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", unsupported: true, error: "unsupported media format" };
+    }
+    let reader: Awaited<ReturnType<typeof Reader.fromAsset>>;
+    try {
+      reader = await Reader.fromAsset({ buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType }, this.context);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      const first = message.split("\n")[0]!.slice(0, 300);
+      // Only a remote reference (XMP dcterms:provenance) and remote fetching is off: nothing was verified.
+      const remote = /remote manifests? from url (\S+)/i.exec(message);
+      if (remote) {
+        return { ...base, presence: "remote", integrity: "not-applicable", trust: "not-applicable", remoteUrl: remote[1]!, error: first };
+      }
+      // The container itself could not be parsed and holds no C2PA store: there is no credential to call broken.
+      if (!hasJumbfStore(bytes)) {
+        return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", error: first };
+      }
+      // The engine found a C2PA store it could not read: a damaged or foreign store.
+      return {
+        ...base,
+        presence: "embedded",
+        integrity: "invalid",
+        trust: "not-applicable",
+        error: message.split("\n")[0]!.slice(0, 300),
+      };
+    }
+    if (!reader) {
+      return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable" };
+    }
+
+    const store = reader.json() as unknown as Json;
+    const activeLabel = str(store.active_manifest) ?? reader.activeLabel();
+    const manifests = isObj(store.manifests) ? store.manifests : {};
+    const vr = isObj(store.validation_results) ? store.validation_results : {};
+    const am = isObj(vr.activeManifest) ? vr.activeManifest : {};
+    const codes: ValidationCodes = {
+      success: codesOf(am.success),
+      informational: codesOf(am.informational),
+      failure: codesOf(am.failure),
+    };
+    const legacy = codesOf(store.validation_status);
+    if (codes.failure.length === 0 && legacy.length > 0) codes.failure.push(...legacy);
+
+    const engineState = str(store.validation_state);
+    const integrityFailures = codes.failure.filter((c) => !TRUST_CODES.has(c));
+    const integrity: VerificationResult["integrity"] =
+      engineState === "Invalid" || integrityFailures.length > 0 ? "invalid" : "valid";
+    let trust: VerificationResult["trust"] = "unknown";
+    if (integrity === "invalid") trust = "not-applicable";
+    else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
+
+    const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
+    const embedded = reader.isEmbedded();
+    let remoteUrl: string | undefined;
+    if (!embedded) {
+      try {
+        remoteUrl = reader.remoteUrl() || undefined;
+      } catch {
+        remoteUrl = undefined;
+      }
+    }
+    return {
+      ...base,
+      presence: embedded ? "embedded" : "remote",
+      integrity,
+      trust,
+      ...(engineState ? { engineState } : {}),
+      ...(active && activeLabel ? { activeManifest: summarizeManifest(activeLabel, active) } : {}),
+      manifestLabels: Object.keys(manifests),
+      manifests: Object.entries(manifests)
+        .filter((e): e is [string, Json] => isObj(e[1]))
+        .map(([label, m]) => summarizeManifest(label, m)),
+      codes,
+      ...(remoteUrl ? { remoteUrl } : {}),
+    };
+  }
+}

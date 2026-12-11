@@ -1,0 +1,30 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../core"
+    },
+    {
+      "path": "../forensics"
+    },
+    {
+      "path": "../verifier-c2pa"
+    },
+    {
+      "path": "../fixtures"
+    },
+    {
+      "path": "../runner"
+    },
+    {
+      "path": "../reporters"
+    }
+  ]
+}

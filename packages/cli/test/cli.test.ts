@@ -1,0 +1,124 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { main } from "@provenancepath/cli";
+
+function io(cwd: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { io: { stdout: (s: string) => out.push(s), stderr: (s: string) => err.push(s), cwd, color: false }, out: () => out.join(""), err: () => err.join("") };
+}
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "pp-cli-"));
+  const t = io(dir);
+  expect(await main(["fixtures", "fx", "--formats", "jpeg,png", "--cases", "captured,unsigned,ai-generated"], t.io)).toBe(0);
+  expect(t.out()).toMatch(/Wrote 6 fixtures/);
+});
+
+describe("cli", () => {
+  it("prints help, the version, and rejects unknown commands with exit 2", async () => {
+    const h = io(dir);
+    expect(await main(["--help"], h.io)).toBe(0);
+    expect(h.out()).toMatch(/provenancepath test/);
+    const v = io(dir);
+    expect(await main(["--version"], v.io)).toBe(0);
+    const u = io(dir);
+    expect(await main(["frobnicate"], u.io)).toBe(2);
+    expect(u.err()).toMatch(/unknown command "frobnicate"/);
+    const o = io(dir);
+    expect(await main(["inspect", "--bogus"], o.io)).toBe(2);
+  });
+
+  it("init writes a sample config once", async () => {
+    const d = await mkdtemp(join(tmpdir(), "pp-init-"));
+    expect(await main(["init"], io(d).io)).toBe(0);
+    expect(await readFile(join(d, "provenancepath.yml"), "utf8")).toMatch(/version: 1/);
+    const again = io(d);
+    expect(await main(["init"], again.io)).toBe(2);
+    expect(again.err()).toMatch(/already exists/);
+  });
+
+  it("test runs a config, writes every report, and exits 1 when a check fails", async () => {
+    await writeFile(
+      join(dir, "provenancepath.yml"),
+      [
+        "version: 1",
+        "inputs:",
+        "  - fixtures: ./fx",
+        "pipelines:",
+        "  - name: passthrough",
+        "    steps: [{ name: copy, use: copy }]",
+        "    expect: [{ id: survives, verdict: [verified] }]",
+        "  - name: thumbnail",
+        "    steps: [{ name: resize, use: sharp, with: { resize: { width: 64 } } }]",
+        "    expect: [{ id: survives, verdict: [verified, re-signed] }]",
+      ].join("\n"),
+    );
+    const t = io(dir);
+    const code = await main(["test", "--report", "json=out/r.json", "--report", "junit=out/r.xml", "--report", "html=out/r.html", "--report", "markdown=out/r.md"], t.io);
+    expect(code).toBe(1);
+    expect(t.out()).toMatch(/8 passed, 4 failed, 0 errored \(12 cases/);
+    const json = JSON.parse(await readFile(join(dir, "out/r.json"), "utf8"));
+    expect(json.summary.byBreakCause).toEqual({ "stripped-and-reencoded": 4 });
+    expect(await readFile(join(dir, "out/r.xml"), "utf8")).toMatch(/<testsuites/);
+    expect(await readFile(join(dir, "out/r.html"), "utf8")).toMatch(/<!doctype html>/);
+    expect(await readFile(join(dir, "out/r.md"), "utf8")).toMatch(/8 of 12 passed/);
+
+    const only = io(dir);
+    expect(await main(["test", "--pipeline", "passthrough"], only.io)).toBe(0);
+  });
+
+  it("test reports config errors with exit 2 and a readable message", async () => {
+    await writeFile(join(dir, "bad.yml"), "version: 1\ninputs: []\npipelines: []\n");
+    const t = io(dir);
+    expect(await main(["test", "-c", "bad.yml"], t.io)).toBe(2);
+    expect(t.err()).toMatch(/Invalid config in .*bad\.yml\n {2}- inputs:/);
+    const r = io(dir);
+    expect(await main(["test", "--report", "pdf=x.pdf"], r.io)).toBe(2);
+  });
+
+  it("inspect and diff explain a file and a step", async () => {
+    const i = io(dir);
+    expect(await main(["inspect", "fx/jpeg/ai-generated.jpg", "--trust", "fx/trust/anchors.pem"], i.io)).toBe(0);
+    expect(i.out()).toMatch(/verdict {6}verified/);
+    expect(i.out()).toMatch(/trainedAlgorithmicMedia/);
+    const noTrust = io(dir);
+    await main(["inspect", "fx/png/captured.png"], noTrust.io);
+    expect(noTrust.out()).toMatch(/verdict {6}untrusted[\s\S]*no trust anchors given/);
+    const j = io(dir);
+    await main(["inspect", "fx/png/unsigned.png", "--json"], j.io);
+    expect(JSON.parse(j.out())[0].verdict).toBe("missing");
+    const d = io(dir);
+    expect(await main(["diff", "fx/jpeg/captured.jpg", "fx/jpeg/unsigned.jpg"], d.io)).toBe(1);
+    expect(d.out()).toMatch(/cause {6}stripped-container-only/);
+  });
+  it("--baseline fails only on regressions", async () => {
+    const cfg = (width: number) =>
+      writeFile(
+        join(dir, "base.yml"),
+        ["version: 1", "inputs: [{ fixtures: ./fx }]", "pipelines:", "  - name: thumb", `    steps: [{ name: resize, use: sharp, with: { resize: { width: ${width} } } }]`, "    expect: [{ id: survives, verdict: [verified] }]"].join("\n"),
+      );
+    await cfg(64);
+    const missing = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json"], missing.io)).toBe(2);
+    expect(missing.err()).toMatch(/--update-baseline/);
+    expect(await main(["test", "-c", "base.yml", "--update-baseline"], io(dir).io)).toBe(2);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json", "--update-baseline"], io(dir).io)).toBe(0);
+    const known = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json", "--report", "junit=b.xml"], known.io)).toBe(0);
+    expect(known.out()).toMatch(/0 regression/);
+    expect(await readFile(join(dir, "b.xml"), "utf8")).toMatch(/<skipped/);
+    // Remove one case from the baseline: it now counts as a new failure.
+    const b = JSON.parse(await readFile(join(dir, "b.json"), "utf8"));
+    const failingId = Object.keys(b.cases).find((k) => b.cases[k].status === "fail")!;
+    b.cases[failingId] = { status: "pass" };
+    await writeFile(join(dir, "b.json"), JSON.stringify(b));
+    const reg = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json"], reg.io)).toBe(1);
+    expect(reg.out()).toMatch(/1 regression/);
+    expect(reg.out()).toContain(failingId);
+  });
+});

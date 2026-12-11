@@ -1,0 +1,295 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import sharp from "sharp";
+import { type MediaFormat, mimeTypeOf, sniffFormat } from "@provenancepath/core";
+import { stripC2pa, tamperEssence } from "@provenancepath/forensics";
+import { type PemSigner, signDerived } from "@provenancepath/fixtures";
+import type { StepConfig } from "./config.js";
+
+const execFileAsync = promisify(execFile);
+
+/** Largest output any step may produce. Protects the runner from a misbehaving tool or server. */
+export const MAX_OUTPUT_BYTES = 200 * 1024 * 1024;
+
+/** Read a response body, stopping as soon as it passes `limit` bytes, even when the server sent no length. */
+export async function readCapped(res: Response, limit: number): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new StepError(`response is larger than ${limit} bytes`);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+export interface StepInput {
+  bytes: Uint8Array;
+  format: MediaFormat;
+  /** Outputs of earlier steps, by step name ("original" included). */
+  history?: ReadonlyMap<string, Uint8Array>;
+}
+
+export interface AdapterContext {
+  /** Signing credentials for resign steps. */
+  signer?: PemSigner;
+}
+
+export interface StepOutput {
+  bytes: Uint8Array;
+  /** Extra facts about how the step ran, kept in the report (e.g. the argv used, the HTTP status). */
+  details?: Record<string, string | number>;
+}
+
+export interface Adapter {
+  readonly kind: string;
+  run(input: StepInput, signal?: AbortSignal): Promise<StepOutput>;
+}
+
+const EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", unknown: "bin" };
+
+export class StepError extends Error {
+  constructor(
+    message: string,
+    readonly details: Record<string, string | number> = {},
+  ) {
+    super(message);
+    this.name = "StepError";
+  }
+}
+
+export function createAdapter(step: StepConfig, ctx: AdapterContext = {}): Adapter {
+  switch (step.use) {
+    case "resign":
+      return resignAdapter(step.name, step.with, ctx);
+    case "copy":
+      return { kind: "copy", run: async (i) => ({ bytes: new Uint8Array(i.bytes) }) };
+    case "simulate":
+      return {
+        kind: "simulate",
+        run: async (i) => ({
+          bytes: step.with.action === "strip" ? stripC2pa(i.bytes) : tamperEssence(i.bytes),
+          details: { action: step.with.action },
+        }),
+      };
+    case "sharp":
+      return sharpAdapter(step.with);
+    case "command":
+      return commandAdapter(step.with.run, step.with.outputExt, step.with.timeoutMs);
+    case "imagemagick":
+      return imagemagickAdapter(step.with.args, step.with.outputExt, step.with.timeoutMs);
+    case "http":
+      return httpAdapter(step.with);
+  }
+}
+
+function sharpAdapter(opts: Extract<StepConfig, { use: "sharp" }>["with"]): Adapter {
+  return {
+    kind: "sharp",
+    async run(input) {
+      let img = sharp(input.bytes, { failOn: "error" });
+      if (opts.rotate !== undefined) img = img.rotate(opts.rotate);
+      if (opts.resize) img = img.resize(opts.resize);
+      if (opts.keepMetadata) img = img.keepMetadata();
+      const format = opts.format ?? (input.format === "unknown" ? "png" : input.format);
+      const q = opts.quality !== undefined ? { quality: opts.quality } : {};
+      img = format === "jpeg" ? img.jpeg(q) : format === "png" ? img.png() : img.webp(q);
+      const buf = await img.toBuffer();
+      return { bytes: new Uint8Array(buf), details: { library: `sharp ${sharp.versions.sharp ?? ""} (libvips ${sharp.versions.vips})`.trim() } };
+    },
+  };
+}
+
+/**
+ * Runs a local tool on temp files. The argv is passed to execFile directly,
+ * so no shell ever interprets it; {input} and {output} are the only substitutions.
+ */
+export function commandAdapter(argv: string[], outputExt?: string, timeoutMs = 60_000): Adapter {
+  return {
+    kind: "command",
+    async run(input, signal) {
+      const dir = await mkdtemp(join(tmpdir(), "provenancepath-"));
+      try {
+        const inPath = join(dir, `input.${EXT[input.format]}`);
+        const outPath = join(dir, `output.${outputExt ?? EXT[input.format]}`);
+        await writeFile(inPath, input.bytes);
+        const args = argv.map((a) => a.replaceAll("{input}", inPath).replaceAll("{output}", outPath));
+        const [file, ...rest] = args;
+        if (!file) throw new StepError("command is empty");
+        try {
+          await execFileAsync(file, rest, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) });
+        } catch (e) {
+          const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean };
+          if (err.code === "ENOENT") throw new StepError(`command not found: ${file}`, { command: file });
+          const why =
+            err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+              ? "was stopped after writing more than 16 MB to stdout or stderr"
+              : err.name === "AbortError"
+                ? "was cancelled"
+                : err.killed
+                  ? `timed out after ${timeoutMs} ms`
+                  : `exited with ${err.code}`;
+          throw new StepError(`${file} ${why}${err.stderr ? `: ${String(err.stderr).trim().slice(0, 500)}` : ""}`, { command: file });
+        }
+        let bytes: Buffer;
+        try {
+          bytes = await readFile(outPath);
+        } catch {
+          throw new StepError(`${file} did not write {output}`, { command: file });
+        }
+        if (bytes.length > MAX_OUTPUT_BYTES) throw new StepError(`output is larger than ${MAX_OUTPUT_BYTES} bytes`);
+        return { bytes: new Uint8Array(bytes), details: { command: argv.join(" ") } };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+let magickBinary: Promise<string> | undefined;
+
+/** ImageMagick 7 ships `magick`; 6 ships `convert`. */
+export function findImageMagick(): Promise<string> {
+  magickBinary ??= (async () => {
+    for (const bin of ["magick", "convert"]) {
+      try {
+        const { stdout } = await execFileAsync(bin, ["-version"], { timeout: 10_000 });
+        if (/ImageMagick/i.test(stdout)) return bin;
+      } catch {
+        /* try the next one */
+      }
+    }
+    throw new StepError("ImageMagick not found (looked for magick and convert)");
+  })();
+  return magickBinary;
+}
+
+function imagemagickAdapter(args: string[], outputExt?: string, timeoutMs?: number): Adapter {
+  return {
+    kind: "imagemagick",
+    async run(input, signal) {
+      const bin = await findImageMagick();
+      return commandAdapter([bin, "{input}", ...args, "{output}"], outputExt, timeoutMs).run(input, signal);
+    },
+  };
+}
+
+function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapter {
+  return {
+    kind: "http",
+    async run(input, signal) {
+      const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
+      const mime = mimeTypeOf(input.format) ?? "application/octet-stream";
+      let body: FormData | Uint8Array<ArrayBuffer>;
+      // Headers compares names without regard to case, so a configured "Content-Type" is not sent twice.
+      const headers = new Headers(opts.headers ?? {});
+      if (opts.field) {
+        const form = new FormData();
+        form.append(opts.field, new Blob([new Uint8Array(input.bytes)], { type: mime }), `upload.${EXT[input.format]}`);
+        body = form;
+        // fetch must write the multipart boundary itself; a configured content type would drop it.
+        headers.delete("content-type");
+      } else {
+        body = new Uint8Array(input.bytes);
+        if (!headers.has("content-type")) headers.set("content-type", mime);
+      }
+      let res: Response;
+      try {
+        res = await fetch(opts.url, {
+          method: opts.method,
+          headers,
+          body,
+          redirect: "error",
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+      } catch (e) {
+        throw new StepError(`request to ${redact(opts.url)} failed: ${(e as Error).message}`);
+      }
+      if (!res.ok) throw new StepError(`${redact(opts.url)} answered ${res.status}`, { status: res.status });
+      const declared = Number(res.headers.get("content-length") ?? "0");
+      if (declared > MAX_OUTPUT_BYTES) throw new StepError(`response is larger than ${MAX_OUTPUT_BYTES} bytes`);
+      const bytes = await readCapped(res, MAX_OUTPUT_BYTES);
+      if (sniffFormat(bytes) === "unknown") {
+        throw new StepError(`${redact(opts.url)} returned ${res.headers.get("content-type") ?? "a body"} that is not a JPEG, PNG or WebP image`, {
+          status: res.status,
+        });
+      }
+      return { bytes, details: { url: redact(opts.url), status: res.status } };
+    },
+  };
+}
+
+/** Keeps query strings and credentials out of reports, since they often hold tokens. */
+export function redact(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}${u.search ? "?…" : ""}`;
+  } catch {
+    return "(invalid url)";
+  }
+}
+
+const IPTC = "http://cv.iptc.org/newscodes/digitalsourcetype/";
+
+/**
+ * Signs the current asset with an earlier asset as its parent ingredient: the
+ * remediation most diagnoses recommend. Lets a config show that a pipeline
+ * which re-signs its derivatives keeps both the credential and its history.
+ */
+function resignAdapter(name: string, opts: Extract<StepConfig, { use: "resign" }>["with"], ctx: AdapterContext): Adapter {
+  return {
+    kind: "resign",
+    async run(input) {
+      const signer = ctx.signer;
+      if (!signer) throw new StepError("no signer: set with.signer (chain and key), or use fixtures inputs to sign with their test signer");
+      const parent = input.history?.get(opts.parent);
+      if (!parent) throw new StepError(`parent "${opts.parent}" is not available`);
+      let sourceTypeUri: string | undefined;
+      if (opts.keepSourceType) {
+        const { Reader } = await import("@contentauth/c2pa-node");
+        const { offlineContext } = await import("@provenancepath/fixtures");
+        const mime = mimeTypeOf(sniffFormat(parent));
+        try {
+          const r = mime ? await Reader.fromAsset({ buffer: Buffer.from(parent), mimeType: mime }, offlineContext()) : null;
+          const store = r?.json() as unknown as { active_manifest?: string; manifests?: Record<string, { assertions?: Array<{ label?: string; data?: { actions?: Array<{ digitalSourceType?: string }> } }> }> } | undefined;
+          const active = store?.active_manifest ? store.manifests?.[store.active_manifest] : undefined;
+          for (const a of active?.assertions ?? []) {
+            if (!/^c2pa\.actions/.test(a.label ?? "")) continue;
+            sourceTypeUri ??= a.data?.actions?.find((x) => x.digitalSourceType?.startsWith(IPTC))?.digitalSourceType;
+          }
+        } catch {
+          /* parent has no readable credential: nothing to keep */
+        }
+      }
+      let bytes: Buffer;
+      try {
+        bytes = await signDerived(input.bytes, parent, {
+          signer,
+          title: name,
+          parentTitle: opts.parent,
+          actions: opts.actions,
+          ...(sourceTypeUri ? { sourceTypeUri } : {}),
+        });
+      } catch (e) {
+        throw new StepError(`signing failed: ${(e as Error).message.split("\n")[0]}`);
+      }
+      return { bytes: new Uint8Array(bytes), details: { parent: opts.parent, ...(sourceTypeUri ? { sourceType: sourceTypeUri.slice(IPTC.length) } : {}) } };
+    },
+  };
+}
