@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Observation, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { ConfigError, TOOL, compareBaseline, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
+import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
@@ -27,6 +27,8 @@ Usage:
   provenancepath diff <before> <after> [--trust <anchors.pem>] [--json]
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
+  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp] [--json <file>] [--markdown <file>]
+      Measure what each image tool installed here does to a credential.
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
@@ -164,6 +166,32 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   return EXIT.ok;
 }
 
+async function cmdCompat(args: string[], io: Io): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: { tools: { type: "string" }, formats: { type: "string" }, json: { type: "string" }, markdown: { type: "string" } },
+  });
+  const ids = COMPAT_TOOLS.map((t) => t.id);
+  const tools = values.tools?.split(",").map((s) => s.trim());
+  const badT = tools?.filter((t) => !ids.includes(t)) ?? [];
+  if (badT.length) return fail(io, `unknown tool: ${badT.join(", ")} (use ${ids.join(", ")})`);
+  const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
+  const badF = formats?.filter((f) => !ALL_FORMATS.includes(f)) ?? [];
+  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${ALL_FORMATS.join(", ")})`);
+  const report = await runCompat({ ...(tools ? { tools } : {}), ...(formats ? { formats } : {}) });
+  io.stdout(renderCompatTerminal(report));
+  for (const [file, body] of [
+    [values.json, JSON.stringify(report, null, 2) + "\n"],
+    [values.markdown, renderCompatMarkdown(report)],
+  ] as const) {
+    if (!file) continue;
+    const target = resolve(io.cwd, file);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, body);
+  }
+  return EXIT.ok;
+}
+
 async function cmdInit(args: string[], io: Io): Promise<number> {
   const target = resolve(io.cwd, args[0] ?? "provenancepath.yml");
   const exists = await access(target).then(() => true, () => false);
@@ -259,6 +287,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await cmdFixtures(rest, io);
       case "init":
         return await cmdInit(rest, io);
+      case "compat":
+        return await cmdCompat(rest, io);
       case "--version":
       case "-v":
         io.stdout(`${TOOL.version}\n`);

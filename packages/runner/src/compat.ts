@@ -1,0 +1,312 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { arch, platform, tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import sharp from "sharp";
+import type { Cause, MediaFormat, Verdict } from "@provenancepath/core";
+import { generateFixtures, type FixtureFormat } from "@provenancepath/fixtures";
+import { parseConfig } from "./config.js";
+import { findImageMagick } from "./adapters.js";
+import { run } from "./runner.js";
+import type { CaseResult } from "./report.js";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * The compatibility matrix: what each image tool installed on this machine does
+ * to a Content Credential, measured with the reference engine on freshly
+ * signed fixtures (a small store and one larger than a JPEG segment).
+ */
+
+export type Outcome = "kept" | "removed" | "broken" | "unreadable" | "re-signed" | "replaced" | "error" | "other";
+
+export interface CompatOperation {
+  id: string;
+  label: string;
+  formats: FixtureFormat[];
+  /** A pipeline step, as it would appear in provenancepath.yml. */
+  step: Record<string, unknown>;
+}
+
+export interface CompatTool {
+  id: string;
+  name: string;
+  /** Returns the version string, or undefined when the tool is not installed. */
+  probe(): Promise<string | undefined>;
+  operations(): Promise<CompatOperation[]>;
+}
+
+export interface CompatCell {
+  tool: string;
+  operation: string;
+  label: string;
+  format: MediaFormat;
+  /** Fixture case: "captured" (small store) or "large-manifest" (store split across JPEG segments). */
+  fixture: string;
+  outcome: Outcome;
+  cause?: Cause;
+  verdict?: Verdict;
+  detail?: string;
+}
+
+export interface CompatReport {
+  schema: "provenancepath.compat/v1";
+  generatedAt: string;
+  platform: string;
+  node: string;
+  engine: string;
+  tools: Array<{ id: string; name: string; version?: string; available: boolean }>;
+  cells: CompatCell[];
+}
+
+async function version(file: string, args: string[], pattern: RegExp): Promise<string | undefined> {
+  try {
+    const { stdout, stderr } = await execFileAsync(file, args, { timeout: 15_000 });
+    return pattern.exec(`${stdout}\n${stderr}`)?.[1];
+  } catch (e) {
+    // Some tools print their version and exit non-zero (jpegtran -version on older builds).
+    const err = e as { stdout?: string; stderr?: string; code?: unknown };
+    if (err.code === "ENOENT") return undefined;
+    return pattern.exec(`${err.stdout ?? ""}\n${err.stderr ?? ""}`)?.[1];
+  }
+}
+
+const ALL: FixtureFormat[] = ["jpeg", "png", "webp"];
+const cmd = (run: string[], outputExt?: string) => ({ use: "command", with: { run, ...(outputExt ? { outputExt } : {}) } });
+const PILLOW_RESIZE = "import sys;from PIL import Image;im=Image.open(sys.argv[1]);im.resize((max(1,im.width//2),max(1,im.height//2))).save(sys.argv[2])";
+
+export const COMPAT_TOOLS: CompatTool[] = [
+  {
+    id: "control",
+    name: "Byte copy (control)",
+    probe: async () => "-",
+    operations: async () => [{ id: "copy", label: "copy", formats: ALL, step: { use: "copy" } }],
+  },
+  {
+    id: "sharp",
+    name: "sharp",
+    probe: async () => `${sharp.versions.sharp ?? "?"} (libvips ${sharp.versions.vips})`,
+    operations: async () => [
+      { id: "reencode", label: "re-encode", formats: ALL, step: { use: "sharp", with: {} } },
+      { id: "resize", label: "resize", formats: ALL, step: { use: "sharp", with: { resize: { width: 96 } } } },
+      { id: "resize-keep", label: "resize, keepMetadata()", formats: ALL, step: { use: "sharp", with: { resize: { width: 96 }, keepMetadata: true } } },
+    ],
+  },
+  {
+    id: "imagemagick",
+    name: "ImageMagick",
+    probe: async () => {
+      try {
+        return await version(await findImageMagick(), ["-version"], /ImageMagick ([\d.]+-?\d*)/);
+      } catch {
+        return undefined;
+      }
+    },
+    operations: async () => [
+      { id: "reencode", label: "re-encode", formats: ALL, step: { use: "imagemagick", with: { args: [] } } },
+      { id: "resize", label: "-resize 50%", formats: ALL, step: { use: "imagemagick", with: { args: ["-resize", "50%"] } } },
+    ],
+  },
+  {
+    id: "vips",
+    name: "libvips CLI",
+    probe: () => version("vips", ["--version"], /vips-([\d.]+)/),
+    operations: async () => [{ id: "resize", label: "vips resize 0.5", formats: ALL, step: cmd(["vips", "resize", "{input}", "{output}", "0.5"]) }],
+  },
+  {
+    id: "pillow",
+    name: "Pillow",
+    probe: () => version("python3", ["-I", "-c", "import PIL;print(PIL.__version__)"], /^(\d[\w.]*)/m),
+    operations: async () => [{ id: "resize", label: "resize and save", formats: ALL, step: cmd(["python3", "-I", "-c", PILLOW_RESIZE, "{input}", "{output}"]) }],
+  },
+  {
+    id: "ffmpeg",
+    name: "FFmpeg",
+    probe: () => version("ffmpeg", ["-version"], /ffmpeg version (\S+)/),
+    operations: async () => [
+      { id: "resize", label: "scale=iw/2", formats: ALL, step: cmd(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}", "-vf", "scale=iw/2:-2", "-frames:v", "1", "{output}"]) },
+    ],
+  },
+  {
+    id: "jpegtran",
+    name: "jpegtran",
+    probe: () => version("jpegtran", ["-version"], /version ([\w.]+)/i),
+    operations: async () => [
+      { id: "optimize", label: "-copy all -optimize (lossless)", formats: ["jpeg"], step: cmd(["jpegtran", "-copy", "all", "-optimize", "-outfile", "{output}", "{input}"]) },
+      { id: "copy-none", label: "-copy none", formats: ["jpeg"], step: cmd(["jpegtran", "-copy", "none", "-outfile", "{output}", "{input}"]) },
+    ],
+  },
+  {
+    id: "cwebp",
+    name: "cwebp",
+    probe: () => version("cwebp", ["-version"], /^([\d.]+)/m),
+    operations: async () => [
+      { id: "to-webp", label: "to WebP, -metadata all", formats: ["jpeg", "png"], step: cmd(["cwebp", "-quiet", "-metadata", "all", "{input}", "-o", "{output}"], "webp") },
+    ],
+  },
+  {
+    id: "exiftool",
+    name: "ExifTool",
+    probe: () => version("exiftool", ["-ver"], /^([\d.]+)/m),
+    operations: async () => [
+      { id: "edit-tag", label: "set one tag", formats: ALL, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
+      { id: "strip-all", label: "-all=", formats: ALL, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
+    ],
+  },
+  {
+    id: "optipng",
+    name: "OptiPNG",
+    probe: () => version("optipng", ["-v"], /OptiPNG version ([\d.]+)/),
+    operations: async () => [{ id: "optimize", label: "optimize (lossless)", formats: ["png"], step: cmd(["optipng", "-quiet", "-out", "{output}", "{input}"]) }],
+  },
+];
+
+export function outcomeOf(c: CaseResult): Pick<CompatCell, "outcome" | "cause" | "verdict" | "detail"> {
+  const step = c.steps[0];
+  if (c.status === "error" || !step || step.error) return { outcome: "error", detail: (step?.error ?? c.error ?? "").slice(0, 200) };
+  const cause = step.diagnosis?.cause;
+  const base = { ...(cause ? { cause } : {}), ...(step.verdict ? { verdict: step.verdict } : {}) };
+  switch (cause) {
+    case "unchanged":
+    case "preserved":
+      return { outcome: "kept", ...base };
+    case "stripped-container-only":
+    case "stripped-and-reencoded":
+      return { outcome: "removed", ...base };
+    case "carried-reencoded":
+    case "carried-container-rewritten":
+    case "carried-modified":
+      return { outcome: step.observation?.carrier.c2pa.unreadable ? "unreadable" : "broken", ...base };
+    case "re-signed":
+      return { outcome: "re-signed", ...base };
+    case "replaced":
+      return { outcome: "replaced", ...base };
+    default:
+      return { outcome: "other", ...base };
+  }
+}
+
+export interface CompatOptions {
+  /** Only these tool ids. */
+  tools?: string[];
+  formats?: FixtureFormat[];
+  onTool?: (tool: CompatTool, version: string | undefined) => void;
+}
+
+export async function runCompat(options: CompatOptions = {}): Promise<CompatReport> {
+  const dir = await mkdtemp(join(tmpdir(), "provenancepath-compat-"));
+  try {
+    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest"], ...(options.formats ? { formats: options.formats } : {}) });
+    const tools = COMPAT_TOOLS.filter((t) => !options.tools || options.tools.includes(t.id));
+    const report: CompatReport = {
+      schema: "provenancepath.compat/v1",
+      generatedAt: new Date().toISOString(),
+      platform: `${platform()} ${arch()}`,
+      node: process.version,
+      engine: "",
+      tools: [],
+      cells: [],
+    };
+    for (const tool of tools) {
+      const v = await tool.probe();
+      options.onTool?.(tool, v);
+      report.tools.push({ id: tool.id, name: tool.name, ...(v ? { version: v } : {}), available: !!v });
+      if (!v) continue;
+      for (const op of await tool.operations()) {
+        const formats = op.formats.filter((f) => !options.formats || options.formats.includes(f));
+        if (!formats.length) continue;
+        const loaded = parseConfig(
+          {
+            version: 1,
+            inputs: [{ fixtures: "fixtures", formats }],
+            pipelines: [{ name: `${tool.id}-${op.id}`, steps: [{ name: op.id, ...op.step }] }],
+          },
+          dir,
+        );
+        const r = await run(loaded);
+        report.engine ||= `${r.engine.name} ${r.engine.version}`;
+        for (const c of r.cases) {
+          report.cells.push({ tool: tool.id, operation: op.id, label: op.label, format: c.input.format, fixture: c.input.fixtureCase ?? c.input.id, ...outcomeOf(c) });
+        }
+      }
+    }
+    return report;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const SYMBOL: Record<Outcome, string> = {
+  kept: "✅ kept",
+  removed: "➖ removed",
+  broken: "⚠️ kept, now invalid",
+  unreadable: "⚠️ kept, unreadable",
+  "re-signed": "🔁 re-signed",
+  replaced: "🔁 replaced",
+  error: "❌ error",
+  other: "other",
+};
+
+const PLAIN: Record<Outcome, string> = {
+  kept: "kept",
+  removed: "removed",
+  broken: "KEPT BUT INVALID",
+  unreadable: "KEPT BUT UNREADABLE",
+  "re-signed": "re-signed",
+  replaced: "replaced",
+  error: "error",
+  other: "other",
+};
+
+function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL): string {
+  if (!cells.length) return "·";
+  const small = cells.find((c) => c.fixture === "captured");
+  const large = cells.find((c) => c.fixture === "large-manifest");
+  if (small && large && small.outcome !== large.outcome) return `${words[small.outcome]}; > 64 KB store: ${words[large.outcome]}`;
+  return words[(small ?? large ?? cells[0]!).outcome];
+}
+
+export function renderCompatMarkdown(r: CompatReport): string {
+  const formats: FixtureFormat[] = ["jpeg", "png", "webp"];
+  const name = new Map(r.tools.map((t) => [t.id, t]));
+  const lines = [
+    `| Tool | Operation | JPEG | PNG | WebP |`,
+    `|---|---|---|---|---|`,
+  ];
+  const ops = [...new Map(r.cells.map((c) => [`${c.tool}/${c.operation}`, c])).values()];
+  for (const op of ops) {
+    const t = name.get(op.tool)!;
+    const row = formats.map((f) => cellText(r.cells.filter((c) => c.tool === op.tool && c.operation === op.operation && c.format === f)));
+    lines.push(`| ${t.name}${t.version && t.version !== "-" ? ` ${t.version}` : ""} | ${op.label.replaceAll("|", "\\|")} | ${row.join(" | ")} |`);
+  }
+  const missing = r.tools.filter((t) => !t.available).map((t) => t.name);
+  return [
+    `Measured ${r.generatedAt.slice(0, 10)} on ${r.platform}, Node ${r.node}, verified with ${r.engine}.`,
+    "",
+    ...lines,
+    "",
+    "✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable",
+    ...(missing.length ? ["", `Not installed here: ${missing.join(", ")}.`] : []),
+    "",
+  ].join("\n");
+}
+
+export function renderCompatTerminal(r: CompatReport): string {
+  const out: string[] = [];
+  for (const t of r.tools) {
+    out.push(`${t.name}${t.version === "-" ? "" : ` ${t.version ?? "(not installed)"}`}`);
+    const ops = [...new Set(r.cells.filter((c) => c.tool === t.id).map((c) => c.operation))];
+    for (const op of ops) {
+      const cells = r.cells.filter((c) => c.tool === t.id && c.operation === op);
+      const per = (["jpeg", "png", "webp"] as FixtureFormat[])
+        .map((f) => [f, cellText(cells.filter((c) => c.format === f), PLAIN)] as const)
+        .filter(([, s]) => s !== "·")
+        .map(([f, s]) => `${f}: ${s}`);
+      out.push(`  ${cells[0]!.label.padEnd(32)} ${per.join("  ")}`);
+      const err = cells.find((c) => c.outcome === "error");
+      if (err?.detail) out.push(`    error: ${err.detail}`);
+    }
+  }
+  return out.join("\n") + "\n";
+}
