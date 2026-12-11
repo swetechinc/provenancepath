@@ -16,7 +16,28 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.2
-        version: 4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8))
+        version: 4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8)(yaml@2.9.1))
+
+  packages/cli:
+    dependencies:
+      '@provenancepath/core':
+        specifier: workspace:*
+        version: link:../core
+      '@provenancepath/fixtures':
+        specifier: workspace:*
+        version: link:../fixtures
+      '@provenancepath/forensics':
+        specifier: workspace:*
+        version: link:../forensics
+      '@provenancepath/reporters':
+        specifier: workspace:*
+        version: link:../reporters
+      '@provenancepath/runner':
+        specifier: workspace:*
+        version: link:../runner
+      '@provenancepath/verifier-c2pa':
+        specifier: workspace:*
+        version: link:../verifier-c2pa
 
   packages/core: {}
 
@@ -46,6 +67,36 @@ importers:
       '@provenancepath/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/reporters:
+    dependencies:
+      '@provenancepath/core':
+        specifier: workspace:*
+        version: link:../core
+      '@provenancepath/runner':
+        specifier: workspace:*
+        version: link:../runner
+
+  packages/runner:
+    dependencies:
+      '@provenancepath/core':
+        specifier: workspace:*
+        version: link:../core
+      '@provenancepath/forensics':
+        specifier: workspace:*
+        version: link:../forensics
+      '@provenancepath/verifier-c2pa':
+        specifier: workspace:*
+        version: link:../verifier-c2pa
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@22.20.8)
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/verifier-c2pa:
     dependencies:
@@ -1324,6 +1375,14 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@contentauth/c2pa-node@0.12.3':
@@ -1647,13 +1706,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.1
 
-  '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@22.20.8))':
+  '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@22.20.8)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.4.2(@types/node@22.20.8)
+      vite: 8.4.2(@types/node@22.20.8)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -2603,7 +2662,7 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  vite@8.4.2(@types/node@22.20.8):
+  vite@8.4.2(@types/node@22.20.8)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -2614,11 +2673,12 @@ snapshots:
       '@types/node': 22.20.8
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
+      yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8)):
+  vitest@4.1.12(@types/node@22.20.8)(vite@8.4.2(@types/node@22.20.8)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.4.2(@types/node@22.20.8))
+      '@vitest/mocker': 4.1.12(vite@8.4.2(@types/node@22.20.8)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -2635,7 +2695,7 @@ snapshots:
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
-      vite: 8.4.2(@types/node@22.20.8)
+      vite: 8.4.2(@types/node@22.20.8)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 22.20.8
@@ -2691,3 +2751,7 @@ snapshots:
       stackback: 0.0.2
 
   wrappy@1.0.2: {}
+
+  yaml@2.9.1: {}
+
+  zod@4.6.7: {}

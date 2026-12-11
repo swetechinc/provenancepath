@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: early development (`0.1.0-alpha`). Round 1 of v0.1 is in place: result model, verifier, fixture factory, carrier forensics and step diagnosis. The pipeline runner, CLI and GitHub Action come next. See [docs/roadmap.md](docs/roadmap.md).
+> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 and 2 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters and CLI. Lineage checks, the disclosure classifier and the GitHub Action come next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Why
 
@@ -16,6 +16,7 @@ A Content Credential is cryptographically bound to the exact bytes of a file. Al
 | sharp 0.35 resize or re-encode (with or without `keepMetadata()`) | Credential removed |
 | Pillow 13, ffmpeg re-encode | Credential removed |
 | ImageMagick 6.9 JPEG re-encode or resize | **Old manifest kept, now fails validation: the image reads as tampered** |
+| ImageMagick 6.9 on a JPEG whose manifest is larger than 64 KiB | **Manifest segments re-split without their JPEG XT headers: the store can no longer be read at all** |
 | A segment inserted ahead of the manifest, pixels untouched | **Manifest kept, data hash no longer lines up: reads as tampered** |
 | Re-signed with the original as a parent ingredient | New valid credential that links to the original |
 
@@ -29,6 +30,68 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
 - **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifest fetching is off by default.
 
+## Test a pipeline
+
+```yaml
+# provenancepath.yml
+version: 1
+inputs:
+  - fixtures: ./fixtures          # made by `provenancepath fixtures fixtures`
+pipelines:
+  - name: thumbnail
+    steps:
+      - name: upload
+        use: http                 # or copy, sharp, imagemagick, command, simulate
+        with: { url: "http://localhost:8080/upload", field: file }
+      - name: resize
+        use: imagemagick
+        with: { args: ["-resize", "50%"] }
+    expect:
+      - id: credential-survives   # a valid credential, or a new one that links back
+        verdict: [verified, untrusted, re-signed]
+      - id: never-looks-tampered
+        at: each
+        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+allowNetwork: true                # http steps send images over the network; off by default
+```
+
+```text
+$ provenancepath test --report html=report.html --report junit=junit.xml
+thumbnail  original → upload (http) → resize (imagemagick)
+  ✓ jpeg-unsigned                missing → missing → missing
+  ✗ jpeg-captured                verified → verified → broken  carried-reencoded at resize
+      failed: credential-survives, never-looks-tampered
+  ✗ jpeg-large-manifest          verified → verified → broken  carried-modified at resize
+  ...
+  carried-reencoded (4 cases): "resize" changed the coded image data (a re-encode or an edit) but kept
+  the old manifest unchanged. The credential now reads as tampered, which is worse than having none.
+    fix: Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, ...
+```
+
+Every input is verified after every step. The run names the first step that lost or broke each credential, the cause, the evidence (image data changed or not, manifest bytes changed or not, segments added or removed) and a fix. Expectations apply by default only to inputs that arrived with a valid credential, so unsigned files are reported, not failed.
+
+Steps:
+
+| `use` | What it runs |
+|---|---|
+| `copy` | Byte copy (a control) |
+| `sharp` | Resize, rotate, re-encode with sharp/libvips, optionally `keepMetadata` |
+| `imagemagick` | `magick` or `convert` with your arguments |
+| `command` | Any local tool; `{input}` and `{output}` become temp file paths. Runs without a shell. |
+| `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
+| `simulate` | `strip` or `tamper-essence`, to see how a failure is reported |
+
+Other commands:
+
+```sh
+provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, ingredients, carrier
+provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
+provenancepath fixtures ./fixtures                     # 27 test-signed files with expected results
+provenancepath init                                    # a starter provenancepath.yml
+```
+
+Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `html` (one self-contained file with no scripts). Exit code 0 when everything passes, 1 when a check fails or a step errors, 2 for bad usage or config. When the config names no trust anchors and the inputs are fixtures, the fixtures' **test** anchors are used and every report says so.
+
 ## Packages
 
 | Package | Purpose |
@@ -37,6 +100,9 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 | [`@provenancepath/forensics`](packages/forensics) | Container parsers, store extraction, strip and tamper helpers |
 | [`@provenancepath/verifier-c2pa`](packages/verifier-c2pa) | Verifier on the official c2pa-rs engine via `@contentauth/c2pa-node` |
 | [`@provenancepath/fixtures`](packages/fixtures) | Test CA, signing helpers, fixture matrix generator |
+| [`@provenancepath/runner`](packages/runner) | Config schema, step adapters, pipeline runner, expectations |
+| [`@provenancepath/reporters`](packages/reporters) | Terminal, JSON, JUnit XML, Markdown and HTML reports |
+| [`@provenancepath/cli`](packages/cli) | The `provenancepath` command |
 
 ## Quick look
 
@@ -75,7 +141,9 @@ pnpm build
 pnpm test
 ```
 
-The tests sign real files and verify them with the real C2PA engine. Nothing is mocked. One test also runs ImageMagick when `convert` is installed.
+The tests sign real files and verify them with the real C2PA engine, run real sharp and ImageMagick, and talk to a real local HTTP server. Nothing is mocked. The ImageMagick tests are skipped when it is not installed.
+
+To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --help`.
 
 ## Scope and limits
 

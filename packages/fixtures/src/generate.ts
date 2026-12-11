@@ -3,7 +3,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import type { Integrity, MediaFormat, Presence, Trust, Verdict } from "@provenancepath/core";
 import { sha256Hex } from "@provenancepath/core";
-import { stripC2pa, tamperEssence } from "@provenancepath/forensics";
+import { replaceWebpEssence, stripC2pa, tamperEssence } from "@provenancepath/forensics";
 import { signCreated, signDerived, type SourceType } from "./sign.js";
 import { createTestCa, type TestCa } from "./testCa.js";
 
@@ -203,8 +203,17 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
     }
     if (cases.has("tampered"))
       await write(
-        { format, case: "tampered", sourceType: "captured", description: "The captured fixture with one bit of coded image data flipped after signing.", expected: EXPECT.broken },
-        tamperEssence(captured),
+        {
+          format,
+          case: "tampered",
+          sourceType: "captured",
+          description: "The captured fixture with its coded image data changed after signing. It still decodes, so pipelines can process it.",
+          expected: EXPECT.broken,
+        },
+        // A flipped bit in a lossy WebP bitstream usually makes it undecodable, so swap in another encode of the same size instead.
+        format === "webp"
+          ? replaceWebpEssence(captured, await syntheticImage(format, seed + 1000, options.width, options.height))
+          : tamperEssence(captured),
       );
     if (cases.has("stripped"))
       await write(

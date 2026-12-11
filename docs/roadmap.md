@@ -10,13 +10,13 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Step diagnosis with named causes and remediation text.
 - Fixture factory: in-process test CA, nine cases across three formats, index with expected results.
 
-## Round 2: run pipelines
+## Round 2: run pipelines (done)
 
 - `provenancepath.yml` config (validated), pipeline runner with first-break localization.
-- Adapters: `file`, `sharp`, `imagemagick`, `command` (no shell), `http` (opt-in network).
-- Assertions such as `credential.present`, `integrity.valid`, `verdict.in`, `cause.not`.
-- Reporters: terminal, JSON, JUnit XML, self-contained HTML.
-- CLI: `test`, `inspect`, `diff`, `fixtures`.
+- Adapters: `copy`, `sharp`, `imagemagick`, `command` (no shell), `http` (opt-in network), `simulate`.
+- Expectations on verdict, cause, excluded causes and digital source type, at the last step, every step or a named step.
+- Reporters: terminal, JSON, JUnit XML, Markdown, self-contained HTML.
+- CLI: `test`, `inspect`, `diff`, `fixtures`, `init`.
 
 ## Round 3: lineage, disclosure, regression
 

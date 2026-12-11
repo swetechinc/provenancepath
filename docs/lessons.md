@@ -21,3 +21,23 @@ Each round ends with a short review: what broke, what was learned, what to chang
 - No CLI yet, so the work is only usable as a library.
 - Essence hashing tells "same coded data" from "different coded data", but not "re-encoded to identical pixels" (for example lossless `jpegtran -optimize`). A decode-based pixel comparison, as an optional adapter feature, would close that.
 - Trust is binary against one anchor set; real deployments need the C2PA trust list plus local anchors, with the list version recorded in every result.
+
+## Round 2 (2026-12-11)
+
+**Findings from real runs**
+
+- ImageMagick 6.9.12 treats JPEG APP11 as an opaque profile. A store that fits in one segment is copied unchanged (so a re-encode leaves a stale manifest that reads as tampered), but a store larger than one segment is concatenated and re-cut at 65,533 bytes without the JPEG XT packet header on each continuation. The engine then cannot even read it ("JUMBF box declares 222498 bytes, but APP11 segments provide 65525"). Forensics now detects this and the diagnosis says so.
+- Derived (re-signed) JPEG fixtures carry their parent's manifest, so they exceed 64 KiB and hit the same ImageMagick problem. Real platforms re-sign derivatives, so large stores are the normal case, not an edge case.
+- The first tampered fixtures for PNG and WebP flipped a bit in compressed data, which made them undecodable. Every pipeline step then crashed on them and the run reported errors instead of results. Tampered PNG now changes one filtered pixel byte and recompresses; tampered WebP swaps in the coded data of another encode of the same size. All three decode, and all three still fail validation.
+
+**Review of my own output**
+
+- The first terminal report repeated the same two-line explanation and fix for every failing file (29 times in one run). Causes and fixes are now grouped once per pipeline, and each file gets one line with the chain of verdicts and where it broke.
+- A test caught that my test HTTP server matched the request URL including its query string; the adapter was right. Worth remembering that a failing test can be the test.
+
+**Gaps to close next**
+
+- The http adapter reads the whole response before checking its size when the server sends no length. Stream with a byte cap instead.
+- Grouped causes show the first case's specifics (for example a store size) for the whole group.
+- The JSON report keeps every observation in full (about 650 KB for 54 cases). Fine for CI artifacts; a summary mode would help for large inputs.
+- Not yet checked in a browser: the HTML report's layout. It is escaped and has a no-script CSP, and its structure is tested, but nobody has looked at it.

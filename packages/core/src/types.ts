@@ -139,6 +139,8 @@ export interface CarrierReport {
     storeLength?: number;
     /** Manifest labels found by walking the JUMBF superbox, in store order. */
     manifestLabels: string[];
+    /** Set when the carrier holds manifest data that cannot be reassembled into a store, with the reason. */
+    unreadable?: string;
   };
   xmp: {
     present: boolean;

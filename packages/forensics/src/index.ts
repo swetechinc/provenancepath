@@ -8,7 +8,7 @@ export * from "./jumbf.js";
 export * from "./xmp.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
-export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp } from "./webp.js";
+export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replaceWebpEssence } from "./webp.js";
 
 /** Inspect any supported container. Unknown formats get a minimal report instead of an error. */
 export function inspect(bytes: Uint8Array): CarrierReport {

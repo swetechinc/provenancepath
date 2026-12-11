@@ -126,6 +126,14 @@ export function diagnose(prev: Observation, next: Observation): Diagnosis {
       "Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, or serve the original file where provenance matters.",
     );
   }
+  if (cb.c2pa.unreadable) {
+    return out(
+      "carried-modified",
+      "error",
+      `"${next.step}" rewrote the segments that carry the manifest: ${cb.c2pa.unreadable}. The credential can no longer be read.`,
+      "This tool handles APP11 as an opaque metadata profile. Have it copy APP11 segments byte for byte, or strip the manifest and sign a new one with the input as a parent ingredient.",
+    );
+  }
   return out(
     "carried-modified",
     "error",

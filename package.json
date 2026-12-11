@@ -9,7 +9,7 @@
   },
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "build": "tsc -b packages/core packages/forensics packages/verifier-c2pa packages/fixtures",
+    "build": "tsc -b packages/core packages/forensics packages/verifier-c2pa packages/fixtures packages/runner packages/reporters packages/cli",
     "typecheck": "tsc -b packages/core packages/forensics packages/verifier-c2pa packages/fixtures --noEmit false",
     "test": "vitest run",
     "test:watch": "vitest",

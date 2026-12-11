@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import type { CarrierReport, StructureUnit } from "@provenancepath/core";
 import { sha256Hex } from "@provenancepath/core";
 import { inspectStore } from "./jumbf.js";
@@ -142,15 +142,38 @@ export function stripPng(buf: Uint8Array): Uint8Array {
   return Buffer.concat(parts);
 }
 
-/** Flip one bit in the middle of the first IDAT chunk and fix its CRC, so the file stays well formed. */
+/**
+ * Change one byte of filtered pixel data, then recompress. Unlike flipping a bit
+ * of the deflate stream, the result still decodes, so tools further down a
+ * pipeline can process it; the IDAT bytes differ, so the data hash must fail.
+ * The C2PA chunk is left untouched.
+ */
 export function tamperPng(buf: Uint8Array): Uint8Array {
-  const out = new Uint8Array(buf); // copy: Buffer#slice would share memory
-  const { chunks } = parsePng(out);
-  const idat = chunks.find((c) => c.id === "IDAT" && c.dataLength > 8);
-  if (!idat) throw new Error("no IDAT data to tamper with");
-  const i = idat.dataOffset + Math.floor(idat.dataLength / 2);
-  out[i] = out[i]! ^ 0x01;
-  const crc = crc32(out.subarray(idat.offset + 4, idat.dataOffset + idat.dataLength)) >>> 0;
-  new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(idat.dataOffset + idat.dataLength, crc);
-  return out;
+  const { chunks } = parsePng(buf);
+  const idats = chunks.filter((c) => c.id === "IDAT");
+  const ihdr = chunks.find((c) => c.id === "IHDR");
+  if (!ihdr || idats.length === 0) throw new Error("no IDAT data to tamper with");
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const width = dv.getUint32(ihdr.dataOffset);
+  const height = dv.getUint32(ihdr.dataOffset + 4);
+  const bitDepth = buf[ihdr.dataOffset + 8]!;
+  const colorType = buf[ihdr.dataOffset + 9]!;
+  const interlace = buf[ihdr.dataOffset + 12]!;
+  const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[colorType] ?? 1;
+  const raw = inflateSync(Buffer.concat(idats.map((c) => buf.subarray(c.dataOffset, c.dataOffset + c.dataLength))));
+  const rowBytes = 1 + Math.ceil((width * channels * bitDepth) / 8);
+  // Middle of the middle row, skipping its filter-type byte. Interlaced images use pass rows; the first row of the data is safe enough.
+  const row = interlace ? 0 : Math.floor(height / 2);
+  const at = row * rowBytes + 1 + Math.floor((rowBytes - 1) / 2);
+  if (at >= raw.length) throw new Error("PNG image data is shorter than its header says");
+  raw[at] = raw[at]! ^ 0x01;
+  const data = deflateSync(raw);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write("IDAT", 4, "latin1");
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)) >>> 0, 8 + data.length);
+  const first = idats[0]!;
+  const last = idats[idats.length - 1]!;
+  return Buffer.concat([buf.subarray(0, first.offset), chunk, buf.subarray(last.offset + last.length)]);
 }

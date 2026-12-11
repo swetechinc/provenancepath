@@ -117,3 +117,31 @@ export function tamperWebp(buf: Uint8Array): Uint8Array {
   out[i] = out[i]! ^ 0x01;
   return out;
 }
+
+const WEBP_ESSENCE = new Set(["VP8", "VP8L", "ALPH", "ANIM", "ANMF"]);
+
+/**
+ * Replace the coded image chunks of `target` with those of `donor`, keeping
+ * every other chunk (including the C2PA chunk) in place. The donor must have
+ * the same canvas size and features. The result decodes normally, but its
+ * pixels no longer match the manifest. Used to make decodable tampered fixtures.
+ */
+export function replaceWebpEssence(target: Uint8Array, donor: Uint8Array): Uint8Array {
+  const t = parseWebp(target).chunks;
+  const d = parseWebp(donor).chunks.filter((c) => WEBP_ESSENCE.has(c.id));
+  if (d.length === 0) throw new Error("donor has no coded image data");
+  const parts: Uint8Array[] = [target.subarray(0, 12)];
+  let placed = false;
+  for (const c of t) {
+    if (WEBP_ESSENCE.has(c.id)) {
+      if (!placed) parts.push(...d.map((x) => donor.subarray(x.offset, x.offset + x.length)));
+      placed = true;
+      continue;
+    }
+    parts.push(target.subarray(c.offset, c.offset + c.length));
+  }
+  if (!placed) throw new Error("target has no coded image data");
+  const out = Buffer.concat(parts);
+  out.writeUInt32LE(out.length - 8, 4);
+  return out;
+}

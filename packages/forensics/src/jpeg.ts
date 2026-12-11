@@ -213,6 +213,11 @@ export function inspectJpeg(buf: Uint8Array): CarrierReport {
 
   const stores = findStores(buf, segments);
   const c2paSegments = new Set(stores.flatMap((s) => s.segmentIndexes));
+  const resplit = stores.length === 0 ? findResplitStore(buf, segments) : undefined;
+  if (resplit) {
+    for (const i of resplit.segmentIndexes) c2paSegments.add(i);
+    problems.push(resplit.reason);
+  }
   if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
   const store = stores[0];
   if (store) problems.push(...store.problems);
@@ -252,9 +257,41 @@ export function inspectJpeg(buf: Uint8Array): CarrierReport {
       ranges: store ? store.segmentIndexes.map((i) => ({ offset: segments[i]!.offset, length: segments[i]!.length })) : [],
       ...(store ? { storeSha256: sha256Hex(store.bytes), storeLength: store.bytes.length } : {}),
       manifestLabels: store?.labels ?? [],
+      ...(resplit ? { unreadable: resplit.reason } : {}),
     },
     xmp: { present: xmpPresent, ...(provenanceUrl ? { provenanceUrl } : {}) },
   };
+}
+
+/**
+ * Some tools treat APP11 as an opaque profile: they concatenate the payloads and
+ * write them back cut at the 64 KiB segment limit, without the JPEG XT packet
+ * header (CI, En, Z, repeated box header) on each continuation. The first
+ * segment still announces a C2PA store, but the rest cannot be reassembled.
+ */
+function findResplitStore(buf: Uint8Array, segments: JpegSegment[]): { segmentIndexes: number[]; reason: string } | undefined {
+  const app11 = segments.map((s, i) => ({ s, i })).filter(({ s }) => s.marker === 0xeb);
+  for (let k = 0; k < app11.length; k++) {
+    const { s, i } = app11[k]!;
+    const q = s.payloadOffset;
+    if (s.payloadLength < 24 || buf[q] !== 0x4a || buf[q + 1] !== 0x50) continue;
+    const head = buf.subarray(q + 8, q + 8 + 64);
+    if (Buffer.from(head).indexOf("jumb") < 0 || Buffer.from(buf.subarray(q + 8, q + 8 + 128)).indexOf("c2pa") < 0) continue;
+    const declared = ((buf[q + 8]! << 24) | (buf[q + 9]! << 16) | (buf[q + 10]! << 8) | buf[q + 11]!) >>> 0;
+    const followers: number[] = [];
+    for (let j = k + 1; j < app11.length; j++) {
+      const n = app11[j]!;
+      if (n.i !== app11[j - 1]!.i + 1) break;
+      const nq = n.s.payloadOffset;
+      if (buf[nq] === 0x4a && buf[nq + 1] === 0x50) break;
+      followers.push(n.i);
+    }
+    const reason = followers.length
+      ? `the C2PA store's APP11 segments were re-split without JPEG XT packet headers (${followers.length + 1} segments, only the first has one), so the ${declared}-byte store cannot be reassembled`
+      : `the first APP11 segment announces a ${declared}-byte C2PA store but its continuation segments are missing`;
+    return { segmentIndexes: [i, ...followers], reason };
+  }
+  return undefined;
 }
 
 /** Return the reassembled C2PA store bytes, if any. */

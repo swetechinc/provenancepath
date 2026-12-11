@@ -1,0 +1,259 @@
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { type Observation, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
+import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
+import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
+import { ConfigError, TOOL, loadConfig, observe, run } from "@provenancepath/runner";
+import { C2paVerifier } from "@provenancepath/verifier-c2pa";
+
+export interface Io {
+  stdout: (s: string) => void;
+  stderr: (s: string) => void;
+  cwd: string;
+  color: boolean;
+}
+
+export const EXIT = { ok: 0, failed: 1, usage: 2 } as const;
+
+const HELP = `provenancepath ${TOOL.version}
+Test what your image pipeline does to C2PA Content Credentials.
+
+Usage:
+  provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
+                      [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
+                      [--concurrency <n>] [--no-color]
+  provenancepath inspect <file>... [--trust <anchors.pem>] [--json]
+  provenancepath diff <before> <after> [--trust <anchors.pem>] [--json]
+  provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
+  provenancepath init [<file>]
+
+Report kinds: ${REPORTERS.join(", ")}.
+Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
+`;
+
+const SAMPLE_CONFIG = `# ProvenancePath config. Docs: https://github.com/swetechinc/provenancepath
+version: 1
+
+# Test files signed by a throwaway test CA. Make them with: provenancepath fixtures fixtures
+inputs:
+  - fixtures: ./fixtures
+    formats: [jpeg, png, webp]
+
+# Trust anchors for your real signers. When unset, the fixtures' TEST anchors are used.
+# trust:
+#   anchors: ./trust/anchors.pem
+
+pipelines:
+  - name: thumbnail
+    steps:
+      - name: resize
+        use: sharp
+        with: { resize: { width: 160 }, keepMetadata: true }
+    expect:
+      # A credentialed upload should still carry a valid credential, or a new one that links back to it.
+      - id: credential-survives
+        verdict: [verified, untrusted, re-signed]
+      # Never ship a file whose old manifest no longer matches its pixels.
+      - id: never-looks-tampered
+        at: each
+        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+`;
+
+function fail(io: Io, msg: string): number {
+  io.stderr(`provenancepath: ${msg}\n`);
+  return EXIT.usage;
+}
+
+async function verifierFor(trust: string | undefined, io: Io): Promise<C2paVerifier> {
+  if (!trust) return new C2paVerifier();
+  return new C2paVerifier({ trustAnchors: await readFile(resolve(io.cwd, trust), "utf8") });
+}
+
+function describeObservation(o: Observation, verdict: string): string {
+  const v = o.verification;
+  const c = o.carrier;
+  const m = v.activeManifest;
+  const lines = [
+    `${o.step}`,
+    `  verdict      ${verdict}`,
+    `  format       ${c.format}, ${c.size} bytes${c.wellFormed ? "" : `, malformed (${c.problems.join("; ")})`}`,
+    `  credential   presence ${v.presence}, integrity ${v.integrity}, trust ${v.trust}`,
+  ];
+  if (m) {
+    lines.push(`  manifest     ${m.label}`);
+    if (m.signer?.commonName) lines.push(`  signer       ${m.signer.commonName}${m.signer.issuer ? ` (issued by ${m.signer.issuer})` : ""}`);
+    if (m.claimGenerator) lines.push(`  generator    ${m.claimGenerator}`);
+    for (const a of m.actions) lines.push(`  action       ${a.action}${a.digitalSourceType ? ` [${a.digitalSourceType.slice(a.digitalSourceType.lastIndexOf("/") + 1)}]` : ""}`);
+    for (const i of m.ingredients) lines.push(`  ingredient   ${i.title ?? "(untitled)"} ${i.relationship ?? ""}${i.activeManifest ? ` → ${i.activeManifest}` : ""}`);
+  }
+  if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
+  if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
+  if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
+  if (v.error) lines.push(`  error        ${v.error}`);
+  if (v.trust === "unknown") lines.push(`  note         no trust anchors given (--trust), so the signer cannot be judged`);
+  return lines.join("\n");
+}
+
+async function cmdInspect(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string" }, json: { type: "boolean" } } });
+  if (positionals.length === 0) return fail(io, "inspect needs at least one file");
+  const verifier = await verifierFor(values.trust, io);
+  const results = [];
+  for (const p of positionals) {
+    const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
+    const obs = await observe(p, bytes, verifier);
+    const verdict = deriveVerdict(obs.verification);
+    results.push({ file: p, verdict, carrier: obs.carrier, verification: obs.verification });
+    if (!values.json) io.stdout(describeObservation(obs, verdict) + "\n\n");
+  }
+  if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");
+  return EXIT.ok;
+}
+
+async function cmdDiff(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string" }, json: { type: "boolean" } } });
+  if (positionals.length !== 2) return fail(io, "diff needs exactly two files: <before> <after>");
+  const verifier = await verifierFor(values.trust, io);
+  const [a, b] = positionals as [string, string];
+  const before = await observe(a, new Uint8Array(await readFile(resolve(io.cwd, a))), verifier);
+  const after = await observe(b, new Uint8Array(await readFile(resolve(io.cwd, b))), verifier);
+  const verdicts = deriveVerdicts([before, after]);
+  const d = diagnose(before, after);
+  if (values.json) {
+    io.stdout(JSON.stringify({ before: { file: a, verdict: verdicts[0] }, after: { file: b, verdict: verdicts[1] }, diagnosis: d }, null, 2) + "\n");
+  } else {
+    io.stdout(`${a} (${verdicts[0]}) → ${b} (${verdicts[1]})\n`);
+    io.stdout(`cause      ${d.cause} [${d.severity}]\n`);
+    io.stdout(`what       ${d.summary}\n`);
+    if (d.remediation) io.stdout(`fix        ${d.remediation}\n`);
+    const facts = [
+      d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
+      d.formatChanged ? `format ${d.formatChanged.from} → ${d.formatChanged.to}` : null,
+    ].filter(Boolean);
+    if (facts.length) io.stdout(`evidence   ${facts.join(", ")}\n`);
+    if (d.structuralChanges.length) {
+      io.stdout(
+        `container  ${d.structuralChanges.map((c) => `${c.kind === "added" ? "+" : "-"}${c.id}${c.beforeCarrier ? " (before manifest)" : ""}`).join(", ")}\n`,
+      );
+    }
+  }
+  return d.severity === "error" ? EXIT.failed : EXIT.ok;
+}
+
+async function cmdFixtures(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { formats: { type: "string" }, cases: { type: "string" }, seed: { type: "string" } },
+  });
+  const outDir = resolve(io.cwd, positionals[0] ?? "fixtures");
+  const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
+  const cases = values.cases?.split(",").map((s) => s.trim()) as FixtureCase[] | undefined;
+  const badF = formats?.filter((f) => !ALL_FORMATS.includes(f)) ?? [];
+  const badC = cases?.filter((c) => !ALL_CASES.includes(c)) ?? [];
+  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${ALL_FORMATS.join(", ")})`);
+  if (badC.length) return fail(io, `unknown case: ${badC.join(", ")} (use ${ALL_CASES.join(", ")})`);
+  const seed = values.seed ? Number(values.seed) : undefined;
+  if (seed !== undefined && !Number.isInteger(seed)) return fail(io, "--seed must be an integer");
+  const index = await generateFixtures({ outDir, ...(formats ? { formats } : {}), ...(cases ? { cases } : {}), ...(seed !== undefined ? { seed } : {}) });
+  io.stdout(`Wrote ${index.fixtures.length} fixtures to ${outDir}\n${index.warning}\n`);
+  return EXIT.ok;
+}
+
+async function cmdInit(args: string[], io: Io): Promise<number> {
+  const target = resolve(io.cwd, args[0] ?? "provenancepath.yml");
+  const exists = await access(target).then(() => true, () => false);
+  if (exists) return fail(io, `${target} already exists`);
+  await writeFile(target, SAMPLE_CONFIG);
+  io.stdout(`Wrote ${target}. Next: provenancepath fixtures fixtures && provenancepath test\n`);
+  return EXIT.ok;
+}
+
+async function cmdTest(args: string[], io: Io): Promise<number> {
+  const { values } = parseArgs({
+    args,
+    options: {
+      config: { type: "string", short: "c", default: "provenancepath.yml" },
+      report: { type: "string", multiple: true },
+      reporter: { type: "string", default: "terminal" },
+      artifacts: { type: "string" },
+      pipeline: { type: "string", multiple: true },
+      concurrency: { type: "string" },
+      "no-color": { type: "boolean" },
+    },
+  });
+  if (!REPORTERS.includes(values.reporter as ReporterName)) return fail(io, `unknown reporter "${values.reporter}" (use ${REPORTERS.join(", ")})`);
+  const outputs: Array<{ kind: ReporterName; file: string }> = [];
+  for (const r of values.report ?? []) {
+    const eq = r.indexOf("=");
+    const kind = r.slice(0, eq) as ReporterName;
+    const file = r.slice(eq + 1);
+    if (eq < 1 || !file || !REPORTERS.includes(kind)) return fail(io, `--report wants <kind>=<file> with kind one of ${REPORTERS.join(", ")}; got "${r}"`);
+    outputs.push({ kind, file: resolve(io.cwd, file) });
+  }
+  const concurrency = values.concurrency ? Number(values.concurrency) : undefined;
+  if (concurrency !== undefined && !(Number.isInteger(concurrency) && concurrency > 0)) return fail(io, "--concurrency must be a positive integer");
+
+  let loaded;
+  try {
+    loaded = await loadConfig(resolve(io.cwd, values.config));
+  } catch (e) {
+    if (e instanceof ConfigError) return fail(io, e.message);
+    throw e;
+  }
+  let report;
+  try {
+    report = await run(loaded, {
+      ...(values.artifacts ? { artifactsDir: resolve(io.cwd, values.artifacts) } : {}),
+      ...(values.pipeline ? { pipelines: values.pipeline } : {}),
+      ...(concurrency ? { concurrency } : {}),
+    });
+  } catch (e) {
+    return fail(io, (e as Error).message);
+  }
+  io.stdout(render(values.reporter as ReporterName, report, { color: io.color && !values["no-color"] }));
+  for (const o of outputs) {
+    await mkdir(dirname(o.file), { recursive: true });
+    await writeFile(o.file, render(o.kind, report));
+  }
+  return report.summary.failed || report.summary.errored ? EXIT.failed : EXIT.ok;
+}
+
+export async function main(argv: string[], io: Io): Promise<number> {
+  const [cmd, ...rest] = argv;
+  try {
+    switch (cmd) {
+      case "test":
+        return await cmdTest(rest, io);
+      case "inspect":
+        return await cmdInspect(rest, io);
+      case "diff":
+        return await cmdDiff(rest, io);
+      case "fixtures":
+        return await cmdFixtures(rest, io);
+      case "init":
+        return await cmdInit(rest, io);
+      case "--version":
+      case "-v":
+        io.stdout(`${TOOL.version}\n`);
+        return EXIT.ok;
+      case undefined:
+      case "--help":
+      case "-h":
+      case "help":
+        io.stdout(HELP);
+        return cmd === undefined ? EXIT.usage : EXIT.ok;
+      default:
+        return fail(io, `unknown command "${cmd}"\n\n${HELP}`);
+    }
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    if (err.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || err.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" || err.code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL") {
+      return fail(io, err.message);
+    }
+    if (err.code === "ENOENT") return fail(io, err.message);
+    throw e;
+  }
+}

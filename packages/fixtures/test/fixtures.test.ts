@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -93,6 +94,11 @@ describe("carrier forensics on real signed files", () => {
     expect(b.c2pa.present).toBe(false);
     expect(b.wellFormed, b.problems.join("; ")).toBe(true);
     expect(b.essenceSha256).toBe(a.essenceSha256);
+  });
+
+  it.each(ALL_FORMATS)("%s: tampered fixture still decodes, so pipelines can process it", async (fmt) => {
+    const { info } = await sharp(await set.read(`${fmt}-tampered`)).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([320, 240]);
   });
 
   it.each(ALL_FORMATS)("%s: tampered fixture changes the coded image data but not the store", async (fmt) => {
