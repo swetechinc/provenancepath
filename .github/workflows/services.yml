@@ -33,11 +33,11 @@ jobs:
       - run: pnpm build
       - name: Install the upload server
         working-directory: examples/upload-server
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Install and build the Next.js app
         working-directory: examples/nextjs-image
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx next build
         env:
           NEXT_TELEMETRY_DISABLED: "1"

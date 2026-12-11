@@ -4,7 +4,7 @@ A small upload endpoint of the kind many sites have: it takes a multipart upload
 stores the image as is, resized, or resized with sharp's `keepMetadata()`.
 
 ```sh
-npm install && npm start                     # http://127.0.0.1:3124
+npm ci && npm start                     # http://127.0.0.1:3124
 npx provenancepath fixtures fixtures
 npx provenancepath test
 ```
@@ -25,8 +25,9 @@ rewrite.
 
 `provenancepath.baseline.json` records what this service did to each case. The
 [Service examples workflow](../../.github/workflows/services.yml) starts the service on every
-pull request and fails if the results change in either direction. To run it yourself after
-installing the dependencies above:
+pull request and fails if the results change in either direction, or a recorded case no
+longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
+and install this example's dependencies as above, then:
 
 ```sh
 scripts/service-examples.sh upload-server            # from the repo root

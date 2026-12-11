@@ -5,7 +5,7 @@ ProvenancePath serves each input from a short-lived local address (`serveInput: 
 asks the optimizer for it the way a browser would, and checks what comes back.
 
 ```sh
-npm install && npm run build && npm start   # Next.js on http://127.0.0.1:3123
+npm ci && npm run build && npm start   # Next.js on http://127.0.0.1:3123
 npx provenancepath fixtures fixtures
 npx provenancepath test
 ```
@@ -16,8 +16,9 @@ there so the optimizer will fetch from your own machine during the test.
 
 ## What we found (Next.js 16.5.1, December 2026)
 
-All 24 cases failed: JPEG, PNG, WebP and AVIF inputs, with AVIF, WebP and `*/*`
-Accept headers. Every output was re-encoded without the credential, and AI-generated
+Every input that arrived with a valid credential lost it (72 of 108 cases): JPEG, PNG,
+WebP and AVIF inputs, with AVIF, WebP and `*/*` Accept headers. The other 36 cases are
+inputs with no valid credential to keep. Every output was re-encoded without the credential, and AI-generated
 inputs lost their label. With `Accept: */*`, WebP and AVIF inputs also came back as JPEG.
 The same happened to real signed images from Bing Image Creator and ChatGPT.
 
@@ -30,8 +31,9 @@ its parent ingredient.
 
 `provenancepath.baseline.json` records what this service did to each case. The
 [Service examples workflow](../../.github/workflows/services.yml) starts the service on every
-pull request and fails if the results change in either direction. To run it yourself after
-installing the dependencies above:
+pull request and fails if the results change in either direction, or a recorded case no
+longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
+and install this example's dependencies as above, then:
 
 ```sh
 scripts/service-examples.sh nextjs-image            # from the repo root

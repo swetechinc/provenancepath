@@ -10,4 +10,3 @@ examples/*/fixtures/
 .next/
 .venv/
 out/
-examples/*/package-lock.json

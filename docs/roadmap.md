@@ -41,7 +41,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 
 ## Round 6: services in CI
 
-- A workflow starts Next.js 16.5.1, Thumbor 7.8.0 and the sharp upload server on every pull request, runs each example and compares it with a committed baseline (288 cases). It fails when a service breaks credentials differently, or stops breaking them, so the docs can't go stale.
+- A workflow starts Next.js 16.5.1, Thumbor 7.8.0 and the sharp upload server on every pull request, runs each example and compares it with a committed baseline (288 cases). It fails when a service breaks credentials differently, stops breaking them, or a recorded case no longer runs, so the docs can't go stale.
 
 ## Later
 
