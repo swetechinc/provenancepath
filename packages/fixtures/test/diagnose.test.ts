@@ -17,14 +17,19 @@ async function observe(step: string, bytes: Uint8Array): Promise<Observation> {
   return { step, carrier: inspect(bytes), verification: await set.verifier.verify(bytes) };
 }
 
-function hasImageMagick(): boolean {
-  try {
-    execFileSync("convert", ["-version"], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
+/** ImageMagick's command and major version, if installed. IM 7 ships `magick`; IM 6 ships `convert`. */
+function imageMagick(): { bin: string; major: number } | undefined {
+  for (const bin of ["magick", "convert"]) {
+    try {
+      const m = /ImageMagick (\d+)\./.exec(execFileSync(bin, ["-version"], { encoding: "utf8" }));
+      if (m) return { bin, major: Number(m[1]) };
+    } catch {
+      /* not installed */
+    }
   }
+  return undefined;
 }
+const IM = imageMagick();
 
 /** Insert a JPEG COM segment right after SOI, ahead of the APP11 carrier, as some tools do with APP0/COM. */
 function insertComment(jpeg: Uint8Array, text = "edited"): Buffer {
@@ -127,14 +132,18 @@ describe("diagnosing what a step did to the credential", () => {
     expect(deriveVerdicts(obs)).toEqual(["verified", "re-signed", "stripped"]);
   });
 
-  it.skipIf(!hasImageMagick())("ImageMagick JPEG re-encode keeps the stale manifest -> carried-reencoded", async () => {
+  it.skipIf(!IM)("ImageMagick JPEG re-encode: IM 6 keeps the stale manifest, IM 7 drops it", async () => {
     const dir = await mkdtemp(join(tmpdir(), "pp-im-"));
     const input = join(dir, "in.jpg");
     const output = join(dir, "out.jpg");
     await writeFile(input, await set.read("jpeg-captured"));
-    execFileSync("convert", [input, "-resize", "50%", output]);
+    execFileSync(IM!.bin, [input, "-resize", "50%", output]);
     const d = diagnose(await observe("original", await readFile(input)), await observe("imagemagick", await readFile(output)));
-    expect(d.cause).toBe("carried-reencoded");
-    expect(d.storeChanged).toBe(false);
+    if (IM!.major >= 7) {
+      expect(d.cause).toBe("stripped-and-reencoded");
+    } else {
+      expect(d.cause).toBe("carried-reencoded");
+      expect(d.storeChanged).toBe(false);
+    }
   });
 });

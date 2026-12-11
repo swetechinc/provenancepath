@@ -12,16 +12,19 @@ import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 let dir: string;
 let index: FixtureIndex;
 
-const hasImageMagick = (() => {
+/** Major version of the installed ImageMagick (IM 7 ships `magick`, IM 6 `convert`), or 0. */
+const imageMagickMajor = (() => {
   for (const bin of ["magick", "convert"]) {
     try {
-      if (/ImageMagick/.test(execFileSync(bin, ["-version"], { encoding: "utf8" }))) return true;
+      const m = /ImageMagick (\d+)\./.exec(execFileSync(bin, ["-version"], { encoding: "utf8" }));
+      if (m) return Number(m[1]);
     } catch {
       /* not installed */
     }
   }
-  return false;
+  return 0;
 })();
+const hasImageMagick = imageMagickMajor > 0;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "pp-runner-"));
@@ -223,7 +226,7 @@ describe("http adapter", () => {
 });
 
 describe.skipIf(!hasImageMagick)("imagemagick adapter (real ImageMagick)", () => {
-  it("JPEG resize keeps a small manifest but breaks it, and mangles a multi-segment store", async () => {
+  it.skipIf(imageMagickMajor !== 6)("IM 6: JPEG resize keeps a small manifest but breaks it, and mangles a multi-segment store", async () => {
     const report = await run(
       config({
         version: 1,
@@ -245,6 +248,27 @@ describe.skipIf(!hasImageMagick)("imagemagick adapter (real ImageMagick)", () =>
     expect(large.firstBreak!.summary).toMatch(/re-split without JPEG XT packet headers/);
     expect(large.steps[0]!.observation!.carrier.c2pa.unreadable).toBeTruthy();
     expect(report.summary.failed).toBe(2);
+  });
+
+  it.skipIf(imageMagickMajor < 7)("IM 7: JPEG resize drops the credential cleanly, small or multi-segment", async () => {
+    const report = await run(
+      config({
+        version: 1,
+        inputs: [{ fixtures: "fixtures", cases: ["captured", "large-manifest"], formats: ["jpeg"] }],
+        pipelines: [
+          {
+            name: "im",
+            steps: [{ name: "resize", use: "imagemagick", with: { args: ["-resize", "50%"] } }],
+            expect: [{ id: "never-tampered", at: "each", causeNot: ["carried-reencoded", "carried-modified"] }],
+          },
+        ],
+      }),
+    );
+    for (const c of report.cases) {
+      expect(c.firstBreak!.cause, c.input.id).toBe("stripped-and-reencoded");
+      expect(c.finalVerdict).toBe("stripped");
+    }
+    expect(report.summary.failed).toBe(0);
   });
 });
 
