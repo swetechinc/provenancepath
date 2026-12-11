@@ -77,3 +77,28 @@ describe("free-text AI disclosure", () => {
     expect(classifyDisclosure(v("Photo taken at the beach")).class).toBe("unknown");
   });
 });
+
+describe("inputs outside the config's folder", () => {
+  it("are named by file name, and by path when two share a name", async () => {
+    const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { parseConfig } = await import("../src/config.js");
+    const { resolveInputs } = await import("../src/runner.js");
+    const root = await mkdtemp(join(tmpdir(), "pp-inputs-"));
+    await mkdir(join(root, "cfg", "local"), { recursive: true });
+    await mkdir(join(root, "a"));
+    await mkdir(join(root, "b"));
+    for (const p of ["a/x.jpg", "b/x.jpg", "cfg/local/y.jpg"]) await writeFile(join(root, p), "x");
+    const loaded = parseConfig(
+      {
+        version: 1,
+        inputs: [{ files: ["../a/x.jpg", "../b/x.jpg", "local/y.jpg"] }],
+        pipelines: [{ name: "p", steps: [{ name: "c", use: "copy" }] }],
+      },
+      join(root, "cfg"),
+    );
+    const ids = (await resolveInputs(loaded)).map((i) => i.id);
+    expect(ids).toEqual(["x.jpg", "../b/x.jpg", "local/y.jpg"]);
+  });
+});

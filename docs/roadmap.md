@@ -31,6 +31,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - `provenancepath compat`: probes sharp, ImageMagick, libvips, Pillow, FFmpeg, jpegtran, cwebp, ExifTool and OptiPNG and measures each one with the reference engine. Measured in CI on every pull request; results in [compatibility.md](compatibility.md). (done)
 - Next: show lineage and disclosure in the terminal and HTML reports, a decoded-pixel comparison for lossless tools, more tools (Squoosh, AVIF/HEIC encoders, cloud image CDNs through `http`), and a first npm release candidate once you approve publishing.
 
+## Round 5: real files and real services (done)
+
+- A pinned corpus of real signed files checked in CI: Bing Image Creator, ChatGPT, Nikon, C2PA conformance samples, MP4 and HEIC.
+- Several trust lists at once (C2PA trust list plus the interim Verify list); certificate and ingredient problems reported apart from tampering; free-text AI labels.
+- AVIF fixtures, and AVIF, HEIC and MP4 forensics; GIF, TIFF and SVG recognised.
+- `http` steps for services that fetch by URL, measured on Next.js Image, Thumbor and an upload server ([compatibility.md](compatibility.md#services-2026-12-11)).
+- Next: run the service examples in CI, a decoded-pixel comparison for lossless tools, real Gemini and Firefly samples, and a release candidate when you say so.
+
 ## Later
 
-Video and audio (ISO BMFF, MP4), AVIF and HEIC, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.
+Video rewriting (MP4 `stco` offsets) and audio, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

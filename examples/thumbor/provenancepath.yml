@@ -1,0 +1,26 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: thumbor-resize
+    steps:
+      - name: thumbor
+        use: http
+        with:
+          url: "http://127.0.0.1:8888/unsafe/256x0/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: thumbor-no-op
+    steps:
+      - name: thumbor
+        use: http
+        with:
+          url: "http://127.0.0.1:8888/unsafe/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]

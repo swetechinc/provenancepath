@@ -1,0 +1,7 @@
+{
+  "name": "provenancepath-example-upload-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "sharp": "^0.35.6" }
+}

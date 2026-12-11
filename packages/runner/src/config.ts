@@ -82,12 +82,23 @@ const imagemagickStep = z
 const httpStep = z
   .object({
     url: z.url(),
-    method: z.enum(["POST", "PUT"]).default("POST"),
+    method: z.enum(["POST", "PUT", "GET"]).default("POST"),
     headers: z.record(z.string(), z.string()).optional(),
     field: z.string().optional().describe("Send as multipart/form-data with the file in this field; raw body when unset."),
+    /**
+     * Serve the input from a short-lived local server instead of uploading it,
+     * for services that fetch images by URL (Next.js Image, imgproxy, Thumbor).
+     * {input_url} in `url` is replaced with the input's address, URL-encoded.
+     */
+    serveInput: z.boolean().default(false),
     timeoutMs: z.number().int().positive().optional(),
   })
-  .strict();
+  .strict()
+  .refine((h) => !h.serveInput || h.url.includes("{input_url}") || h.url.includes("%7Binput_url%7D"), {
+    message: "serveInput needs {input_url} in the url, where the service should fetch the image from",
+  })
+  .refine((h) => h.serveInput || h.method !== "GET", { message: "a GET request sends no image; set serveInput: true so the service can fetch it" })
+  .refine((h) => !(h.serveInput && h.field), { message: "serveInput and field cannot be used together" });
 
 const simulateStep = z
   .object({

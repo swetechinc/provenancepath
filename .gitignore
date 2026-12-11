@@ -6,3 +6,5 @@ coverage/
 reports/
 .DS_Store
 .corpus/
+examples/*/fixtures/
+.next/

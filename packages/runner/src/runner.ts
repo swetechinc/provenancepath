@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { glob } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import {
   type Diagnosis,
   type EngineInfo,
@@ -100,7 +100,11 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
         if (matches.length === 0) throw new Error(`No files match "${pattern}"`);
         for (const m of matches.sort()) {
           if (!(await stat(m)).isFile()) continue;
-          add({ id: relative(loaded.baseDir, m).split("\\").join("/"), path: m });
+          // Files outside the config's folder are named by file name, not by a ../ path.
+          const rel = relative(loaded.baseDir, m).split("\\").join("/");
+          const short = basename(m);
+          const outside = rel.startsWith("../") || isAbsolute(rel);
+          add({ id: outside && !out.some((o) => o.id === short) ? short : rel, path: m });
         }
       }
     }

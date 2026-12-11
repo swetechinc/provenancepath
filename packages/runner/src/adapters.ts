@@ -107,9 +107,10 @@ function sharpAdapter(opts: Extract<StepConfig, { use: "sharp" }>["with"]): Adap
       if (opts.rotate !== undefined) img = img.rotate(opts.rotate);
       if (opts.resize) img = img.resize(opts.resize);
       if (opts.keepMetadata) img = img.keepMetadata();
-      const format = opts.format ?? (input.format === "unknown" ? "png" : input.format);
+      // Keep the input's format where sharp can write it; otherwise PNG, which is lossless.
+      const format = opts.format ?? (["jpeg", "png", "webp", "avif"].includes(input.format) ? (input.format as "jpeg" | "png" | "webp" | "avif") : "png");
       const q = opts.quality !== undefined ? { quality: opts.quality } : {};
-      img = format === "jpeg" ? img.jpeg(q) : format === "png" ? img.png() : img.webp(q);
+      img = format === "jpeg" ? img.jpeg(q) : format === "png" ? img.png() : format === "avif" ? img.avif(q) : img.webp(q);
       const buf = await img.toBuffer();
       return { bytes: new Uint8Array(buf), details: { library: `sharp ${sharp.versions.sharp ?? ""} (libvips ${sharp.versions.vips})`.trim() } };
     },
@@ -190,47 +191,97 @@ function imagemagickAdapter(args: string[], outputExt?: string, timeoutMs?: numb
   };
 }
 
+/**
+ * Serves one asset on 127.0.0.1 at an unguessable path until closed. Only that
+ * path answers; every other request gets 404.
+ */
+async function serveOnce(bytes: Uint8Array, mime: string, ext: string): Promise<{ url: string; hits: () => number; close: () => Promise<void> }> {
+  const { createServer } = await import("node:http");
+  const { randomBytes } = await import("node:crypto");
+  const path = `/provenancepath/${randomBytes(12).toString("hex")}/input.${ext}`;
+  let hits = 0;
+  const server = createServer((req, res) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405).end();
+      return;
+    }
+    if (req.url !== path) {
+      res.writeHead(404).end();
+      return;
+    }
+    hits++;
+    res.writeHead(200, { "content-type": mime, "content-length": String(bytes.length), "cache-control": "no-store" });
+    res.end(req.method === "HEAD" ? undefined : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  });
+  await new Promise<void>((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", () => ok()));
+  const port = (server.address() as { port: number }).port;
+  return {
+    url: `http://127.0.0.1:${port}${path}`,
+    hits: () => hits,
+    close: () => new Promise<void>((ok) => server.close(() => ok())),
+  };
+}
+
 function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapter {
   return {
     kind: "http",
     async run(input, signal) {
       const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const mime = mimeTypeOf(input.format) ?? "application/octet-stream";
-      let body: FormData | Uint8Array<ArrayBuffer>;
+      let body: FormData | Uint8Array<ArrayBuffer> | undefined;
       // Headers compares names without regard to case, so a configured "Content-Type" is not sent twice.
       const headers = new Headers(opts.headers ?? {});
-      if (opts.field) {
-        const form = new FormData();
-        form.append(opts.field, new Blob([new Uint8Array(input.bytes)], { type: mime }), `upload.${EXT[input.format]}`);
-        body = form;
-        // fetch must write the multipart boundary itself; a configured content type would drop it.
-        headers.delete("content-type");
-      } else {
-        body = new Uint8Array(input.bytes);
-        if (!headers.has("content-type")) headers.set("content-type", mime);
-      }
-      let res: Response;
+      const served = opts.serveInput ? await serveOnce(input.bytes, mime, EXT[input.format] ?? "bin") : undefined;
+      const url = served ? opts.url.replaceAll("{input_url}", encodeURIComponent(served.url)).replaceAll("%7Binput_url%7D", encodeURIComponent(served.url)) : opts.url;
       try {
-        res = await fetch(opts.url, {
-          method: opts.method,
-          headers,
-          body,
-          redirect: "error",
-          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-        });
-      } catch (e) {
-        throw new StepError(`request to ${redact(opts.url)} failed: ${(e as Error).message}`);
+        if (served) {
+          body = undefined;
+        } else if (opts.field) {
+          const form = new FormData();
+          form.append(opts.field, new Blob([new Uint8Array(input.bytes)], { type: mime }), `upload.${EXT[input.format]}`);
+          body = form;
+          // fetch must write the multipart boundary itself; a configured content type would drop it.
+          headers.delete("content-type");
+        } else {
+          body = new Uint8Array(input.bytes);
+          if (!headers.has("content-type")) headers.set("content-type", mime);
+        }
+        let res: Response;
+        try {
+          res = await fetch(url, {
+            method: opts.method,
+            headers,
+            ...(body !== undefined ? { body } : {}),
+            redirect: "error",
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          });
+        } catch (e) {
+          throw new StepError(`request to ${redact(opts.url)} failed: ${(e as Error).message}`);
+        }
+        if (!res.ok) {
+          const hint = served && served.hits() === 0 ? " (it never fetched the input; is 127.0.0.1 allowed as an image source?)" : "";
+          throw new StepError(`${redact(opts.url)} answered ${res.status}${hint}`, { status: res.status });
+        }
+        const declared = Number(res.headers.get("content-length") ?? "0");
+        if (declared > MAX_OUTPUT_BYTES) throw new StepError(`response is larger than ${MAX_OUTPUT_BYTES} bytes`);
+        const bytes = await readCapped(res, MAX_OUTPUT_BYTES);
+        if (sniffFormat(bytes) === "unknown") {
+          throw new StepError(`${redact(opts.url)} returned ${res.headers.get("content-type") ?? "a body"} that is not an image ProvenancePath recognises`, {
+            status: res.status,
+          });
+        }
+        return {
+          bytes,
+          details: {
+            url: redact(opts.url),
+            status: res.status,
+            ...(res.headers.get("content-type") ? { contentType: res.headers.get("content-type")! } : {}),
+            ...(served ? { fetchedInput: served.hits() } : {}),
+          },
+        };
+      } finally {
+        await served?.close();
       }
-      if (!res.ok) throw new StepError(`${redact(opts.url)} answered ${res.status}`, { status: res.status });
-      const declared = Number(res.headers.get("content-length") ?? "0");
-      if (declared > MAX_OUTPUT_BYTES) throw new StepError(`response is larger than ${MAX_OUTPUT_BYTES} bytes`);
-      const bytes = await readCapped(res, MAX_OUTPUT_BYTES);
-      if (sniffFormat(bytes) === "unknown") {
-        throw new StepError(`${redact(opts.url)} returned ${res.headers.get("content-type") ?? "a body"} that is not a JPEG, PNG or WebP image`, {
-          status: res.status,
-        });
-      }
-      return { bytes, details: { url: redact(opts.url), status: res.status } };
     },
   };
 }
