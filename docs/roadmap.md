@@ -26,10 +26,10 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Baselines: CI fails only on new regressions.
 - GitHub Action (composite), with a self-test job in CI.
 
-## Round 4: Compatibility Index and release candidate
+## Round 4: compatibility matrix (done) and release candidate
 
-- Benchmark matrix (sharp, ImageMagick 6 and 7, Pillow, libvips CLI, ffmpeg, cwebp, jpegtran, exiftool) run in CI with pinned versions, published as data.
-- Documentation site and examples.
+- `provenancepath compat`: probes sharp, ImageMagick, libvips, Pillow, FFmpeg, jpegtran, cwebp, ExifTool and OptiPNG and measures each one with the reference engine. Measured in CI on every pull request; results in [compatibility.md](compatibility.md). (done)
+- Next: show lineage and disclosure in the terminal and HTML reports, a decoded-pixel comparison for lossless tools, more tools (Squoosh, AVIF/HEIC encoders, cloud image CDNs through `http`), and a first npm release candidate once you approve publishing.
 
 ## Later
 

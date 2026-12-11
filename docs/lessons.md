@@ -64,3 +64,23 @@ Each round ends with a short review: what broke, what was learned, what to chang
 - The terminal and HTML reports do not yet show lineage and disclosure per step (they are in JSON).
 - The Action has been exercised locally through its script, including an input crafted to inject shell code; its first real run is the CI self-test on the pull request.
 - Still not checked in a browser: the HTML report's layout.
+
+## Round 4 (2026-12-11)
+
+**Findings from real runs**
+
+- The first CI run failed on Linux, and the failure was a finding: GitHub's `ubuntu-latest` (26.04) ships ImageMagick 7.1.2, which drops the credential on a JPEG re-encode, while ImageMagick 6.9 keeps it and leaves the file reading as tampered. My tests had assumed version 6. They now assert each version's behaviour, and CI prints the version it installed.
+- The compatibility matrix on 9 tools: most drop the credential, but ExifTool (setting a single tag), `jpegtran -copy all -optimize` and OptiPNG keep it while changing bytes it covers, so the file reads as tampered. Lossless and metadata-only tools are the risk, not re-encoders.
+
+**Review of my own output**
+
+- The first compat terminal output stripped the symbols with a regex that only removed the first one, so a split cell printed a stray emoji. It now renders plain words for the terminal and symbols only in Markdown, and says why a kept credential is invalid.
+
+**Limits I hit**
+
+- I could not install the extra tools in my own environment, so the 9-tool table comes from CI. Downloading the CI artifact was blocked by my network, so I copied the table from the job log; the next run's summary will carry the causes too.
+
+**Gaps to close next**
+
+- jpegtran's lossless optimize is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged".
+- Terminal and HTML reports still omit lineage and disclosure.

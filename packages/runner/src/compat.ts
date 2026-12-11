@@ -306,6 +306,8 @@ export function renderCompatTerminal(r: CompatReport): string {
       out.push(`  ${cells[0]!.label.padEnd(32)} ${per.join("  ")}`);
       const err = cells.find((c) => c.outcome === "error");
       if (err?.detail) out.push(`    error: ${err.detail}`);
+      const causes = [...new Set(cells.filter((c) => c.outcome === "broken" || c.outcome === "unreadable").map((c) => c.cause))];
+      if (causes.length) out.push(`    why: ${causes.join(", ")}`);
     }
   }
   return out.join("\n") + "\n";

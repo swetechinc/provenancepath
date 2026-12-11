@@ -1,0 +1,55 @@
+# Compatibility matrix
+
+What common image tools do to a C2PA Content Credential, measured with the reference engine (c2pa-rs) on freshly signed fixtures. Each operation runs on a small manifest store and on one larger than a single JPEG segment (> 64 KB), because tools handle the two differently.
+
+Run it on your own machine to see what your installed versions do:
+
+```sh
+provenancepath compat --markdown compat.md --json compat.json
+```
+
+CI measures it again on every pull request ([workflow](../.github/workflows/compat.yml)); the table is in each run's job summary and artifact.
+
+## Ubuntu 26.04 (GitHub `ubuntu-latest`), 2026-12-11
+
+Measured 2026-12-11 on linux x64, Node v22.23.5, verified with c2pa-rs via @contentauth/c2pa-node 0.12.3.
+
+| Tool | Operation | JPEG | PNG | WebP |
+|---|---|---|---|---|
+| Byte copy (control) | copy | ✅ kept | ✅ kept | ✅ kept |
+| sharp 0.35.6 (libvips 8.18.8) | re-encode | ➖ removed | ➖ removed | ➖ removed |
+| sharp 0.35.6 (libvips 8.18.8) | resize | ➖ removed | ➖ removed | ➖ removed |
+| sharp 0.35.6 (libvips 8.18.8) | resize, keepMetadata() | ➖ removed | ➖ removed | ➖ removed |
+| ImageMagick 7.1.2-18 | re-encode | ➖ removed | ➖ removed | ➖ removed |
+| ImageMagick 7.1.2-18 | -resize 50% | ➖ removed | ➖ removed | ➖ removed |
+| libvips CLI 8.18.0 | vips resize 0.5 | ➖ removed | ➖ removed | ➖ removed |
+| Pillow 12.1.1 | resize and save | ➖ removed | ➖ removed | ➖ removed |
+| FFmpeg 8.0.1-3ubuntu2 | scale=iw/2 | ➖ removed | ➖ removed | ➖ removed |
+| jpegtran 2.1.5 | -copy all -optimize (lossless) | ⚠️ kept, now invalid | · | · |
+| jpegtran 2.1.5 | -copy none | ➖ removed | · | · |
+| cwebp 1.5.0 | to WebP, -metadata all | ➖ removed | ➖ removed | · |
+| ExifTool 13.50 | set one tag | ⚠️ kept, now invalid | ⚠️ kept, now invalid | ⚠️ kept, now invalid |
+| ExifTool 13.50 | -all= | ➖ removed | ➖ removed | ➖ removed |
+| OptiPNG 7.9.1 | optimize (lossless) | · | ⚠️ kept, now invalid | · |
+
+✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable
+
+## Ubuntu 24.04 with ImageMagick 6, 2026-12-11
+
+| Tool | Operation | JPEG | PNG | WebP |
+|---|---|---|---|---|
+| ImageMagick 6.9.12-98 | re-encode | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | ➖ removed |
+| ImageMagick 6.9.12-98 | -resize 50% | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | ➖ removed |
+
+## What this means for a platform
+
+- **Removing is the common case.** sharp (even with `keepMetadata()`), libvips, Pillow, FFmpeg, ImageMagick 7 and cwebp drop the credential. The output is unlabeled, not mislabeled. Fix: re-sign derivatives with the upload as a parent ingredient (the `resign` step tests this end to end).
+- **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
+- **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
+- **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
+
+## Limits of this table
+
+- Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
+- One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.
+- `jpegtran -optimize` changes the coded data but not the pixels. ProvenancePath currently reports that as a re-encode; a decoded-pixel comparison is planned.

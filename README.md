@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. A compatibility benchmark and the first release come next. See [docs/roadmap.md](docs/roadmap.md).
+> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. Round 4 adds the compatibility matrix; the first release comes next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Why
 
@@ -14,11 +14,14 @@ A Content Credential is cryptographically bound to the exact bytes of a file. Al
 |---|---|
 | Plain byte copy | Credential verified |
 | sharp 0.35 resize or re-encode (with or without `keepMetadata()`) | Credential removed |
-| Pillow 13, ffmpeg re-encode | Credential removed |
+| Pillow, FFmpeg, libvips, cwebp, ImageMagick 7.1 re-encode | Credential removed |
+| ExifTool setting one tag; `jpegtran -copy all -optimize`; OptiPNG | **Manifest kept, now fails validation: the file reads as tampered though the picture is untouched** |
 | ImageMagick 6.9 JPEG re-encode or resize | **Old manifest kept, now fails validation: the image reads as tampered** |
 | ImageMagick 6.9 on a JPEG whose manifest is larger than 64 KiB | **Manifest segments re-split without their JPEG XT headers: the store can no longer be read at all** |
 | A segment inserted ahead of the manifest, pixels untouched | **Manifest kept, data hash no longer lines up: reads as tampered** |
 | Re-signed with the original as a parent ingredient | New valid credential that links to the original |
+
+The full [compatibility matrix](docs/compatibility.md) is measured in CI, and `provenancepath compat` measures it for the tools on your own machine.
 
 A verifier that only says "valid", "invalid" or "missing" cannot tell these apart. ProvenancePath can, because it combines the cryptographic result with its own analysis of the file container.
 
@@ -131,6 +134,7 @@ provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, action
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
 provenancepath fixtures ./fixtures                     # 27 test-signed files with expected results
 provenancepath init                                    # a starter provenancepath.yml
+provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
 ```
 
 Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `html` (one self-contained file with no scripts). Exit code 0 when everything passes, 1 when a check fails or a step errors, 2 for bad usage or config. When the config names no trust anchors and the inputs are fixtures, the fixtures' **test** anchors are used and every report says so.
