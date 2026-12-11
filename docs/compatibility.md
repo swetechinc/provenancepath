@@ -34,6 +34,8 @@ Measured 2026-12-11 on linux x64, Node v22.23.5, verified with c2pa-rs via @cont
 
 ✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable
 
+Why the ⚠️ cells fail, from the diagnosis: ExifTool and `jpegtran -optimize` rewrite the container around unchanged image data (`carried-container-rewritten`); OptiPNG recompresses the image data (`carried-reencoded`).
+
 ## Ubuntu 24.04 with ImageMagick 6, 2026-12-11
 
 | Tool | Operation | JPEG | PNG | WebP |
@@ -52,4 +54,4 @@ Measured 2026-12-11 on linux x64, Node v22.23.5, verified with c2pa-rs via @cont
 
 - Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.
-- `jpegtran -optimize` changes the coded data but not the pixels. ProvenancePath currently reports that as a re-encode; a decoded-pixel comparison is planned.
+- OptiPNG recompresses the image data without changing a pixel. ProvenancePath reports that as a re-encode because it compares coded data; a decoded-pixel comparison is planned.

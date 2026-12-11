@@ -82,5 +82,5 @@ Each round ends with a short review: what broke, what was learned, what to chang
 
 **Gaps to close next**
 
-- jpegtran's lossless optimize is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged".
+- OptiPNG's lossless recompression is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged". (I expected this for jpegtran too, but the second CI run showed jpegtran kept the coded image data and only rewrote the container. My guess was wrong; the measurement corrected it.)
 - Closed in this round: terminal and HTML reports now say "ai-generated label lost" when a step drops an AI disclosure, and show lineage when a step re-signs.
