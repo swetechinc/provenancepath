@@ -139,7 +139,7 @@ Garry asked to keep building and make sure it really works before any release. S
 
 **Limits I hit**
 
-- I ran Next.js and Thumbor on my own machine. They are not in CI yet, because each needs a service started first; the examples folder has what is needed to rerun them.
+- I ran Next.js and Thumbor on my own machine. Round 6 moved them into CI.
 - I could not get real Gemini or Adobe Firefly images with a known source and licence, so the corpus has none.
 
 **Independent review of Round 5**
@@ -155,3 +155,10 @@ A fresh review found 7 bugs, all fixed with tests in `packages/runner/test/revie
 - Two inputs could get the same id. Ids are now checked across all inputs, and a file outside the config's folder is named by file name only when that name is unique. Baselines that used `../` ids from this branch would need updating; none were released.
 
 The lesson from Round 4 held: the review found real problems my own tests did not, two of them security problems in code that handles untrusted service responses and files.
+
+## Round 6: services in CI (2026-12-11)
+
+- The service examples now run in CI against committed baselines, using ProvenancePath's own baseline feature. The check fails in both directions: when a service breaks credentials differently, and when it stops breaking them, because then the README and compatibility notes would be wrong.
+- Next.js refused to build the example inside the repo: it found the repo's pnpm lockfile and took the repo root as the workspace. The example now sets `turbopack.root` to its own folder.
+- I checked the baselines are stable by running all three services twice with no differences, and checked the failure path by pointing a pipeline at a different endpoint.
+- Versions are pinned exactly (Next.js, React, sharp, Thumbor, Pillow), so a new release of a service shows up as a deliberate baseline update rather than a surprise.

@@ -20,3 +20,15 @@ PNG inputs that sharp re-encodes with the same settings that made them can come 
 with byte-identical image data. ProvenancePath then reports
 `stripped-container-only`, since it cannot tell such a re-encode from a metadata-only
 rewrite.
+
+## Checked in CI
+
+`provenancepath.baseline.json` records what this service did to each case. The
+[Service examples workflow](../../.github/workflows/services.yml) starts the service on every
+pull request and fails if the results change in either direction. To run it yourself after
+installing the dependencies above:
+
+```sh
+scripts/service-examples.sh upload-server            # from the repo root
+UPDATE=1 scripts/service-examples.sh upload-server   # record new results
+```
