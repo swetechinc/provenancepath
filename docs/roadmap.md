@@ -1,0 +1,35 @@
+# Roadmap to v0.1
+
+v0.1 is built in rounds. Each round ends with tests on real signed media, a self-review, and an entry in [lessons.md](lessons.md).
+
+## Round 1: foundations (done)
+
+- Result model with separate axes (presence, integrity, trust, lineage) and derived verdicts.
+- `C2paVerifier` on the official c2pa-rs engine via `@contentauth/c2pa-node`; trust is `unknown` when no trust policy is configured; remote manifest fetch and OCSP are off by default.
+- Carrier forensics for JPEG (multi-segment APP11/JUMBF), PNG (`caBX`) and WebP (`C2PA`), XMP provenance pointers, and a hash of coded image data that ignores metadata.
+- Step diagnosis with named causes and remediation text.
+- Fixture factory: in-process test CA, nine cases across three formats, index with expected results.
+
+## Round 2: run pipelines
+
+- `provenancepath.yml` config (validated), pipeline runner with first-break localization.
+- Adapters: `file`, `sharp`, `imagemagick`, `command` (no shell), `http` (opt-in network).
+- Assertions such as `credential.present`, `integrity.valid`, `verdict.in`, `cause.not`.
+- Reporters: terminal, JSON, JUnit XML, self-contained HTML.
+- CLI: `test`, `inspect`, `diff`, `fixtures`.
+
+## Round 3: lineage, disclosure, regression
+
+- Lineage check against an evidence store: a derivative's ingredient must match the original we hold.
+- Disclosure classifier: AI-generated, AI-modified, captured, or unknown, read from the whole ingredient chain.
+- Baselines: CI fails only on new regressions.
+- GitHub Action.
+
+## Round 4: Compatibility Index and release candidate
+
+- Benchmark matrix (sharp, ImageMagick 6 and 7, Pillow, libvips CLI, ffmpeg, cwebp, jpegtran, exiftool) run in CI with pinned versions, published as data.
+- Documentation site and examples.
+
+## Later
+
+Video and audio (ISO BMFF, MP4), AVIF and HEIC, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

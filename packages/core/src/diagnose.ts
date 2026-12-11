@@ -1,0 +1,176 @@
+import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit } from "./types.js";
+
+/**
+ * Explain what a pipeline step did to a Content Credential.
+ *
+ * Combines two independent sources of evidence:
+ * - the verifier's cryptographic result for the input and the output, and
+ * - the carrier report (container structure, manifest bytes, coded image data).
+ *
+ * The carrier evidence is what makes the explanation actionable: "the manifest
+ * bytes survived but an APP0 segment was inserted before them" leads to a very
+ * different fix than "the image was re-encoded and the manifest copied over".
+ */
+export function diagnose(prev: Observation, next: Observation): Diagnosis {
+  const a = prev.verification;
+  const b = next.verification;
+  const ca = prev.carrier;
+  const cb = next.carrier;
+
+  const essenceChanged =
+    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format ? ca.essenceSha256 !== cb.essenceSha256 : null;
+  const storeChanged =
+    ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
+  const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
+  const structuralChanges = diffStructure(ca.structure, cb.structure);
+
+  const base = {
+    from: prev.step,
+    to: next.step,
+    essenceChanged,
+    storeChanged,
+    structuralChanges,
+    ...(formatChanged ? { formatChanged } : {}),
+  };
+  const out = (cause: Cause, severity: Severity, summary: string, remediation?: string): Diagnosis => ({
+    ...base,
+    cause,
+    severity,
+    summary,
+    ...(remediation ? { remediation } : {}),
+  });
+
+  if (b.unsupported) {
+    return out("unsupported", "warning", `The output of "${next.step}" could not be evaluated: ${b.error ?? "unsupported asset"}.`);
+  }
+
+  if (ca.fileSha256 === cb.fileSha256) {
+    return out("unchanged", "ok", `"${next.step}" passed the asset through byte for byte.`);
+  }
+
+  const hadCredential = a.presence !== "none";
+  const hasCredential = b.presence !== "none";
+
+  if (!hadCredential) {
+    if (!hasCredential) return out("no-credential", "info", `Neither the input nor the output of "${next.step}" carries a credential.`);
+    return out("credential-added", "info", `"${next.step}" added a credential to an asset that had none.`);
+  }
+
+  if (a.integrity === "invalid") {
+    return out("already-broken", "warning", `The input to "${next.step}" already failed validation, so this step cannot be judged.`);
+  }
+
+  // The credential is gone.
+  if (!hasCredential) {
+    if (essenceChanged === false) {
+      return out(
+        "stripped-container-only",
+        "error",
+        `"${next.step}" removed the C2PA carrier without changing the coded image data.`,
+        "This step only rewrote metadata. Configure it to keep metadata segments, or have it copy the C2PA carrier and any segments before it unchanged.",
+      );
+    }
+    const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";
+    return out(
+      "stripped-and-reencoded",
+      "error",
+      `"${next.step}" re-encoded the image${conv} and dropped the credential.`,
+      "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
+    );
+  }
+
+  if (a.presence === "embedded" && b.presence === "remote" && !cb.c2pa.present) {
+    return out(
+      "converted-to-remote",
+      "info",
+      `"${next.step}" dropped the embedded manifest but kept a remote manifest reference${cb.xmp.provenanceUrl ? ` (${cb.xmp.provenanceUrl})` : ""}.`,
+      "Make sure the remote manifest is reachable and still validates for this exact output.",
+    );
+  }
+
+  // A credential is present on both sides.
+  if (b.integrity === "valid") {
+    const prevLabel = a.activeManifest?.label;
+    const nextLabel = b.activeManifest?.label;
+    if (prevLabel && nextLabel && prevLabel !== nextLabel) {
+      const linked = b.activeManifest?.ingredients.some((i) => i.activeManifest === prevLabel) ?? false;
+      if (linked) {
+        return out("re-signed", "ok", `"${next.step}" signed a new manifest that lists the input as an ingredient.`);
+      }
+      return out(
+        "replaced",
+        "warning",
+        `"${next.step}" replaced the credential with an unrelated one; the link to the input's history is lost.`,
+        "Add the input as a parent ingredient when signing the new manifest, so the earlier history is kept.",
+      );
+    }
+    return out("preserved", "ok", `"${next.step}" changed the file but the credential still validates.`);
+  }
+
+  // Present but invalid.
+  if (storeChanged === false) {
+    if (essenceChanged === false) {
+      const moved = structuralChanges.filter((c) => c.beforeCarrier).map((c) => `${c.kind === "added" ? "+" : "-"}${c.id}`);
+      const where = moved.length ? ` (${moved.join(", ")} before the manifest)` : "";
+      return out(
+        "carried-container-rewritten",
+        "error",
+        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.`,
+        "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
+      );
+    }
+    return out(
+      "carried-reencoded",
+      "error",
+      `"${next.step}" changed the coded image data (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
+      "Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, or serve the original file where provenance matters.",
+    );
+  }
+  return out(
+    "carried-modified",
+    "error",
+    `"${next.step}" changed the manifest bytes themselves and the credential no longer validates.`,
+    "Check whether this step edits or re-serializes JUMBF/XMP metadata, and exclude the C2PA carrier from that processing.",
+  );
+}
+
+/**
+ * Multiset diff of structural unit ids (e.g. "+APP0", "-APP1"), noting whether
+ * each change sits before the first C2PA carrier in its file.
+ */
+export function diffStructure(before: StructureUnit[], after: StructureUnit[]): StructuralChange[] {
+  const firstCarrier = (units: StructureUnit[]) => {
+    const i = units.findIndex((u) => u.c2pa);
+    return i === -1 ? Number.POSITIVE_INFINITY : i;
+  };
+  const fb = firstCarrier(before);
+  const fa = firstCarrier(after);
+  const count = (units: StructureUnit[], limit: number) => {
+    const m = new Map<string, number>();
+    units.forEach((u, i) => {
+      if (i < limit) m.set(u.id, (m.get(u.id) ?? 0) + 1);
+    });
+    return m;
+  };
+  const changes: StructuralChange[] = [];
+  const push = (mb: Map<string, number>, ma: Map<string, number>, beforeCarrier: boolean) => {
+    const ids = new Set([...mb.keys(), ...ma.keys()]);
+    for (const id of ids) {
+      const d = (ma.get(id) ?? 0) - (mb.get(id) ?? 0);
+      for (let k = 0; k < Math.abs(d); k++) changes.push({ kind: d > 0 ? "added" : "removed", id, beforeCarrier });
+    }
+  };
+  // Prefix up to the carrier (where offsets matter), then the remainder.
+  const headLimit = Number.isFinite(fb) && Number.isFinite(fa);
+  if (headLimit) {
+    push(count(before, fb), count(after, fa), true);
+    push(
+      count(before.slice(fb), Number.POSITIVE_INFINITY),
+      count(after.slice(fa), Number.POSITIVE_INFINITY),
+      false,
+    );
+  } else {
+    push(count(before, Number.POSITIVE_INFINITY), count(after, Number.POSITIVE_INFINITY), false);
+  }
+  return changes;
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@provenancepath/verifier-c2pa",
+  "version": "0.1.0-alpha.0",
+  "description": "C2PA verifier for ProvenancePath, built on the official c2pa-rs engine via @contentauth/c2pa-node.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "src"],
+  "engines": { "node": ">=22.12" },
+  "repository": { "type": "git", "url": "git+https://github.com/swetechinc/provenancepath.git", "directory": "packages/verifier-c2pa" },
+  "dependencies": {"@provenancepath/core": "workspace:*", "@contentauth/c2pa-node": "0.12.3"}
+}

@@ -1,0 +1,29 @@
+{
+  "name": "provenancepath-monorepo",
+  "private": true,
+  "description": "Open-source testing framework for digital content provenance (C2PA).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "tsc -b packages/core packages/forensics packages/verifier-c2pa packages/fixtures",
+    "typecheck": "tsc -b packages/core packages/forensics packages/verifier-c2pa packages/fixtures --noEmit false",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "node scripts/clean.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.17",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@contentauth/c2pa-node",
+      "sharp"
+    ]
+  }
+}
