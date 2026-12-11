@@ -36,7 +36,7 @@ const fixturesInput = z
   .object({
     fixtures: z.string().describe("Folder made by `provenancepath fixtures`; must hold index.json."),
     cases: z.array(z.string()).optional(),
-    formats: z.array(z.enum(["jpeg", "png", "webp"])).optional(),
+    formats: z.array(z.enum(["jpeg", "png", "webp", "avif"])).optional(),
   })
   .strict();
 
@@ -57,7 +57,7 @@ const sharpStep = z
       .strict()
       .optional(),
     rotate: z.number().optional(),
-    format: z.enum(["jpeg", "png", "webp"]).optional(),
+    format: z.enum(["jpeg", "png", "webp", "avif"]).optional(),
     quality: z.number().int().min(1).max(100).optional(),
     keepMetadata: z.boolean().optional(),
   })
@@ -82,12 +82,23 @@ const imagemagickStep = z
 const httpStep = z
   .object({
     url: z.url(),
-    method: z.enum(["POST", "PUT"]).default("POST"),
+    method: z.enum(["POST", "PUT", "GET"]).default("POST"),
     headers: z.record(z.string(), z.string()).optional(),
     field: z.string().optional().describe("Send as multipart/form-data with the file in this field; raw body when unset."),
+    /**
+     * Serve the input from a short-lived local server instead of uploading it,
+     * for services that fetch images by URL (Next.js Image, imgproxy, Thumbor).
+     * {input_url} in `url` is replaced with the input's address, URL-encoded.
+     */
+    serveInput: z.boolean().default(false),
     timeoutMs: z.number().int().positive().optional(),
   })
-  .strict();
+  .strict()
+  .refine((h) => !h.serveInput || h.url.includes("{input_url}") || h.url.includes("%7Binput_url%7D"), {
+    message: "serveInput needs {input_url} in the url, where the service should fetch the image from",
+  })
+  .refine((h) => h.serveInput || h.method !== "GET", { message: "a GET request sends no image; set serveInput: true so the service can fetch it" })
+  .refine((h) => !(h.serveInput && h.field), { message: "serveInput and field cannot be used together" });
 
 const simulateStep = z
   .object({
@@ -165,8 +176,10 @@ export const configSchema = z
     version: z.literal(1),
     trust: z
       .object({
-        anchors: z.string().optional(),
-        allowedList: z.string().optional(),
+        /** PEM files of trust anchors, e.g. the C2PA trust list. One path or several. */
+        anchors: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+        /** PEM files of end-entity certificates to accept directly. */
+        allowedList: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
       })
       .strict()
       .optional(),

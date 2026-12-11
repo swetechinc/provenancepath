@@ -43,11 +43,24 @@ Why the ⚠️ cells fail, from the diagnosis: ExifTool and `jpegtran -optimize`
 | ImageMagick 6.9.12-98 | re-encode | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | ➖ removed |
 | ImageMagick 6.9.12-98 | -resize 50% | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | ➖ removed |
 
+## Services, 2026-12-11
+
+Measured on real running services with the `http` step, on JPEG, PNG, WebP and AVIF fixtures and on real signed images from Bing Image Creator (JPEG) and ChatGPT (WebP). Each folder in [examples](../examples) has the setup and config.
+
+| Service | Request | Result |
+|---|---|---|
+| Next.js 16.5.1 `/_next/image` | `w=256`, Accept AVIF, WebP or `*/*` | ➖ removed in all 24 cases, AI label lost; with `*/*`, WebP and AVIF come back as JPEG |
+| Thumbor 7.8.0 | `/unsafe/256x0/…` resize | ➖ removed in all 8 cases, AI label lost |
+| Thumbor 7.8.0 | `/unsafe/…` with no change asked for | ➖ removed in all 8 cases: it re-encodes anyway |
+| Upload server (sharp 0.35.6) | store as uploaded | ✅ kept |
+| Upload server (sharp 0.35.6) | resize, with or without `keepMetadata()` | ➖ removed, AI label lost |
+
 ## What this means for a platform
 
 - **Removing is the common case.** sharp (even with `keepMetadata()`), libvips, Pillow, FFmpeg, ImageMagick 7 and cwebp drop the credential. The output is unlabeled, not mislabeled. Fix: re-sign derivatives with the upload as a parent ingredient (the `resign` step tests this end to end).
 - **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
+- **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 
 ## Limits of this table

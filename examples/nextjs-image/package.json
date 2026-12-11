@@ -1,0 +1,6 @@
+{
+  "name": "provenancepath-example-nextjs-image",
+  "private": true,
+  "scripts": { "build": "next build", "start": "next start -p 3123" },
+  "dependencies": { "next": "^16.5.1", "react": "^19.3.1", "react-dom": "^19.3.1" }
+}

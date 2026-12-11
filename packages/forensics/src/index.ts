@@ -3,6 +3,7 @@ import { sha256Hex, sniffFormat } from "@provenancepath/core";
 import { extractJpegStore, inspectJpeg, stripJpeg, tamperJpeg } from "./jpeg.js";
 import { extractPngStore, inspectPng, stripPng, tamperPng } from "./png.js";
 import { extractWebpStore, inspectWebp, stripWebp, tamperWebp } from "./webp.js";
+import { extractBmffStore, inspectBmff, stripBmff, tamperBmff } from "./bmff.js";
 
 export * from "./jumbf.js";
 import { inspectStore } from "./jumbf.js";
@@ -10,6 +11,16 @@ export * from "./xmp.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
 export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replaceWebpEssence } from "./webp.js";
+export { parseBmff, inspectBmff, stripBmff, extractBmffStore, tamperBmff, replaceBmffEssence, ilocExtents, shiftIloc } from "./bmff.js";
+
+const C2PA_STORE_UUID = Uint8Array.from([0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71]);
+
+/** Whether the bytes contain a C2PA store description anywhere. Used for formats that are not parsed. */
+export function containsC2paStore(bytes: Uint8Array): boolean {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(C2PA_STORE_UUID) >= 0;
+}
+
+const NAMES: Record<string, string> = { gif: "GIF", tiff: "TIFF", svg: "SVG" };
 
 /** Inspect any supported container. Unknown formats get a minimal report instead of an error. */
 export function inspect(bytes: Uint8Array): CarrierReport {
@@ -18,13 +29,33 @@ export function inspect(bytes: Uint8Array): CarrierReport {
     const store = extractStore(bytes);
     return store ? { ...r, c2pa: { ...r.c2pa, manifestSha256: inspectStore(store).manifestSha256 } } : r;
   };
-  switch (sniffFormat(bytes)) {
+  const format = sniffFormat(bytes);
+  switch (format) {
     case "jpeg":
       return withManifestHashes(inspectJpeg(bytes));
     case "png":
       return withManifestHashes(inspectPng(bytes));
     case "webp":
       return withManifestHashes(inspectWebp(bytes));
+    case "avif":
+    case "heic":
+    case "mp4":
+      return withManifestHashes(inspectBmff(bytes, format));
+    case "gif":
+    case "tiff":
+    case "svg":
+      return {
+        format,
+        size: bytes.length,
+        fileSha256: sha256Hex(bytes),
+        essenceSha256: null,
+        wellFormed: true,
+        problems: [],
+        limited: `ProvenancePath does not parse ${NAMES[format]} files byte by byte; the C2PA engine still verifies the credential`,
+        structure: [],
+        c2pa: { present: containsC2paStore(bytes), ranges: [], manifestLabels: [] },
+        xmp: { present: false },
+      };
     default:
       return {
         format: "unknown",
@@ -32,7 +63,7 @@ export function inspect(bytes: Uint8Array): CarrierReport {
         fileSha256: sha256Hex(bytes),
         essenceSha256: null,
         wellFormed: false,
-        problems: ["unrecognised container format"],
+        problems: ["not a format ProvenancePath recognises"],
         structure: [],
         c2pa: { present: false, ranges: [], manifestLabels: [] },
         xmp: { present: false },
@@ -49,6 +80,10 @@ export function extractStore(bytes: Uint8Array): Uint8Array | undefined {
       return extractPngStore(bytes);
     case "webp":
       return extractWebpStore(bytes);
+    case "avif":
+    case "heic":
+    case "mp4":
+      return extractBmffStore(bytes);
     default:
       return undefined;
   }
@@ -63,6 +98,10 @@ export function stripC2pa(bytes: Uint8Array): Uint8Array {
       return stripPng(bytes);
     case "webp":
       return stripWebp(bytes);
+    case "avif":
+    case "heic":
+    case "mp4":
+      return stripBmff(bytes);
     default:
       throw new Error("unsupported format");
   }
@@ -77,6 +116,10 @@ export function tamperEssence(bytes: Uint8Array): Uint8Array {
       return tamperPng(bytes);
     case "webp":
       return tamperWebp(bytes);
+    case "avif":
+    case "heic":
+    case "mp4":
+      return tamperBmff(bytes);
     default:
       throw new Error("unsupported format");
   }

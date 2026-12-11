@@ -61,13 +61,13 @@ describe("run", () => {
         pipelines: [{ name: "p", steps: [{ name: "copy", use: "copy" }, { name: "cdn", use: "simulate", with: { action: "strip" } }], expect: [SURVIVES] }],
       }),
     );
-    expect(report.summary.failed).toBe(3);
+    expect(report.summary.failed).toBe(4);
     for (const c of report.cases) {
       expect(c.steps.map((s) => s.verdict)).toEqual(["verified", "stripped"]);
       expect(c.firstBreak).toMatchObject({ step: "cdn", cause: "stripped-container-only" });
       expect(c.expectations[0]).toMatchObject({ status: "fail", at: "cdn" });
     }
-    expect(report.summary.byBreakCause).toEqual({ "stripped-container-only": 3 });
+    expect(report.summary.byBreakCause).toEqual({ "stripped-container-only": 4 });
   });
 
   it("sharp resize drops credentials and keeps step outputs as artifacts", async () => {
@@ -181,6 +181,14 @@ describe("http adapter", () => {
           const part = body.toString("latin1").split(`--${boundary}`)[1]!;
           const start = part.indexOf("\r\n\r\n") + 4;
           res.writeHead(200).end(Buffer.from(part.slice(start, part.length - 2), "latin1"));
+        } else if (path === "/fetch") {
+          // Like an image optimizer: fetch the image from the address in ?url= and send it back.
+          const src = new URL(req.url ?? "/", "http://x").searchParams.get("url")!;
+          void fetch(src).then(async (r) => {
+            res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "" }).end(Buffer.from(await r.arrayBuffer()));
+          });
+        } else if (path === "/no-fetch") {
+          res.writeHead(400).end("url parameter is not allowed");
         } else if (path === "/html") {
           res.writeHead(200, { "content-type": "text/html" }).end("<html>login</html>");
         } else {
@@ -221,7 +229,41 @@ describe("http adapter", () => {
     expect(by["p-raw"]!.steps[0]!.details!.url).toBe(`${base}/echo?…`); // query strings are kept out of reports
     expect(by["p-form"]!.steps[0]!.diagnosis!.cause).toBe("unchanged");
     expect(by["p-500"]!.error).toMatch(/answered 500/);
-    expect(by["p-html"]!.error).toMatch(/not a JPEG, PNG or WebP image/);
+    expect(by["p-html"]!.error).toMatch(/not an image ProvenancePath recognises/);
+  });
+
+  it("serves the input for services that fetch images by URL", async () => {
+    const step = (name: string, w: Record<string, unknown>) => ({ name: "p-" + name, steps: [{ name: "get", use: "http", with: w }], expect: [SURVIVES] });
+    const report = await run(
+      config({
+        version: 1,
+        allowNetwork: true,
+        inputs: [{ fixtures: "fixtures", cases: ["captured"], formats: ["jpeg", "avif"] }],
+        pipelines: [
+          step("fetch", { url: `${base}/fetch?url={input_url}`, method: "GET", serveInput: true }),
+          step("no-fetch", { url: `${base}/no-fetch?url={input_url}`, method: "GET", serveInput: true }),
+        ],
+      }),
+    );
+    const fetched = report.cases.filter((c) => c.pipeline === "p-fetch");
+    expect(fetched).toHaveLength(2);
+    for (const c of fetched) {
+      expect(c.error).toBeUndefined();
+      expect(c.steps[0]!.details!.fetchedInput).toBe(1);
+      expect(c.steps[0]!.diagnosis!.cause).toBe("unchanged");
+    }
+    const refused = report.cases.find((c) => c.pipeline === "p-no-fetch")!;
+    expect(refused.error).toMatch(/answered 400/);
+    expect(refused.error).toMatch(/never fetched the input/);
+  });
+
+  it("checks serveInput settings", () => {
+    const one = (w: Record<string, unknown>) =>
+      config({ version: 1, allowNetwork: true, inputs: [{ fixtures: "fixtures" }], pipelines: [{ name: "p", steps: [{ name: "s", use: "http", with: w }] }] });
+    expect(() => one({ url: `${base}/fetch`, method: "GET", serveInput: true })).toThrow(/\{input_url\}/);
+    expect(() => one({ url: `${base}/fetch?url={input_url}`, method: "GET" })).toThrow(/serveInput/);
+    expect(() => one({ url: `${base}/fetch?url={input_url}`, serveInput: true, field: "file" })).toThrow(/cannot be used together/);
+    expect(() => one({ url: `${base}/fetch?url={input_url}`, method: "GET", serveInput: true })).not.toThrow();
   });
 });
 

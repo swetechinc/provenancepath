@@ -1,0 +1,340 @@
+import { createHash } from "node:crypto";
+import type { CarrierReport, MediaFormat, StructureUnit } from "@provenancepath/core";
+import { sha256Hex } from "@provenancepath/core";
+import { inspectStore } from "./jumbf.js";
+import { provenanceFromXmp } from "./xmp.js";
+
+/**
+ * ISO base media file format (AVIF, HEIF/HEIC, MP4). C2PA puts the manifest
+ * store in a top-level `uuid` box whose user type is the C2PA UUID below; XMP
+ * lives in a `uuid` box with the XMP UUID (or, in HEIF, an item in `meta`).
+ */
+const C2PA_BOX_UUID = "d8fec3d61b0e483c92975828877ec481";
+const XMP_BOX_UUID = "be7acfcb97a942e89c71999491e3afac";
+
+export interface BmffBox extends StructureUnit {
+  type: string;
+  headerLength: number;
+  usertype?: string;
+}
+
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+
+export function parseBmff(buf: Uint8Array): { boxes: BmffBox[]; problems: string[] } {
+  const boxes: BmffBox[] = [];
+  const problems: string[] = [];
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let p = 0;
+  while (p + 8 <= buf.length) {
+    let size = dv.getUint32(p);
+    const type = String.fromCharCode(buf[p + 4]!, buf[p + 5]!, buf[p + 6]!, buf[p + 7]!);
+    let header = 8;
+    if (size === 1) {
+      if (p + 16 > buf.length) {
+        problems.push(`box ${JSON.stringify(type)} at offset ${p} is cut off`);
+        break;
+      }
+      const big = dv.getBigUint64(p + 8);
+      if (big > BigInt(Number.MAX_SAFE_INTEGER)) {
+        problems.push(`box ${JSON.stringify(type)} at offset ${p} is too large`);
+        break;
+      }
+      size = Number(big);
+      header = 16;
+    } else if (size === 0) {
+      size = buf.length - p;
+    }
+    if (size < header) {
+      problems.push(`box ${JSON.stringify(type)} at offset ${p} has an impossible size ${size}`);
+      break;
+    }
+    if (p + size > buf.length) {
+      problems.push(`box ${JSON.stringify(type)} at offset ${p} overruns the file`);
+      break;
+    }
+    const box: BmffBox = { id: type, type, offset: p, length: size, headerLength: header };
+    if (type === "uuid" && size >= header + 16) {
+      box.usertype = hex(buf.subarray(p + header, p + header + 16));
+      box.headerLength = header + 16;
+    }
+    boxes.push(box);
+    p += size;
+  }
+  if (p < buf.length && problems.length === 0) problems.push(`${buf.length - p} trailing bytes after the last box`);
+  return { boxes, problems };
+}
+
+/** The JUMBF store inside a C2PA uuid box: after version/flags, a purpose string and (for "manifest") an 8-byte offset. */
+function storeOf(buf: Uint8Array, box: BmffBox): Uint8Array | undefined {
+  const payload = buf.subarray(box.offset + box.headerLength, box.offset + box.length);
+  let i = 4;
+  while (i < payload.length && payload[i] !== 0) i++;
+  const purpose = Buffer.from(payload.subarray(4, i)).toString("latin1");
+  i++;
+  if (purpose === "manifest") i += 8;
+  else return undefined; // "merkle" and other purposes carry no store
+  const data = payload.subarray(i);
+  return inspectStore(data).isC2paStore ? data : undefined;
+}
+
+export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport {
+  const { boxes, problems } = parseBmff(buf);
+  const essence = createHash("sha256");
+  let essenceSeen = false;
+  let xmpPresent = false;
+  let provenanceUrl: string | undefined;
+  const stores: Array<{ box: BmffBox; bytes: Uint8Array; labels: string[] }> = [];
+  const structure: StructureUnit[] = boxes.map((b) => {
+    const unit: StructureUnit = { id: b.usertype ? `uuid:${b.usertype.slice(0, 8)}` : b.type, offset: b.offset, length: b.length };
+    if (b.usertype === C2PA_BOX_UUID) {
+      const store = storeOf(buf, b);
+      if (store) {
+        const info = inspectStore(store);
+        unit.c2pa = true;
+        stores.push({ box: b, bytes: store, labels: info.manifestLabels });
+        problems.push(...info.problems);
+      }
+    }
+    if (b.usertype === XMP_BOX_UUID) {
+      unit.xmp = true;
+      xmpPresent = true;
+      provenanceUrl ??= provenanceFromXmp(Buffer.from(buf.subarray(b.offset + b.headerLength, b.offset + b.length)).toString("utf8"));
+    }
+    // Coded samples live in mdat (and, for small HEIF/AVIF items, in meta/idat;
+    // those are not separated here). Hashing mdat payloads tells a container
+    // rewrite from a re-encode, which is what the diagnosis needs.
+    if (b.type === "mdat") {
+      essence.update(buf.subarray(b.offset + b.headerLength, b.offset + b.length));
+      essenceSeen = true;
+    }
+    return unit;
+  });
+  if (boxes[0]?.type !== "ftyp") problems.push("the file does not start with an ftyp box");
+  if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
+  const store = stores[0];
+  return {
+    format,
+    size: buf.length,
+    fileSha256: sha256Hex(buf),
+    essenceSha256: essenceSeen ? essence.digest("hex") : null,
+    wellFormed: problems.length === 0,
+    problems,
+    structure,
+    c2pa: {
+      present: !!store,
+      ranges: store ? [{ offset: store.box.offset, length: store.box.length }] : [],
+      ...(store ? { storeSha256: sha256Hex(store.bytes), storeLength: store.bytes.length } : {}),
+      manifestLabels: store?.labels ?? [],
+    },
+    xmp: { present: xmpPresent, ...(provenanceUrl ? { provenanceUrl } : {}) },
+  };
+}
+
+export function extractBmffStore(buf: Uint8Array): Uint8Array | undefined {
+  for (const b of parseBmff(buf).boxes) {
+    if (b.usertype !== C2PA_BOX_UUID) continue;
+    const s = storeOf(buf, b);
+    if (s) return new Uint8Array(s);
+  }
+  return undefined;
+}
+
+/**
+ * Remove the C2PA uuid box. HEIF and AVIF locate image data with absolute
+ * offsets in the `iloc` box, so every offset past the box is shifted to match.
+ * MP4 sample tables (stco/co64) are not rewritten here: when media data follows
+ * the box in a file with a movie box, an error is thrown rather than producing
+ * a silently corrupt file.
+ */
+export function stripBmff(buf: Uint8Array): Uint8Array {
+  const { boxes } = parseBmff(buf);
+  const target = boxes.find((b) => b.usertype === C2PA_BOX_UUID);
+  if (!target) return new Uint8Array(buf);
+  const out = new Uint8Array(buf);
+  // Any media data after the box moves back when it is removed. HEIF/AVIF item
+  // offsets (iloc) are shifted to match; MP4 sample offsets (stco/co64) are not.
+  const mdatAfter = boxes.some((b) => b.type === "mdat" && b.offset > target.offset);
+  if (mdatAfter && boxes.some((b) => b.type === "moov")) {
+    throw new Error("the C2PA box sits before media data whose offsets are in the movie box (stco/co64); removing it would corrupt the file");
+  }
+  const meta = boxes.find((b) => b.type === "meta");
+  if (meta) shiftIloc(out, meta, target.offset + target.length, target.length);
+  else if (mdatAfter) throw new Error("the C2PA box sits before media data and this file has no iloc box to update; removing it would corrupt the file");
+  return Buffer.concat([out.subarray(0, target.offset), out.subarray(target.offset + target.length)]);
+}
+
+const MAX_ILOC_EXTENTS = 100_000;
+
+function readUint(dv: DataView, at: number, size: number): number {
+  switch (size) {
+    case 0:
+      return 0;
+    case 4:
+      return dv.getUint32(at);
+    case 8: {
+      const v = dv.getBigUint64(at);
+      if (v > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("iloc offset too large");
+      return Number(v);
+    }
+    default:
+      throw new Error(`unsupported iloc field size ${size}`);
+  }
+}
+
+function writeUint(dv: DataView, at: number, size: number, value: number): void {
+  if (size === 4) dv.setUint32(at, value);
+  else if (size === 8) dv.setBigUint64(at, BigInt(value));
+}
+
+interface IlocExtent {
+  item: number;
+  method: number;
+  baseAt: number;
+  baseSize: number;
+  base: number;
+  offAt: number;
+  offSize: number;
+  off: number;
+  lenAt: number;
+  lenSize: number;
+  len: number;
+}
+
+/** Every extent in the meta box's iloc, with where each field sits so it can be rewritten. */
+export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const end = meta.offset + meta.length;
+  let p = meta.offset + meta.headerLength + 4; // meta is a FullBox
+  while (p + 8 <= end) {
+    const size = dv.getUint32(p);
+    const type = String.fromCharCode(buf[p + 4]!, buf[p + 5]!, buf[p + 6]!, buf[p + 7]!);
+    if (size < 8 || p + size > end) throw new Error("malformed meta box");
+    if (type !== "iloc") {
+      p += size;
+      continue;
+    }
+    const out: IlocExtent[] = [];
+    const ilocEnd = p + size;
+    // Every read stays inside the iloc box, and the extent count is bounded, so a
+    // crafted header can't read other boxes or claim millions of empty extents.
+    const need = (n: number) => {
+      if (q + n > ilocEnd) throw new Error("malformed iloc box");
+    };
+    let q = p + 8;
+    need(6);
+    const version = buf[q]!;
+    q += 4;
+    const offSize = buf[q]! >> 4;
+    const lenSize = buf[q]! & 0x0f;
+    const baseSize = buf[q + 1]! >> 4;
+    const indexSize = version === 1 || version === 2 ? buf[q + 1]! & 0x0f : 0;
+    q += 2;
+    if (version > 2) throw new Error(`unsupported iloc version ${version}`);
+    need(version < 2 ? 2 : 4);
+    const count = version < 2 ? dv.getUint16(q) : dv.getUint32(q);
+    q += version < 2 ? 2 : 4;
+    for (let i = 0; i < count; i++) {
+      need((version < 2 ? 2 : 4) + (version === 1 || version === 2 ? 2 : 0) + 2 + baseSize + 2);
+      const item = version < 2 ? dv.getUint16(q) : dv.getUint32(q);
+      q += version < 2 ? 2 : 4;
+      let method = 0;
+      if (version === 1 || version === 2) {
+        method = dv.getUint16(q) & 0x0f;
+        q += 2;
+      }
+      q += 2; // data_reference_index
+      const baseAt = q;
+      const base = readUint(dv, q, baseSize);
+      q += baseSize;
+      const extents = dv.getUint16(q);
+      q += 2;
+      const extentBytes = indexSize + offSize + lenSize;
+      if (extentBytes === 0 ? extents > 1 : extents * extentBytes > ilocEnd - q) throw new Error("malformed iloc box");
+      if (out.length + extents > MAX_ILOC_EXTENTS) throw new Error("iloc box lists too many extents");
+      for (let e = 0; e < extents; e++) {
+        need(extentBytes);
+        q += indexSize;
+        const offAt = q;
+        const off = readUint(dv, q, offSize);
+        q += offSize;
+        const lenAt = q;
+        const len = readUint(dv, q, lenSize);
+        q += lenSize;
+        out.push({ item, method, baseAt, baseSize, base, offAt, offSize, off, lenAt, lenSize, len });
+      }
+    }
+    return out;
+  }
+  return [];
+}
+
+/** Subtract `delta` from every file offset in `iloc` that points at or past `from` (construction method 0 only). */
+export function shiftIloc(buf: Uint8Array, meta: BmffBox, from: number, delta: number): void {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const shiftedBases = new Set<number>();
+  for (const x of ilocExtents(buf, meta)) {
+    if (x.method !== 0) continue;
+    if (x.baseSize > 0 && x.base >= from) {
+      if (!shiftedBases.has(x.baseAt)) writeUint(dv, x.baseAt, x.baseSize, x.base - delta);
+      shiftedBases.add(x.baseAt);
+    } else if (x.offSize > 0 && x.base + x.off >= from) {
+      writeUint(dv, x.offAt, x.offSize, x.off - delta);
+    }
+  }
+}
+
+/**
+ * Put `donor`'s coded image data into `target`, keeping every other box
+ * (the C2PA store included) as it is. Both must be single-mdat HEIF/AVIF files
+ * made by the same encoder at the same size, with the mdat last. The result
+ * decodes, but its pixels no longer match the manifest. Used to make
+ * decodable tampered fixtures; flipping a bit in AV1 data stops it decoding.
+ */
+export function replaceBmffEssence(target: Uint8Array, donor: Uint8Array): Uint8Array {
+  const t = parseBmff(target).boxes;
+  const d = parseBmff(donor).boxes;
+  const tMdat = t.find((b) => b.type === "mdat");
+  const dMdat = d.find((b) => b.type === "mdat");
+  const tMeta = t.find((b) => b.type === "meta");
+  const dMeta = d.find((b) => b.type === "meta");
+  if (!tMdat || !dMdat || !tMeta || !dMeta) throw new Error("both files need meta and mdat boxes");
+  if (t[t.length - 1] !== tMdat) throw new Error("the target's mdat must be its last box");
+  const inMdat = (x: IlocExtent, m: BmffBox) => x.method === 0 && x.base + x.off >= m.offset && x.base + x.off < m.offset + m.length;
+  const out = new Uint8Array(target.subarray(0, tMdat.offset + tMdat.headerLength));
+  const tx = ilocExtents(out, tMeta).filter((x) => inMdat(x, tMdat));
+  const dx = ilocExtents(donor, dMeta).filter((x) => inMdat(x, dMdat));
+  if (tx.length === 0 || tx.length !== dx.length) throw new Error("the two files do not have matching image items");
+  if (new Set(tx.filter((x) => x.baseSize > 0).map((x) => x.baseAt)).size !== tx.filter((x) => x.baseSize > 0).length) {
+    throw new Error("items with several extents under one base offset are not supported here");
+  }
+  const dv = new DataView(out.buffer);
+  const chunks: Uint8Array[] = [];
+  let at = tMdat.offset + tMdat.headerLength;
+  tx.forEach((x, i) => {
+    const src = dx[i]!;
+    const bytes = donor.subarray(src.base + src.off, src.base + src.off + src.len);
+    if (x.baseSize > 0) {
+      writeUint(dv, x.baseAt, x.baseSize, at);
+      if (x.offSize > 0) writeUint(dv, x.offAt, x.offSize, 0);
+    } else {
+      writeUint(dv, x.offAt, x.offSize, at);
+    }
+    writeUint(dv, x.lenAt, x.lenSize, bytes.length);
+    chunks.push(bytes);
+    at += bytes.length;
+  });
+  const payload = Buffer.concat(chunks);
+  if (tMdat.headerLength !== 8) throw new Error("large mdat headers are not supported here");
+  dv.setUint32(tMdat.offset, 8 + payload.length);
+  return Buffer.concat([out, payload]);
+}
+
+/** Flip one bit in the middle of the first mdat payload. */
+export function tamperBmff(buf: Uint8Array): Uint8Array {
+  const out = new Uint8Array(buf);
+  const m = parseBmff(out).boxes.find((b) => b.type === "mdat" && b.length - b.headerLength > 32);
+  if (!m) throw new Error("no media data to tamper with");
+  const i = m.offset + m.headerLength + Math.floor((m.length - m.headerLength) / 2);
+  out[i] = out[i]! ^ 0x01;
+  return out;
+}

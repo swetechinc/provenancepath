@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. Round 4 adds the compatibility matrix; the first release comes next. See [docs/roadmap.md](docs/roadmap.md).
+> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. Round 4 adds the compatibility matrix. Round 5 checks it against real signed files and real services (Next.js Image, Thumbor, an upload server) and fixes what those turned up. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Why
 
@@ -19,6 +19,8 @@ A Content Credential is cryptographically bound to the exact bytes of a file. Al
 | ImageMagick 6.9 JPEG re-encode or resize | **Old manifest kept, now fails validation: the image reads as tampered** |
 | ImageMagick 6.9 on a JPEG whose manifest is larger than 64 KiB | **Manifest segments re-split without their JPEG XT headers: the store can no longer be read at all** |
 | A segment inserted ahead of the manifest, pixels untouched | **Manifest kept, data hash no longer lines up: reads as tampered** |
+| Next.js 16 `next/image` optimizer, any format and Accept header | Credential removed, AI label lost ([example](examples/nextjs-image)) |
+| Thumbor 7, even with no resize | Credential removed, AI label lost ([example](examples/thumbor)) |
 | Re-signed with the original as a parent ingredient | New valid credential that links to the original |
 
 The full [compatibility matrix](docs/compatibility.md) is measured in CI, and `provenancepath compat` measures it for the tools on your own machine.
@@ -27,7 +29,7 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 
 ## What is different about it
 
-- **Carrier forensics.** Its own parsers for where credentials live (JPEG APP11/JUMBF, including stores split across many segments; PNG `caBX`; WebP `C2PA`; XMP `dcterms:provenance`). It hashes the coded image data separately from metadata, so it can tell "only metadata was rewritten" from "the image was re-encoded".
+- **Carrier forensics.** Its own parsers for where credentials live (JPEG APP11/JUMBF, including stores split across many segments; PNG `caBX`; WebP `C2PA`; the C2PA `uuid` box in AVIF, HEIC and MP4; XMP `dcterms:provenance`). It hashes the coded image data separately from metadata, so it can tell "only metadata was rewritten" from "the image was re-encoded".
 - **Step diagnosis.** For each step it names the cause (`stripped-container-only`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-reencoded`, `re-signed`, `replaced`, ...) with a concrete remediation.
 - **Multi-axis results.** Presence, integrity, trust and lineage are recorded separately. Verdicts (`verified`, `untrusted`, `missing`, `stripped`, `broken`, `re-signed`, `unsupported`) are derived by explicit rules. A missing credential is never treated as evidence that content is human-made.
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
@@ -81,7 +83,7 @@ Steps:
 | `sharp` | Resize, rotate, re-encode with sharp/libvips, optionally `keepMetadata` |
 | `imagemagick` | `magick` or `convert` with your arguments |
 | `command` | Any local tool; `{input}` and `{output}` become temp file paths. Runs without a shell. |
-| `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
+| `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. For services that fetch images by URL (Next.js Image, Thumbor, imgproxy), `method: GET` with `serveInput: true` serves the input from a one-off local address and puts it where the url says `{input_url}`. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
 | `simulate` | `strip` or `tamper-essence`, to see how a failure is reported |
 | `resign` | Signs the current output with an earlier asset (`parent: original` or a step name) as its parent ingredient, the fix most diagnoses recommend. Keeps the parent's IPTC digital source type unless `keepSourceType: false`. Uses `with.signer: { chain, key }`, or the fixtures' **test** signer when the inputs are fixtures. |
 
@@ -104,6 +106,21 @@ After every step ProvenancePath also records:
 ```
 
 [examples/resign](examples/resign/provenancepath.yml) resizes every fixture, re-signs it and passes all of these checks.
+
+### Real files and real services
+
+The tests run on generated fixtures, but they are also checked against real files and real services:
+
+- **A pinned corpus of real signed files** ([corpus/corpus.json](corpus/corpus.json)): images from Bing Image Creator and ChatGPT, a Nikon camera image, C2PA conformance samples with broken signatures, data and links, an MP4 and a HEIC. CI downloads them, checks their hashes and checks the result for each. This is how ProvenancePath learned that an expired signing certificate is a trust problem and not tampering, that a failed ingredient signature must be reported even when the active manifest is fine, and that Bing labels its images as AI-generated only in free text, so tools that read the IPTC type miss it.
+- **Real services** ([examples](examples)): a Next.js app, Thumbor and a small upload server, each with a config and what we measured. All of them except a plain upload dropped the credential and the AI label, for test fixtures and for the real Bing and ChatGPT images.
+
+To verify real files you need real trust anchors. Pass the [C2PA trust list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list) and, for older files, the interim list that the Content Authenticity Initiative's Verify site uses. `--trust` and `--allowed` can be given more than once, and so can `trust.anchors` in a config:
+
+```sh
+node scripts/fetch-corpus.mjs     # downloads the corpus and both trust lists into .corpus/
+provenancepath inspect .corpus/bing_creator_cloud_surfing_puppy.jpg \
+  --trust .corpus/C2PA-TRUST-LIST.pem --trust .corpus/verify-anchors.pem --allowed .corpus/verify-allowed.pem
+```
 
 ### Adopt it on a pipeline that already loses credentials
 
@@ -194,7 +211,8 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 
 ## Scope and limits
 
-- Formats: JPEG, PNG and WebP today. Video, AVIF and HEIC are planned.
+- Formats: JPEG, PNG, WebP and AVIF are tested end to end, with fixtures. HEIC and MP4 are verified and inspected, and their C2PA box can be stripped or tampered when the file keeps its offsets in `iloc` (MP4 `stco` offsets are not rewritten yet). GIF, TIFF and SVG are verified by the engine but not taken apart.
+- A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.
 

@@ -33,7 +33,7 @@ describe("C2paVerifier edge cases", () => {
   });
 
   it("unknown formats are unsupported", async () => {
-    const r = await set.verifier.verify(Buffer.from("GIF89a\x01\x00\x01\x00"));
+    const r = await set.verifier.verify(Buffer.from("BM6\x00\x00\x00\x00\x00"));
     expect(r.unsupported).toBe(true);
     expect(deriveVerdict(r)).toBe("unsupported");
   });

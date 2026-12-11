@@ -72,7 +72,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "stripped-container-only",
         "error",
         `"${next.step}" removed the C2PA carrier without changing the coded image data.`,
-        "This step only rewrote metadata. Configure it to keep metadata segments, or have it copy the C2PA carrier and any segments before it unchanged.",
+        "The coded image data is byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.",
       );
     }
     const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";

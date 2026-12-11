@@ -1,7 +1,10 @@
-node_modules/
+node_modules
 dist/
 *.tsbuildinfo
 coverage/
 .provenancepath/
 reports/
 .DS_Store
+.corpus/
+examples/*/fixtures/
+.next/

@@ -108,3 +108,50 @@ An independent review of the whole pull request found 5 important issues and 5 s
 **Lesson**
 
 - My own reviews while building missed all of these. A fresh review with no stake in the design found the network-fetch risk, which matters most for a tool that runs on untrusted pipeline output. I will run one before every merge.
+
+## Round 5: real files and real services (2026-12-11)
+
+Garry asked to keep building and make sure it really works before any release. So this round ran ProvenancePath on files and services it did not make.
+
+**What real signed files showed**
+
+- An expired signing certificate (a 2022 Nikon image) was reported as `broken`, as if the file were tampered. It is a trust problem, so it is now `untrusted` with the reason ("expired").
+- A C2PA conformance sample whose ingredient signature is invalid was reported as fine, because the active manifest is fine. Ingredient failures are now reported separately.
+- Bing Image Creator marks its images as AI-generated only in a free-text action description, with no IPTC digital source type. Tools that read the IPTC type, as ProvenancePath did, call them `unknown`. It now reports `ai-generated` with basis `free-text`, and says machine-readable tools will miss it.
+- ChatGPT (DALL-E) puts the AI label only in the ingredient manifest. The ingredient-chain rule from Round 3 already caught it.
+- AVIF, HEIC, MP4, GIF and SVG files were all reported as malformed, because the forensics only knew JPEG, PNG and WebP. They are now recognised, and AVIF, HEIC and MP4 are taken apart (the C2PA `uuid` box, with `iloc` offsets rewritten when it is removed).
+- An XMP `self#jumbf=` pointer was shown as a remote manifest address. Only http and https pointers count now.
+- With the C2PA trust list and the interim Verify list, the Bing and ChatGPT images verify as trusted.
+- Truepic's 2023 sample files, listed as valid on the Verify site then, fail `assertion.dataHash.mismatch` under today's c2pa-rs. I left them out of the corpus rather than pin a result I can't explain yet.
+
+**What real services showed**
+
+- Next.js 16.5.1 Image dropped the credential and the AI label in all 24 cases (4 formats, 3 Accept headers), and turned WebP and AVIF into JPEG for `Accept: */*`.
+- Thumbor 7.8.0 dropped them in every case, even when asked for no change.
+- sharp's `keepMetadata()` keeps EXIF, ICC and XMP but not the C2PA store.
+- The same happened to the real Bing and ChatGPT images in all three services.
+
+**Fixes the runs forced**
+
+- These services fetch images by URL instead of taking an upload, so the `http` step had no way to test them. It now serves the input from a one-off local address (`serveInput`), and says so when the service never fetched it.
+- A PNG that sharp re-encodes with its own default settings can come out with byte-identical image data, and was diagnosed as a metadata-only rewrite with a fix that only fits that case. The fix text now covers both.
+- Files outside the config's folder showed up as `../../.corpus/x.jpg`. They are now named by file name.
+
+**Limits I hit**
+
+- I ran Next.js and Thumbor on my own machine. They are not in CI yet, because each needs a service started first; the examples folder has what is needed to rerun them.
+- I could not get real Gemini or Adobe Firefly images with a known source and licence, so the corpus has none.
+
+**Independent review of Round 5**
+
+A fresh review found 7 bugs, all fixed with tests in `packages/runner/test/review-round5.test.ts`:
+
+- A trust file whose first line was a URL made the engine fetch that URL, because the engine fetches any trust value that starts with `http`. Only the PEM blocks are passed on now.
+- A service that opened a connection to the served input and never finished its request could hold a run open forever. Open connections are now closed when the step ends, with short request timeouts.
+- An 18 KB HEIC with a crafted `iloc` box ran the process out of memory. Every `iloc` read is now bounded to the box and the extent count is capped.
+- Removing a C2PA box that sat after the first `mdat` left later item offsets pointing past the end of the file. Every offset past the box is shifted now.
+- An HTML error page with an inline SVG was taken for an SVG image, so a failed request looked like a stripped credential. The SVG root element must be `<svg>`.
+- The free-text AI rule matched the Spanish word "imagen" and sentences such as "no generative AI was used", and called a composite with an AI-made part AI-generated. It now needs "Google Imagen", skips negations and follows ingredient relationships like the IPTC rule.
+- Two inputs could get the same id. Ids are now checked across all inputs, and a file outside the config's folder is named by file name only when that name is unique. Baselines that used `../` ids from this branch would need updating; none were released.
+
+The lesson from Round 4 held: the review found real problems my own tests did not, two of them security problems in code that handles untrusted service responses and files.

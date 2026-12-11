@@ -16,7 +16,8 @@ import { mimeTypeOf, sha256Hex, sniffFormat } from "@provenancepath/core";
 
 export interface C2paVerifierOptions {
   /**
-   * PEM trust anchors (one string with several certificates, or a list).
+   * PEM trust anchors: one string with several certificates, or a list of PEM
+   * texts (joined before use). Must be PEM text; URLs are refused.
    * When omitted, trust is reported as "unknown" rather than "untrusted":
    * without a trust policy there is no basis to call a signer untrusted.
    */
@@ -32,7 +33,35 @@ export interface C2paVerifierOptions {
   ocspFetch?: boolean;
 }
 
-const TRUST_CODES = new Set(["signingCredential.untrusted", "signingCredential.trusted"]);
+/**
+ * Failure codes about the signing certificate or its timestamp, not about the
+ * asset's bytes. An expired or revoked certificate makes a credential
+ * unacceptable, but it is not evidence that a pipeline changed the file, so
+ * these are reported on the trust axis, never as broken integrity.
+ */
+const CREDENTIAL_CODES = new Set([
+  "signingCredential.untrusted",
+  "signingCredential.trusted",
+  "signingCredential.expired",
+  "signingCredential.revoked",
+  "signingCredential.invalid",
+  "signingCredential.ocsp.revoked",
+  "signingCredential.ocsp.unknown",
+  "claimSignature.outsideValidity",
+  "timeStamp.outsideValidity",
+  "timeStamp.untrusted",
+  "algorithm.deprecated",
+]);
+const PROBLEM_NAME: Record<string, string> = {
+  "signingCredential.expired": "expired",
+  "claimSignature.outsideValidity": "signed outside the certificate's validity",
+  "signingCredential.revoked": "revoked",
+  "signingCredential.ocsp.revoked": "revoked",
+  "signingCredential.invalid": "certificate not valid for C2PA signing",
+  "timeStamp.untrusted": "timestamp authority not trusted",
+  "timeStamp.outsideValidity": "timestamp outside its validity",
+  "algorithm.deprecated": "deprecated signing algorithm",
+};
 
 function engineVersion(): string {
   try {
@@ -67,6 +96,7 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
         action: str(act.action) ?? "unknown",
         ...(str(act.digitalSourceType) ? { digitalSourceType: str(act.digitalSourceType)! } : {}),
         ...(agent ? { softwareAgent: agent } : {}),
+        ...(str(act.description) ? { description: str(act.description)!.slice(0, 200) } : {}),
       });
     }
   }
@@ -75,7 +105,9 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
     if (!isObj(ing)) continue;
     const vr = isObj(ing.validation_results) ? ing.validation_results : undefined;
     const active = vr && isObj(vr.activeManifest) ? vr.activeManifest : undefined;
-    const state = active && codesOf(active.failure).length > 0 ? "Invalid" : active ? "Valid" : undefined;
+    // Engines report an ingredient's results either as validation_results or as a flat validation_status list.
+    const failures = [...new Set([...(active ? codesOf(active.failure) : []), ...codesOf(ing.validation_status)])];
+    const state = failures.length > 0 ? "Invalid" : active ? "Valid" : undefined;
     ingredients.push({
       ...(str(ing.title) ? { title: str(ing.title)! } : {}),
       ...(str(ing.relationship) ? { relationship: str(ing.relationship)! } : {}),
@@ -83,6 +115,7 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
       ...(str(ing.instance_id) ? { instanceId: str(ing.instance_id)! } : {}),
       ...(str(ing.hash) ? { hash: str(ing.hash)! } : {}),
       ...(state ? { validationState: state } : {}),
+      ...(failures.length ? { failures } : {}),
     });
   }
   const si = isObj(m.signature_info) ? m.signature_info : {};
@@ -119,6 +152,26 @@ export function hasJumbfStore(bytes: Uint8Array): boolean {
   return false;
 }
 
+/**
+ * Join PEM texts into one string. Refuses anything that is not PEM, because the
+ * engine treats a string that looks like a URL as an address to fetch, and
+ * trust settings should never cause network access by accident.
+ */
+export function pemText(value: string | string[]): string {
+  const parts = Array.isArray(value) ? value : [value];
+  const blocks: string[] = [];
+  for (const p of parts) {
+    // Keep only the PEM blocks. The engine fetches any value that starts with
+    // "http", so text before the first block (a comment, a URL) never reaches it.
+    const found = p.match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g);
+    if (!found) throw new Error("trust anchors and allowed lists must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs");
+    blocks.push(...found);
+  }
+  const text = blocks.join("\n");
+  if (!text.startsWith("-----BEGIN ")) throw new Error("trust settings must start with a PEM block");
+  return text;
+}
+
 /** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */
 export class C2paVerifier implements Verifier {
   readonly engine: EngineInfo;
@@ -137,8 +190,9 @@ export class C2paVerifier implements Verifier {
       ...(this.hasTrustPolicy
         ? {
             trust: {
-              ...(options.trustAnchors ? { trustAnchors: options.trustAnchors } : {}),
-              ...(options.allowedList ? { allowedList: options.allowedList } : {}),
+              // The engine reads an array as a list of URLs to download, so several PEM texts are joined into one.
+              ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors) } : {}),
+              ...(options.allowedList ? { allowedList: pemText(options.allowedList) } : {}),
             },
           }
         : {}),
@@ -199,12 +253,16 @@ export class C2paVerifier implements Verifier {
     if (codes.failure.length === 0 && legacy.length > 0) codes.failure.push(...legacy);
 
     const engineState = str(store.validation_state);
-    const integrityFailures = codes.failure.filter((c) => !TRUST_CODES.has(c));
+    const integrityFailures = codes.failure.filter((c) => !CREDENTIAL_CODES.has(c));
+    const credentialFailures = codes.failure.filter((c) => CREDENTIAL_CODES.has(c) && c !== "signingCredential.untrusted" && c !== "signingCredential.trusted");
+    // "Invalid" with only certificate problems is not a broken binding; with no codes at all, trust the engine.
     const integrity: VerificationResult["integrity"] =
-      engineState === "Invalid" || integrityFailures.length > 0 ? "invalid" : "valid";
+      integrityFailures.length > 0 || (engineState === "Invalid" && codes.failure.length === 0) ? "invalid" : "valid";
     let trust: VerificationResult["trust"] = "unknown";
     if (integrity === "invalid") trust = "not-applicable";
+    else if (credentialFailures.length > 0) trust = "untrusted";
     else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
+    const credentialProblems = [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))];
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
     const embedded = reader.isEmbedded();
@@ -216,19 +274,25 @@ export class C2paVerifier implements Verifier {
         remoteUrl = undefined;
       }
     }
+    const activeSummary = active && activeLabel ? summarizeManifest(activeLabel, active) : undefined;
+    const ingredientProblems = (activeSummary?.ingredients ?? [])
+      .filter((i) => i.failures?.length)
+      .map((i) => ({ ...(i.title ? { title: i.title } : {}), ...(i.activeManifest ? { manifest: i.activeManifest } : {}), failures: i.failures! }));
     return {
       ...base,
       presence: embedded ? "embedded" : "remote",
       integrity,
       trust,
       ...(engineState ? { engineState } : {}),
-      ...(active && activeLabel ? { activeManifest: summarizeManifest(activeLabel, active) } : {}),
+      ...(activeSummary ? { activeManifest: activeSummary } : {}),
       manifestLabels: Object.keys(manifests),
       manifests: Object.entries(manifests)
         .filter((e): e is [string, Json] => isObj(e[1]))
         .map(([label, m]) => summarizeManifest(label, m)),
       codes,
       ...(remoteUrl ? { remoteUrl } : {}),
+      ...(credentialProblems.length ? { credentialProblems } : {}),
+      ...(ingredientProblems.length ? { ingredientProblems } : {}),
     };
   }
 }

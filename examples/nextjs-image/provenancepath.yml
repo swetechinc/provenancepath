@@ -1,0 +1,39 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: nextjs-image-avif
+    steps:
+      - name: next-image
+        use: http
+        with:
+          url: "http://127.0.0.1:3123/_next/image?url={input_url}&w=256&q=75"
+          method: GET
+          serveInput: true
+          headers: { accept: "image/avif,image/webp,image/*,*/*;q=0.8" }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: nextjs-image-webp
+    steps:
+      - name: next-image
+        use: http
+        with:
+          url: "http://127.0.0.1:3123/_next/image?url={input_url}&w=256&q=75"
+          method: GET
+          serveInput: true
+          headers: { accept: "image/webp,image/*,*/*;q=0.8" }
+    expect:
+      - verdict: [verified, re-signed]
+  - name: nextjs-image-original-format
+    steps:
+      - name: next-image
+        use: http
+        with:
+          url: "http://127.0.0.1:3123/_next/image?url={input_url}&w=256&q=75"
+          method: GET
+          serveInput: true
+          headers: { accept: "*/*" }
+    expect:
+      - verdict: [verified, re-signed]

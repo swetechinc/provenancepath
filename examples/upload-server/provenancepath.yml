@@ -1,0 +1,29 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: upload-original
+    steps:
+      - name: upload
+        use: http
+        with: { url: "http://127.0.0.1:3124/upload/original", field: file }
+    expect:
+      - verdict: [verified]
+      - disclosureKept: true
+  - name: upload-resize
+    steps:
+      - name: upload
+        use: http
+        with: { url: "http://127.0.0.1:3124/upload/resize", field: file }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: upload-keep-metadata
+    steps:
+      - name: upload
+        use: http
+        with: { url: "http://127.0.0.1:3124/upload/keep-meta", field: file }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true

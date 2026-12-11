@@ -1,0 +1,22 @@
+# Upload server
+
+A small upload endpoint of the kind many sites have: it takes a multipart upload and
+stores the image as is, resized, or resized with sharp's `keepMetadata()`.
+
+```sh
+npm install && npm start                     # http://127.0.0.1:3124
+npx provenancepath fixtures fixtures
+npx provenancepath test
+```
+
+## What we found (sharp 0.35, December 2026)
+
+- `/upload/original` keeps the credential, as expected.
+- `/upload/resize` drops it, which is sharp's default.
+- `/upload/keep-meta` drops it too. `keepMetadata()` keeps EXIF, ICC and XMP, but not
+  the C2PA manifest store, so "keep metadata" is not enough to keep a credential.
+
+PNG inputs that sharp re-encodes with the same settings that made them can come out
+with byte-identical image data. ProvenancePath then reports
+`stripped-container-only`, since it cannot tell such a re-encode from a metadata-only
+rewrite.
