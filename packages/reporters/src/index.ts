@@ -41,6 +41,19 @@ function failedExpectations(c: CaseResult) {
 /* Terminal                                                            */
 /* ------------------------------------------------------------------ */
 
+const AI = new Set(["ai-generated", "ai-modified", "synthetic"]);
+
+/** Short lineage and disclosure notes for one case: only what a reader would act on. */
+export function provenanceNotes(cs: CaseResult, paint: { red: (s: string) => string; dim: (s: string) => string } = { red: (s) => s, dim: (s) => s }): string {
+  const notes: string[] = [];
+  const lineage = [...cs.steps].reverse().find((s) => s.lineage && s.lineage.lineage !== "none")?.lineage;
+  if (lineage) notes.push(lineage.lineage === "verified" ? paint.dim(`lineage ${lineage.lineage}`) : paint.red(`lineage ${lineage.lineage}`));
+  const before = cs.original?.disclosure?.class;
+  const after = cs.steps.at(-1)?.disclosure?.class;
+  if (before && AI.has(before) && after && after !== before) notes.push(paint.red(after === "unknown" ? `${before} label lost` : `${before} now reads ${after}`));
+  return notes.length ? `  ${notes.join(", ")}` : "";
+}
+
 export function renderTerminal(report: RunReport, opts: { color?: boolean } = {}): string {
   const c = opts.color ?? false;
   const paint = (code: string) => (s: string) => (c ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -59,7 +72,7 @@ export function renderTerminal(report: RunReport, opts: { color?: boolean } = {}
     for (const cs of report.cases.filter((x) => x.pipeline === p.name)) {
       const mark = cs.status === "pass" ? green("✓") : cs.status === "fail" ? red("✗") : yellow("!");
       const why = cs.status !== "pass" && cs.firstBreak ? red(`  ${cs.firstBreak.cause} at ${cs.firstBreak.step}`) : "";
-      lines.push(`  ${mark} ${cs.input.id.padEnd(28)} ${chain(cs).join(" → ")}${why}`);
+      lines.push(`  ${mark} ${cs.input.id.padEnd(28)} ${chain(cs).join(" → ")}${why}${provenanceNotes(cs, { red, dim })}`);
       if (cs.status === "error") lines.push(`      ${yellow(cs.error ?? "error")}`);
       const failed = failedExpectations(cs);
       if (failed.length) lines.push(dim(`      failed: ${failed.map((e) => e.id).join(", ")}`));
@@ -254,6 +267,11 @@ function stepDetail(s: StepRecord): string {
     ].filter(Boolean);
     if (facts.length) rows.push(`<p class="facts">${htmlEscape(facts.join(" · "))}</p>`);
   }
+  const prov = [
+    s.disclosure ? `disclosure: ${s.disclosure.class}${s.disclosure.basis === "ingredient-chain" ? " (from an ingredient only)" : ""}${s.disclosure.class !== "unknown" && !s.disclosure.trusted ? " (untrusted signer)" : ""}` : null,
+    s.lineage && s.lineage.lineage !== "none" ? `lineage: ${s.lineage.lineage}, ${s.lineage.reason}` : null,
+  ].filter(Boolean);
+  if (prov.length) rows.push(`<p class="facts">${htmlEscape(prov.join(" · "))}</p>`);
   if (o) {
     const v = o.verification;
     const m = v.activeManifest;
@@ -282,7 +300,10 @@ function caseBlock(c: CaseResult): string {
     : "";
   return `<details class="case"><summary><span class="b ${statusCls}">${htmlEscape(c.status)}</span> <code>${htmlEscape(c.input.id)}</code> ${chain(c)
     .map(badge)
-    .join(" → ")}${c.firstBreak ? ` <span class="why">${htmlEscape(c.firstBreak.cause)} at ${htmlEscape(c.firstBreak.step)}</span>` : ""}</summary>
+    .join(" → ")}${c.firstBreak ? ` <span class="why">${htmlEscape(c.firstBreak.cause)} at ${htmlEscape(c.firstBreak.step)}</span>` : ""}${(() => {
+    const n = provenanceNotes(c).trim();
+    return n ? ` <span class="why">${htmlEscape(n)}</span>` : "";
+  })()}</summary>
 <div class="body">${c.error ? `<p class="bad-t">${htmlEscape(c.error)}</p>` : ""}${(c.warnings ?? []).map((w) => `<p class="warn-t">${htmlEscape(w)}</p>`).join("")}${orig}${c.steps.map(stepDetail).join("")}${exp ? `<ul>${exp}</ul>` : ""}</div></details>`;
 }
 

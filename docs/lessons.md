@@ -83,4 +83,4 @@ Each round ends with a short review: what broke, what was learned, what to chang
 **Gaps to close next**
 
 - jpegtran's lossless optimize is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged".
-- Terminal and HTML reports still omit lineage and disclosure.
+- Closed in this round: terminal and HTML reports now say "ai-generated label lost" when a step drops an AI disclosure, and show lineage when a step re-signs.

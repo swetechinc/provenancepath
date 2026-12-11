@@ -73,3 +73,17 @@ describe("reporters", () => {
     expect(REPORTERS).toEqual(["terminal", "json", "junit", "markdown", "html"]);
   });
 });
+
+describe("provenance notes", () => {
+  it("says when an AI label is lost and when lineage is not verified", async () => {
+    const { provenanceNotes } = await import("@provenancepath/reporters");
+    const base = { original: { disclosure: { class: "ai-generated" } } };
+    const lost = { ...base, steps: [{ disclosure: { class: "unknown" } }] } as never;
+    expect(provenanceNotes(lost)).toBe("  ai-generated label lost");
+    const kept = { ...base, steps: [{ disclosure: { class: "ai-generated" }, lineage: { lineage: "verified" } }] } as never;
+    expect(provenanceNotes(kept)).toBe("  lineage verified");
+    const broken = { ...base, steps: [{ disclosure: { class: "ai-modified" }, lineage: { lineage: "broken" } }] } as never;
+    expect(provenanceNotes(broken)).toBe("  lineage broken, ai-generated now reads ai-modified");
+    expect(provenanceNotes({ original: { disclosure: { class: "unknown" } }, steps: [{}] } as never)).toBe("");
+  });
+});
