@@ -61,6 +61,8 @@ export interface FixtureIndex {
   generator: { name: string; version: string };
   /** Path (relative to the index) of the PEM file to use as the trust policy. */
   trustAnchors: string;
+  /** Test signer that chains to trustAnchors, for pipelines that re-sign (paths relative to the index). TEST ONLY. */
+  testSigner?: { chain: string; key: string };
   warning: string;
   fixtures: FixtureRecord[];
 }
@@ -156,6 +158,9 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
   const trustedCa = options.trustedCa ?? (await createTestCa("ProvenancePath Test Root CA"));
   const untrustedCa = options.untrustedCa ?? (await createTestCa("ProvenancePath Untrusted Test CA"));
   const signer = await trustedCa.issueSigner("ProvenancePath Test Signer");
+  await mkdir(join(options.outDir, "trust"), { recursive: true });
+  await writeFile(join(options.outDir, "trust", "test-signer-chain.pem"), signer.certChainPem);
+  await writeFile(join(options.outDir, "trust", "test-signer-key.pem"), signer.privateKeyPem, { mode: 0o600 });
   const stranger = await untrustedCa.issueSigner("ProvenancePath Untrusted Signer");
 
   await mkdir(join(options.outDir, "trust"), { recursive: true });
@@ -259,13 +264,14 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
     generatedAt: new Date().toISOString(),
     generator: { name: "@provenancepath/fixtures", version: "0.1.0-alpha.0" },
     trustAnchors: "trust/anchors.pem",
+    testSigner: { chain: "trust/test-signer-chain.pem", key: "trust/test-signer-key.pem" },
     warning: WARNING,
     fixtures: records,
   };
   await writeFile(join(options.outDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
   await writeFile(
     join(options.outDir, "README.md"),
-    `# ProvenancePath test fixtures\n\n${WARNING}\n\nUse \`trust/anchors.pem\` as the trust anchor when verifying. \`index.json\` lists every file with its expected result.\n`,
+    `# ProvenancePath test fixtures\n\n${WARNING}\n\nUse \`trust/anchors.pem\` as the trust anchor when verifying. \`index.json\` lists every file with its expected result. \`trust/test-signer-*.pem\` is a throwaway test key for pipelines that re-sign; never use it for real content.\n`,
   );
   return index;
 }

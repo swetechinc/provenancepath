@@ -95,6 +95,18 @@ const simulateStep = z
   })
   .strict();
 
+const resignStep = z
+  .object({
+    /** Which earlier asset becomes the parent ingredient: "original" or the name of an earlier step. */
+    parent: z.string().default("original"),
+    actions: z.array(z.string().regex(/^[a-z0-9_.]+$/i)).default(["c2pa.edited"]),
+    /** Repeat the parent's digital source type in the new manifest, so readers of the active manifest still see it. */
+    keepSourceType: z.boolean().default(true),
+    /** PEM chain and PKCS#8 key. Defaults to the fixtures' TEST signer when the inputs are fixtures. */
+    signer: z.object({ chain: z.string(), key: z.string() }).strict().optional(),
+  })
+  .strict();
+
 const stepBase = { name: z.string().min(1).regex(/^[\w.-]+$/, "use letters, digits, '.', '-' or '_'") };
 
 const step = z.discriminatedUnion("use", [
@@ -104,6 +116,7 @@ const step = z.discriminatedUnion("use", [
   z.object({ ...stepBase, use: z.literal("command"), with: commandStep }).strict(),
   z.object({ ...stepBase, use: z.literal("http"), with: httpStep }).strict(),
   z.object({ ...stepBase, use: z.literal("simulate"), with: simulateStep }).strict(),
+  z.object({ ...stepBase, use: z.literal("resign"), with: resignStep.default({ parent: "original", actions: ["c2pa.edited"], keepSourceType: true }) }).strict(),
 ]);
 
 const expectation = z
@@ -117,10 +130,14 @@ const expectation = z
     cause: z.array(cause).min(1).optional(),
     causeNot: z.array(cause).min(1).optional(),
     digitalSourceTypeKept: z.boolean().optional(),
+    /** The output must allow the same disclosure (ai-generated, captured, ...) as the input. */
+    disclosureKept: z.boolean().optional(),
+    disclosure: z.array(z.enum(["ai-generated", "ai-modified", "synthetic", "captured", "other", "unknown"])).min(1).optional(),
+    lineage: z.array(z.enum(["verified", "unverified", "broken", "none"])).min(1).optional(),
   })
   .strict()
-  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined, {
-    message: "an expectation needs at least one of verdict, cause, causeNot or digitalSourceTypeKept",
+  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.lineage, {
+    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure or lineage",
   });
 
 const pipeline = z
@@ -134,6 +151,11 @@ const pipeline = z
   .refine((p) => p.steps.every((s) => !["original", "final", "each"].includes(s.name)), {
     message: "'original', 'final' and 'each' are reserved step names",
   })
+  .refine(
+    (p) =>
+      p.steps.every((s, i) => s.use !== "resign" || s.with.parent === "original" || p.steps.slice(0, i).some((q) => q.name === s.with.parent)),
+    { message: "a resign step's parent must be original or an earlier step" },
+  )
   .refine((p) => p.expect.every((e) => e.at === "final" || e.at === "each" || p.steps.some((s) => s.name === e.at)), {
     message: "an expectation's 'at' must be final, each or the name of a step in this pipeline",
   });

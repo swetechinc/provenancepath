@@ -30,3 +30,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
+
+  action:
+    name: GitHub Action self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the action on the re-sign example (every check should pass)
+        id: pp
+        uses: ./
+        with:
+          working-directory: examples/resign
+          fixtures: fixtures
+          report-dir: report
+      - name: Check the reports were written
+        env:
+          REPORT_DIR: ${{ steps.pp.outputs.report-dir }}
+        run: |
+          for f in report.json junit.xml summary.md report.html; do test -s "$REPORT_DIR/$f"; done
+          node -e 'const r=require(process.argv[1]); if (r.summary.failed||r.summary.errored) process.exit(1)' "$REPORT_DIR/report.json"

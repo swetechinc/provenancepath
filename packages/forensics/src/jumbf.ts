@@ -1,3 +1,4 @@
+import { sha256Hex } from "@provenancepath/core";
 /**
  * Minimal JUMBF (ISO/IEC 19566-5) reader: just enough to recognise a C2PA
  * manifest store and list the manifests inside it. It never trusts lengths
@@ -67,20 +68,23 @@ export interface StoreInfo {
   isC2paStore: boolean;
   manifestLabels: string[];
   problems: string[];
+  /** SHA-256 of each manifest superbox, by label. A parent manifest copied into a derivative's store must hash the same. */
+  manifestSha256: Record<string, string>;
 }
 
 /** Inspect a buffer that should contain one C2PA store superbox. */
 export function inspectStore(buf: Uint8Array): StoreInfo {
   const problems: string[] = [];
   const top = readBoxHeader(buf, 0);
-  if (!top || top.type !== "jumb") return { isC2paStore: false, manifestLabels: [], problems: ["no JUMBF superbox at start of store"] };
+  if (!top || top.type !== "jumb") return { isC2paStore: false, manifestLabels: [], problems: ["no JUMBF superbox at start of store"], manifestSha256: {} };
   const desc = readDescription(buf, top);
-  if (!desc) return { isC2paStore: false, manifestLabels: [], problems: ["superbox has no description box"] };
+  if (!desc) return { isC2paStore: false, manifestLabels: [], problems: ["superbox has no description box"], manifestSha256: {} };
   const isC2paStore = desc.uuid === C2PA_STORE_UUID || desc.label === "c2pa";
-  if (!isC2paStore) return { isC2paStore: false, manifestLabels: [], problems };
+  if (!isC2paStore) return { isC2paStore: false, manifestLabels: [], problems, manifestSha256: {} };
   if (top.offset + top.length !== buf.length) problems.push(`store length ${buf.length} differs from superbox length ${top.length}`);
 
   const manifestLabels: string[] = [];
+  const manifestSha256: Record<string, string> = {};
   // Skip the description box, then walk children.
   const first = readBoxHeader(buf, top.offset + top.headerLength, top.offset + top.length);
   let p = first ? first.offset + first.length : top.offset + top.length;
@@ -93,10 +97,13 @@ export function inspectStore(buf: Uint8Array): StoreInfo {
     }
     if (child.type === "jumb") {
       const cd = readDescription(buf, child);
-      if (cd?.label) manifestLabels.push(cd.label);
+      if (cd?.label) {
+        manifestLabels.push(cd.label);
+        manifestSha256[cd.label] = sha256Hex(buf.subarray(child.offset, child.offset + child.length));
+      }
       else problems.push(`manifest superbox at store offset ${p} has no label`);
     }
     p += child.length;
   }
-  return { isC2paStore, manifestLabels, problems };
+  return { isC2paStore, manifestLabels, problems, manifestSha256 };
 }

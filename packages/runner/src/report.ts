@@ -1,4 +1,4 @@
-import type { Cause, Diagnosis, EngineInfo, MediaFormat, Observation, Verdict } from "@provenancepath/core";
+import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaFormat, Observation, Verdict } from "@provenancepath/core";
 
 /** Where the trust policy for a run came from. Reports always say, because "verified" means nothing without it. */
 export type TrustSource =
@@ -14,6 +14,10 @@ export interface StepRecord {
   observation?: Observation;
   verdict?: Verdict;
   diagnosis?: Diagnosis;
+  /** What the output's credential lets a platform say about how it was made. */
+  disclosure?: Disclosure;
+  /** Whether a new manifest really descends from the input's. Present when the step created a manifest. */
+  lineage?: LineageCheck;
   /** Path of the step's output when artifacts are kept. */
   artifact?: string;
   error?: string;
@@ -33,11 +37,11 @@ export interface CaseResult {
   id: string;
   pipeline: string;
   input: { id: string; path: string; format: MediaFormat; fixtureCase?: string; expectedVerdict?: Verdict };
-  original?: { verdict: Verdict; observation: Observation };
+  original?: { verdict: Verdict; observation: Observation; disclosure: Disclosure };
   steps: StepRecord[];
   finalVerdict?: Verdict;
   /** The first step whose diagnosis is an error: where the credential was lost or broken. */
-  firstBreak?: { step: string; cause: Cause; summary: string; remediation?: string };
+  firstBreak?: { step: string; cause: Cause; summary: string; remediation?: string; repairedAt?: string };
   expectations: ExpectationResult[];
   status: "pass" | "fail" | "error";
   error?: string;
@@ -56,6 +60,8 @@ export interface RunReport {
   trust: TrustSource;
   pipelines: Array<{ name: string; steps: Array<{ name: string; use: string }> }>;
   cases: CaseResult[];
+  /** Present when the run was compared with a baseline. */
+  baseline?: import("./baseline.js").BaselineComparison & { path: string };
   summary: {
     total: number;
     passed: number;

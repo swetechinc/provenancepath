@@ -16,6 +16,9 @@
     },
     {
       "path": "../verifier-c2pa"
+    },
+    {
+      "path": "../fixtures"
     }
   ]
 }

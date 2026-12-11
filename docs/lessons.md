@@ -41,3 +41,26 @@ Each round ends with a short review: what broke, what was learned, what to chang
 - Grouped causes show the first case's specifics (for example a store size) for the whole group.
 - The JSON report keeps every observation in full (about 650 KB for 54 cases). Fine for CI artifacts; a summary mode would help for large inputs.
 - Not yet checked in a browser: the HTML report's layout. It is escaped and has a no-script CSP, and its structure is tested, but nobody has looked at it.
+
+## Round 3 (2026-12-11)
+
+**Findings from real runs**
+
+- Re-signing a resized fixture with the original as parent ingredient gives a valid credential, a byte-identical embedded parent manifest and the same disclosure class, on every format: the fix the diagnoses recommend works with the reference engine.
+- When the re-signer does not repeat the parent's digital source type, the AI disclosure survives only in the ingredient chain. A viewer that reads only the active manifest would show no AI label. ProvenancePath now reports this as `basis: ingredient-chain`.
+
+**Bugs caught by the tests**
+
+- Lineage first compared each output only with the step right before it, so `resize → resign (parent: original)` reported no lineage. It now looks for the parent among all earlier assets.
+- The ingredient-chain walk kept its visited set per call, so a cyclic (or crafted) chain recursed until the stack overflowed. The set is now shared across the walk; a test covers the cycle.
+- My own manual check of the baseline exit code was wrong: I piped the CLI into `tail`, so `$?` was `tail`'s. The CLI test now asserts exit 1 on a regression and 0 on known failures.
+
+**Closed from round 2**
+
+- The http adapter now stops reading a response as soon as it passes the size cap, even without a Content-Length.
+
+**Gaps to close next**
+
+- The terminal and HTML reports do not yet show lineage and disclosure per step (they are in JSON).
+- The Action has been exercised locally through its script, including an input crafted to inject shell code; its first real run is the CI self-test on the pull request.
+- Still not checked in a browser: the HTML report's layout.

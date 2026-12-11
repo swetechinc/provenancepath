@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Observation, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { ConfigError, TOOL, loadConfig, observe, run } from "@provenancepath/runner";
+import { ConfigError, TOOL, compareBaseline, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
@@ -22,7 +22,7 @@ Test what your image pipeline does to C2PA Content Credentials.
 Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
-                      [--concurrency <n>] [--no-color]
+                      [--concurrency <n>] [--baseline <file> [--update-baseline]] [--no-color]
   provenancepath inspect <file>... [--trust <anchors.pem>] [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>] [--json]
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
@@ -30,6 +30,8 @@ Usage:
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
+With --baseline, only regressions (cases that newly fail, or fail differently) give exit code 1.
+--update-baseline writes the current results to the baseline file instead.
 `;
 
 const SAMPLE_CONFIG = `# ProvenancePath config. Docs: https://github.com/swetechinc/provenancepath
@@ -182,8 +184,11 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
       pipeline: { type: "string", multiple: true },
       concurrency: { type: "string" },
       "no-color": { type: "boolean" },
+      baseline: { type: "string" },
+      "update-baseline": { type: "boolean" },
     },
   });
+  if (values["update-baseline"] && !values.baseline) return fail(io, "--update-baseline needs --baseline <file>");
   if (!REPORTERS.includes(values.reporter as ReporterName)) return fail(io, `unknown reporter "${values.reporter}" (use ${REPORTERS.join(", ")})`);
   const outputs: Array<{ kind: ReporterName; file: string }> = [];
   for (const r of values.report ?? []) {
@@ -203,7 +208,7 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
     if (e instanceof ConfigError) return fail(io, e.message);
     throw e;
   }
-  let report;
+  let report: import("@provenancepath/runner").RunReport;
   try {
     report = await run(loaded, {
       ...(values.artifacts ? { artifactsDir: resolve(io.cwd, values.artifacts) } : {}),
@@ -213,12 +218,31 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
   } catch (e) {
     return fail(io, (e as Error).message);
   }
+  let exit: number = report.summary.failed || report.summary.errored ? EXIT.failed : EXIT.ok;
+  if (values.baseline) {
+    const path = resolve(io.cwd, values.baseline);
+    if (values["update-baseline"]) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeBaseline(path, report);
+      io.stderr(`provenancepath: wrote baseline with ${report.cases.length} cases to ${path}\n`);
+      exit = EXIT.ok;
+    } else {
+      let baseline;
+      try {
+        baseline = await readBaseline(path);
+      } catch (e) {
+        return fail(io, `cannot read baseline ${path}: ${(e as Error).message}. Create it with --update-baseline.`);
+      }
+      report = { ...report, baseline: { path: values.baseline, ...compareBaseline(report, baseline) } };
+      exit = report.baseline!.regressions.length ? EXIT.failed : EXIT.ok;
+    }
+  }
   io.stdout(render(values.reporter as ReporterName, report, { color: io.color && !values["no-color"] }));
   for (const o of outputs) {
     await mkdir(dirname(o.file), { recursive: true });
     await writeFile(o.file, render(o.kind, report));
   }
-  return report.summary.failed || report.summary.errored ? EXIT.failed : EXIT.ok;
+  return exit;
 }
 
 export async function main(argv: string[], io: Io): Promise<number> {

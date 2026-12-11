@@ -200,6 +200,9 @@ export class C2paVerifier implements Verifier {
       ...(engineState ? { engineState } : {}),
       ...(active && activeLabel ? { activeManifest: summarizeManifest(activeLabel, active) } : {}),
       manifestLabels: Object.keys(manifests),
+      manifests: Object.entries(manifests)
+        .filter((e): e is [string, Json] => isObj(e[1]))
+        .map(([label, m]) => summarizeManifest(label, m)),
       codes,
       ...(remoteUrl ? { remoteUrl } : {}),
     };

@@ -94,6 +94,8 @@ export interface VerificationResult {
   activeManifest?: ManifestSummary;
   /** Labels of every manifest in the store, oldest first as reported by the engine. */
   manifestLabels: string[];
+  /** Summaries of every manifest in the store (the active one included), so ingredient chains can be followed. */
+  manifests?: ManifestSummary[];
   codes: ValidationCodes;
   remoteUrl?: string;
   /** Set when the engine could not evaluate the asset. */
@@ -139,6 +141,8 @@ export interface CarrierReport {
     storeLength?: number;
     /** Manifest labels found by walking the JUMBF superbox, in store order. */
     manifestLabels: string[];
+    /** SHA-256 of each manifest superbox in the store, by label. */
+    manifestSha256?: Record<string, string>;
     /** Set when the carrier holds manifest data that cannot be reassembled into a store, with the reason. */
     unreadable?: string;
   };

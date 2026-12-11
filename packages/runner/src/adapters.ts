@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import sharp from "sharp";
 import { type MediaFormat, mimeTypeOf, sniffFormat } from "@provenancepath/core";
 import { stripC2pa, tamperEssence } from "@provenancepath/forensics";
+import { type PemSigner, signDerived } from "@provenancepath/fixtures";
 import type { StepConfig } from "./config.js";
 
 const execFileAsync = promisify(execFile);
@@ -13,9 +14,41 @@ const execFileAsync = promisify(execFile);
 /** Largest output any step may produce. Protects the runner from a misbehaving tool or server. */
 export const MAX_OUTPUT_BYTES = 200 * 1024 * 1024;
 
+/** Read a response body, stopping as soon as it passes `limit` bytes, even when the server sent no length. */
+export async function readCapped(res: Response, limit: number): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new StepError(`response is larger than ${limit} bytes`);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
 export interface StepInput {
   bytes: Uint8Array;
   format: MediaFormat;
+  /** Outputs of earlier steps, by step name ("original" included). */
+  history?: ReadonlyMap<string, Uint8Array>;
+}
+
+export interface AdapterContext {
+  /** Signing credentials for resign steps. */
+  signer?: PemSigner;
 }
 
 export interface StepOutput {
@@ -41,8 +74,10 @@ export class StepError extends Error {
   }
 }
 
-export function createAdapter(step: StepConfig): Adapter {
+export function createAdapter(step: StepConfig, ctx: AdapterContext = {}): Adapter {
   switch (step.use) {
+    case "resign":
+      return resignAdapter(step.name, step.with, ctx);
     case "copy":
       return { kind: "copy", run: async (i) => ({ bytes: new Uint8Array(i.bytes) }) };
     case "simulate":
@@ -179,8 +214,7 @@ function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapte
       if (!res.ok) throw new StepError(`${redact(opts.url)} answered ${res.status}`, { status: res.status });
       const declared = Number(res.headers.get("content-length") ?? "0");
       if (declared > MAX_OUTPUT_BYTES) throw new StepError(`response is larger than ${MAX_OUTPUT_BYTES} bytes`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.length > MAX_OUTPUT_BYTES) throw new StepError(`response is larger than ${MAX_OUTPUT_BYTES} bytes`);
+      const bytes = await readCapped(res, MAX_OUTPUT_BYTES);
       if (sniffFormat(bytes) === "unknown") {
         throw new StepError(`${redact(opts.url)} returned ${res.headers.get("content-type") ?? "a body"} that is not a JPEG, PNG or WebP image`, {
           status: res.status,
@@ -199,4 +233,52 @@ export function redact(url: string): string {
   } catch {
     return "(invalid url)";
   }
+}
+
+const IPTC = "http://cv.iptc.org/newscodes/digitalsourcetype/";
+
+/**
+ * Signs the current asset with an earlier asset as its parent ingredient: the
+ * remediation most diagnoses recommend. Lets a config show that a pipeline
+ * which re-signs its derivatives keeps both the credential and its history.
+ */
+function resignAdapter(name: string, opts: Extract<StepConfig, { use: "resign" }>["with"], ctx: AdapterContext): Adapter {
+  return {
+    kind: "resign",
+    async run(input) {
+      const signer = ctx.signer;
+      if (!signer) throw new StepError("no signer: set with.signer (chain and key), or use fixtures inputs to sign with their test signer");
+      const parent = input.history?.get(opts.parent);
+      if (!parent) throw new StepError(`parent "${opts.parent}" is not available`);
+      let sourceTypeUri: string | undefined;
+      if (opts.keepSourceType) {
+        const { Reader } = await import("@contentauth/c2pa-node");
+        const mime = mimeTypeOf(sniffFormat(parent));
+        try {
+          const r = mime ? await Reader.fromAsset({ buffer: Buffer.from(parent), mimeType: mime }) : null;
+          const store = r?.json() as unknown as { active_manifest?: string; manifests?: Record<string, { assertions?: Array<{ label?: string; data?: { actions?: Array<{ digitalSourceType?: string }> } }> }> } | undefined;
+          const active = store?.active_manifest ? store.manifests?.[store.active_manifest] : undefined;
+          for (const a of active?.assertions ?? []) {
+            if (!/^c2pa\.actions/.test(a.label ?? "")) continue;
+            sourceTypeUri ??= a.data?.actions?.find((x) => x.digitalSourceType?.startsWith(IPTC))?.digitalSourceType;
+          }
+        } catch {
+          /* parent has no readable credential: nothing to keep */
+        }
+      }
+      let bytes: Buffer;
+      try {
+        bytes = await signDerived(input.bytes, parent, {
+          signer,
+          title: name,
+          parentTitle: opts.parent,
+          actions: opts.actions,
+          ...(sourceTypeUri ? { sourceTypeUri } : {}),
+        });
+      } catch (e) {
+        throw new StepError(`signing failed: ${(e as Error).message.split("\n")[0]}`);
+      }
+      return { bytes: new Uint8Array(bytes), details: { parent: opts.parent, ...(sourceTypeUri ? { sourceType: sourceTypeUri.slice(IPTC.length) } : {}) } };
+    },
+  };
 }

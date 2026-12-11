@@ -82,6 +82,17 @@ export function renderTerminal(report: RunReport, opts: { color?: boolean } = {}
     }
     for (const [id, d] of expectations) lines.push(dim(`  ${id}: ${d}`));
   }
+  if (report.baseline) {
+    const b = report.baseline;
+    lines.push("");
+    lines.push(bold(`Baseline ${b.path}: ${b.regressions.length} regression(s), ${b.known.length} known failure(s), ${b.fixed.length} fixed`));
+    for (const r of b.regressions) {
+      const was = r.was ? `${r.was.status}${r.was.breakCause ? ` (${r.was.breakCause})` : ""}` : "not in baseline";
+      lines.push(`  ${red("regressed")} ${r.id}: was ${was}, now ${r.now.status}${r.now.breakCause ? ` (${r.now.breakCause} at ${r.now.breakStep})` : ""}`);
+    }
+    for (const f of b.fixed) lines.push(`  ${green("fixed")} ${f.id}`);
+    if (b.missing.length) lines.push(dim(`  ${b.missing.length} baseline case(s) did not run`));
+  }
   const s = report.summary;
   lines.push("");
   const tally = `${s.passed} passed, ${s.failed} failed, ${s.errored} errored (${s.total} cases, ${(report.durationMs / 1000).toFixed(1)}s)`;
@@ -115,19 +126,23 @@ export function xmlEscape(s: string): string {
 
 export function renderJunit(report: RunReport): string {
   const out: string[] = ['<?xml version="1.0" encoding="UTF-8"?>'];
+  const known = new Set(report.baseline?.known.map((k) => k.id) ?? []);
   const s = report.summary;
+  const counted = (cs: CaseResult[], st: CaseResult["status"]) => cs.filter((c) => c.status === st && !known.has(c.id)).length;
   out.push(
-    `<testsuites name="provenancepath" tests="${s.total}" failures="${s.failed}" errors="${s.errored}" time="${(report.durationMs / 1000).toFixed(3)}">`,
+    `<testsuites name="provenancepath" tests="${s.total}" failures="${counted(report.cases, "fail")}" errors="${counted(report.cases, "error")}" time="${(report.durationMs / 1000).toFixed(3)}">`,
   );
   for (const p of report.pipelines) {
     const cases = report.cases.filter((c) => c.pipeline === p.name);
     const time = cases.reduce((n, c) => n + c.durationMs, 0) / 1000;
     out.push(
-      `  <testsuite name="${xmlEscape(p.name)}" tests="${cases.length}" failures="${cases.filter((c) => c.status === "fail").length}" errors="${cases.filter((c) => c.status === "error").length}" time="${time.toFixed(3)}">`,
+      `  <testsuite name="${xmlEscape(p.name)}" tests="${cases.length}" failures="${counted(cases, "fail")}" errors="${counted(cases, "error")}" time="${time.toFixed(3)}">`,
     );
     for (const c of cases) {
       out.push(`    <testcase classname="${xmlEscape(p.name)}" name="${xmlEscape(c.input.id)}" time="${(c.durationMs / 1000).toFixed(3)}">`);
-      if (c.status === "error") {
+      if (known.has(c.id)) {
+        out.push(`      <skipped message="${xmlEscape(`known failure in baseline: ${c.firstBreak?.cause ?? c.error ?? c.status}`)}"/>`);
+      } else if (c.status === "error") {
         out.push(`      <error message="${xmlEscape(c.error ?? "error")}"/>`);
       } else if (c.status === "fail") {
         const failed = failedExpectations(c);
@@ -172,7 +187,13 @@ export function renderMarkdown(report: RunReport): string {
     const cs = report.cases.filter((c) => c.pipeline === p.name);
     lines.push(`| ${mdCell(p.name)} | ${cs.filter((c) => c.status === "pass").length} | ${cs.filter((c) => c.status === "fail").length} | ${cs.filter((c) => c.status === "error").length} |`);
   }
-  const bad = report.cases.filter((c) => c.status !== "pass");
+  if (report.baseline) {
+    const b = report.baseline;
+    lines.push("");
+    lines.push(`Baseline \`${mdCell(b.path)}\`: **${b.regressions.length} regression(s)**, ${b.known.length} known failure(s), ${b.fixed.length} fixed.`);
+  }
+  const regressed = new Set(report.baseline?.regressions.map((r) => r.id));
+  const bad = report.cases.filter((c) => c.status !== "pass" && (!report.baseline || regressed.has(c.id)));
   if (bad.length) {
     lines.push("");
     lines.push("| Case | Chain | Broke at | Cause |");

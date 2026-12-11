@@ -18,12 +18,13 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Reporters: terminal, JSON, JUnit XML, Markdown, self-contained HTML.
 - CLI: `test`, `inspect`, `diff`, `fixtures`, `init`.
 
-## Round 3: lineage, disclosure, regression
+## Round 3: lineage, disclosure, regression (done)
 
-- Lineage check against an evidence store: a derivative's ingredient must match the original we hold.
-- Disclosure classifier: AI-generated, AI-modified, captured, or unknown, read from the whole ingredient chain.
+- Lineage check: a re-signed output's embedded parent manifest must be byte-identical to the manifest on the earlier asset we hold.
+- Disclosure classifier: AI-generated, AI-modified, synthetic, captured, other or unknown, from the active manifest or its ingredient chain.
+- `resign` step, so a pipeline can test the recommended fix end to end.
 - Baselines: CI fails only on new regressions.
-- GitHub Action.
+- GitHub Action (composite), with a self-test job in CI.
 
 ## Round 4: Compatibility Index and release candidate
 

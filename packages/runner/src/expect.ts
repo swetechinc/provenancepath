@@ -1,4 +1,4 @@
-import type { Observation, Verdict } from "@provenancepath/core";
+import type { Disclosure, Observation, Verdict } from "@provenancepath/core";
 import type { Expectation } from "./config.js";
 import type { ExpectationResult, StepRecord } from "./report.js";
 
@@ -8,6 +8,8 @@ const CREDENTIALED = new Set<Verdict>(["verified", "untrusted", "re-signed"]);
 export interface ExpectationContext {
   original: Observation;
   originalVerdict: Verdict;
+  /** Defaults to "unknown" when not given. */
+  originalDisclosure?: Disclosure;
   steps: StepRecord[];
   /** False when a step failed and the pipeline stopped early. */
   finished: boolean;
@@ -23,6 +25,9 @@ export function describeExpectation(e: Expectation): string {
   if (e.causeNot) parts.push(`cause is not ${e.causeNot.join(" or ")}`);
   if (e.digitalSourceTypeKept) parts.push("digital source type is kept");
   if (e.digitalSourceTypeKept === false) parts.push("digital source type may be dropped");
+  if (e.disclosureKept) parts.push("disclosure is kept");
+  if (e.disclosure) parts.push(`disclosure is ${e.disclosure.join(" or ")}`);
+  if (e.lineage) parts.push(`lineage is ${e.lineage.join(" or ")}`);
   const at = e.at === "final" ? "after the last step" : e.at === "each" ? "after every step" : `after "${e.at}"`;
   return `${parts.join(", ")} ${at}`;
 }
@@ -84,6 +89,32 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
         checks.push({ status: "fail", message: `"${rec.step}" no longer declares ${missing.map(short).join(", ")}` });
       }
     }
+  }
+  const d = rec.disclosure?.class ?? "unknown";
+  if (e.disclosure) {
+    checks.push(
+      e.disclosure.includes(d)
+        ? { status: "pass", message: `"${rec.step}" can be disclosed as ${d}` }
+        : { status: "fail", message: `"${rec.step}" can be disclosed as ${d} (${rec.disclosure?.reason ?? "no credential"}), expected ${e.disclosure.join(" or ")}` },
+    );
+  }
+  if (e.disclosureKept) {
+    const was = ctx.originalDisclosure?.class ?? "unknown";
+    if (was === "unknown") checks.push({ status: "skipped", message: "the input allows no disclosure to keep" });
+    else if (d === was) {
+      checks.push({
+        status: "pass",
+        message: `"${rec.step}" still discloses ${d}${rec.disclosure?.basis === "ingredient-chain" ? ", but only through its ingredient chain" : ""}`,
+      });
+    } else checks.push({ status: "fail", message: `"${rec.step}" discloses ${d} where the input disclosed ${was}: ${rec.disclosure?.reason ?? "no credential"}` });
+  }
+  if (e.lineage) {
+    const l = rec.lineage?.lineage ?? "none";
+    checks.push(
+      e.lineage.includes(l)
+        ? { status: "pass", message: `"${rec.step}" lineage ${l}` }
+        : { status: "fail", message: `"${rec.step}" lineage ${l} (${rec.lineage?.reason ?? "no new manifest"}), expected ${e.lineage.join(" or ")}` },
+    );
   }
   return checks;
 }

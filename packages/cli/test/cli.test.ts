@@ -95,4 +95,30 @@ describe("cli", () => {
     expect(await main(["diff", "fx/jpeg/captured.jpg", "fx/jpeg/unsigned.jpg"], d.io)).toBe(1);
     expect(d.out()).toMatch(/cause {6}stripped-container-only/);
   });
+  it("--baseline fails only on regressions", async () => {
+    const cfg = (width: number) =>
+      writeFile(
+        join(dir, "base.yml"),
+        ["version: 1", "inputs: [{ fixtures: ./fx }]", "pipelines:", "  - name: thumb", `    steps: [{ name: resize, use: sharp, with: { resize: { width: ${width} } } }]`, "    expect: [{ id: survives, verdict: [verified] }]"].join("\n"),
+      );
+    await cfg(64);
+    const missing = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json"], missing.io)).toBe(2);
+    expect(missing.err()).toMatch(/--update-baseline/);
+    expect(await main(["test", "-c", "base.yml", "--update-baseline"], io(dir).io)).toBe(2);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json", "--update-baseline"], io(dir).io)).toBe(0);
+    const known = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json", "--report", "junit=b.xml"], known.io)).toBe(0);
+    expect(known.out()).toMatch(/0 regression/);
+    expect(await readFile(join(dir, "b.xml"), "utf8")).toMatch(/<skipped/);
+    // Remove one case from the baseline: it now counts as a new failure.
+    const b = JSON.parse(await readFile(join(dir, "b.json"), "utf8"));
+    const failingId = Object.keys(b.cases).find((k) => b.cases[k].status === "fail")!;
+    b.cases[failingId] = { status: "pass" };
+    await writeFile(join(dir, "b.json"), JSON.stringify(b));
+    const reg = io(dir);
+    expect(await main(["test", "-c", "base.yml", "--baseline", "b.json"], reg.io)).toBe(1);
+    expect(reg.out()).toMatch(/1 regression/);
+    expect(reg.out()).toContain(failingId);
+  });
 });

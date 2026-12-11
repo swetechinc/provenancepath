@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 and 2 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters and CLI. Lineage checks, the disclosure classifier and the GitHub Action come next. See [docs/roadmap.md](docs/roadmap.md).
+> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. A compatibility benchmark and the first release come next. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Why
 
@@ -80,6 +80,49 @@ Steps:
 | `command` | Any local tool; `{input}` and `{output}` become temp file paths. Runs without a shell. |
 | `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
 | `simulate` | `strip` or `tamper-essence`, to see how a failure is reported |
+| `resign` | Signs the current output with an earlier asset (`parent: original` or a step name) as its parent ingredient, the fix most diagnoses recommend. Keeps the parent's IPTC digital source type unless `keepSourceType: false`. Uses `with.signer: { chain, key }`, or the fixtures' **test** signer when the inputs are fixtures. |
+
+### Lineage and AI disclosure
+
+After every step ProvenancePath also records:
+
+- **Lineage.** When an output carries a new manifest that names an earlier asset's manifest as an ingredient, it checks that the embedded copy is byte-identical to the manifest on that earlier asset (`verified`), differs from it (`broken`) or cannot be compared (`unverified`). A label match alone proves nothing.
+- **Disclosure.** What a platform could truthfully label the asset from its credential: `ai-generated`, `ai-modified`, `synthetic`, `captured`, `other` or `unknown`, from the IPTC digital source type in the active manifest or, failing that, its ingredient chain (`basis: ingredient-chain` means tools that read only the active manifest will miss it). A missing or invalid credential is always `unknown`, never "human-made".
+
+```yaml
+    expect:
+      - id: lineage-verified
+        lineage: [verified]
+      - id: ai-label-survives      # the output discloses the same class as the input
+        disclosureKept: true
+      - id: source-type-in-active-manifest
+        for: [verified]
+        digitalSourceTypeKept: true
+```
+
+[examples/resign](examples/resign/provenancepath.yml) resizes every fixture, re-signs it and passes all of these checks.
+
+### Adopt it on a pipeline that already loses credentials
+
+```sh
+provenancepath test --baseline provenancepath.baseline.json --update-baseline   # record today's results, commit the file
+provenancepath test --baseline provenancepath.baseline.json                     # later: exit 1 only on regressions
+```
+
+A regression is a case that now fails and did not, or now fails at a different step or for a different cause. Known failures still appear in every report (as `skipped` in JUnit) and fixed ones are listed, so you can tighten the baseline as you go.
+
+### GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- uses: swetechinc/provenancepath@main     # pin to a commit SHA in production
+  with:
+    config: provenancepath.yml
+    fixtures: fixtures                       # optional: generate the test fixtures first
+    baseline: provenancepath.baseline.json   # optional
+```
+
+The action builds ProvenancePath from source, runs `provenancepath test`, writes JSON, JUnit, Markdown and HTML reports, adds the Markdown summary to the job page and uploads the reports as an artifact. Inputs reach the shell only through environment variables.
 
 Other commands:
 

@@ -38,7 +38,7 @@ describe("config", () => {
   });
 
   it("requires a check in every expectation and a real step for 'at'", () => {
-    expect(issues({ ...ok, pipelines: [{ ...ok.pipelines[0], expect: [{ at: "final" }] }] }).join()).toMatch(/at least one of/);
+    expect(issues({ ...ok, pipelines: [{ ...ok.pipelines[0], expect: [{ at: "final" }] }] }).join()).toMatch(/at least one check/);
     expect(issues({ ...ok, pipelines: [{ ...ok.pipelines[0], expect: [{ at: "nope", verdict: ["verified"] }] }] }).join()).toMatch(/'at' must be/);
   });
 

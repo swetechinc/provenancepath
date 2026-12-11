@@ -5,6 +5,7 @@ import { extractPngStore, inspectPng, stripPng, tamperPng } from "./png.js";
 import { extractWebpStore, inspectWebp, stripWebp, tamperWebp } from "./webp.js";
 
 export * from "./jumbf.js";
+import { inspectStore } from "./jumbf.js";
 export * from "./xmp.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
@@ -12,13 +13,18 @@ export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replac
 
 /** Inspect any supported container. Unknown formats get a minimal report instead of an error. */
 export function inspect(bytes: Uint8Array): CarrierReport {
+  const withManifestHashes = (r: CarrierReport): CarrierReport => {
+    if (!r.c2pa.present) return r;
+    const store = extractStore(bytes);
+    return store ? { ...r, c2pa: { ...r.c2pa, manifestSha256: inspectStore(store).manifestSha256 } } : r;
+  };
   switch (sniffFormat(bytes)) {
     case "jpeg":
-      return inspectJpeg(bytes);
+      return withManifestHashes(inspectJpeg(bytes));
     case "png":
-      return inspectPng(bytes);
+      return withManifestHashes(inspectPng(bytes));
     case "webp":
-      return inspectWebp(bytes);
+      return withManifestHashes(inspectWebp(bytes));
     default:
       return {
         format: "unknown",

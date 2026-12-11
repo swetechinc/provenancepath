@@ -12,8 +12,11 @@ export const DIGITAL_SOURCE_TYPES = {
 } as const;
 export type SourceType = keyof typeof DIGITAL_SOURCE_TYPES;
 
+/** Any PEM certificate chain and PKCS#8 private key (ES256). */
+export type PemSigner = Pick<TestSigner, "certChainPem" | "privateKeyPem">;
+
 export interface SignOptions {
-  signer: TestSigner;
+  signer: PemSigner;
   title?: string;
   sourceType?: SourceType;
   /** Extra assertions, e.g. to make a manifest large enough to span several JPEG segments. */
@@ -29,7 +32,7 @@ function mime(bytes: Uint8Array): { format: MediaFormat; mimeType: string } {
   return { format, mimeType };
 }
 
-function localSigner(s: TestSigner) {
+function localSigner(s: PemSigner) {
   return LocalSigner.newSigner(Buffer.from(s.certChainPem), Buffer.from(s.privateKeyPem), "es256");
 }
 
@@ -67,7 +70,12 @@ export async function signCreated(bytes: Uint8Array, opts: SignOptions): Promise
 export async function signDerived(
   derived: Uint8Array,
   parent: Uint8Array,
-  opts: SignOptions & { actions: string[]; parentTitle?: string },
+  opts: SignOptions & {
+    actions: string[];
+    parentTitle?: string;
+    /** Digital source type URI to repeat on the c2pa.opened action, so the disclosure is visible in the new active manifest. */
+    sourceTypeUri?: string;
+  },
 ): Promise<Buffer> {
   const { mimeType } = mime(derived);
   const parentMime = mime(parent).mimeType;
@@ -79,7 +87,11 @@ export async function signDerived(
         label: "c2pa.actions",
         data: {
           actions: [
-            { action: "c2pa.opened", parameters: { ingredientIds: ["parent"] } },
+            {
+              action: "c2pa.opened",
+              parameters: { ingredientIds: ["parent"] },
+              ...(opts.sourceTypeUri ? { digitalSourceType: opts.sourceTypeUri } : {}),
+            },
             ...opts.actions.map((action) => ({ action })),
           ],
         },

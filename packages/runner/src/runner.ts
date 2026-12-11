@@ -9,13 +9,16 @@ import {
   type Observation,
   type Verdict,
   type Verifier,
+  checkLineage,
+  classifyDisclosure,
   deriveVerdicts,
   diagnose,
   sniffFormat,
 } from "@provenancepath/core";
 import { inspect } from "@provenancepath/forensics";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
-import { type Adapter, StepError, createAdapter } from "./adapters.js";
+import type { PemSigner } from "@provenancepath/fixtures";
+import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
 import type { Expectation, LoadedConfig, PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
@@ -34,6 +37,8 @@ export interface ResolvedInput {
 }
 
 export interface RunOptions {
+  /** Credentials for resign steps. Defaults to the config's, then the fixtures' test signer. */
+  signer?: PemSigner;
   /** Write every step's output here, as <pipeline>/<input>/<n>-<step>.<ext>. */
   artifactsDir?: string;
   concurrency?: number;
@@ -48,6 +53,7 @@ export interface RunOptions {
 interface FixtureIndexFile {
   schema: string;
   trustAnchors?: string;
+  testSigner?: { chain: string; key: string };
   fixtures: Array<{ id: string; format: string; case: string; file: string; expected: { verdict: Verdict } }>;
 }
 
@@ -102,6 +108,25 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
   return out;
 }
 
+/** Signer for resign steps: the step's own, else the fixtures' test signer. Read once per run. */
+async function resolveSigner(loaded: LoadedConfig, step: Extract<PipelineConfig["steps"][number], { use: "resign" }>): Promise<PemSigner | undefined> {
+  if (step.with.signer) {
+    return {
+      certChainPem: await readFile(resolve(loaded.baseDir, step.with.signer.chain), "utf8"),
+      privateKeyPem: await readFile(resolve(loaded.baseDir, step.with.signer.key), "utf8"),
+    };
+  }
+  const fx = loaded.config.inputs.find((i): i is Extract<typeof i, { fixtures: string }> => "fixtures" in i);
+  if (!fx) return undefined;
+  const dir = resolve(loaded.baseDir, fx.fixtures);
+  const index = await readFixtureIndex(dir);
+  if (!index.testSigner) return undefined;
+  return {
+    certChainPem: await readFile(join(dir, index.testSigner.chain), "utf8"),
+    privateKeyPem: await readFile(join(dir, index.testSigner.key), "utf8"),
+  };
+}
+
 /** Trust anchors come from the config, or from the fixture index when the config names none. */
 export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; source: TrustSource }> {
   const t = loaded.config.trust;
@@ -141,7 +166,7 @@ export async function runCase(
   input: ResolvedInput,
   pipeline: PipelineConfig,
   verifier: Verifier,
-  options: Pick<RunOptions, "artifactsDir" | "signal"> = {},
+  options: Pick<RunOptions, "artifactsDir" | "signal"> & { adapterContexts?: ReadonlyMap<string, AdapterContext> } = {},
 ): Promise<CaseResult> {
   const started = performance.now();
   const id = `${pipeline.name}/${input.id}`;
@@ -150,6 +175,7 @@ export async function runCase(
   const observations: Observation[] = [original];
   const steps: StepRecord[] = [];
   let current: Uint8Array = bytes;
+  const history = new Map<string, Uint8Array>([["original", bytes]]);
   let error: string | undefined;
   const artifactDir = options.artifactsDir ? join(options.artifactsDir, safe(pipeline.name), safe(input.id)) : undefined;
   if (artifactDir) {
@@ -158,24 +184,29 @@ export async function runCase(
   }
 
   for (const [i, stepConfig] of pipeline.steps.entries()) {
-    const adapter: Adapter = createAdapter(stepConfig);
+    const adapter: Adapter = createAdapter(stepConfig, options.adapterContexts?.get(stepConfig.name));
     const t0 = performance.now();
     const record: StepRecord = { step: stepConfig.name, adapter: adapter.kind, durationMs: 0 };
     try {
       options.signal?.throwIfAborted();
-      const out = await adapter.run({ bytes: current, format: sniffFormat(current) }, options.signal);
+      const out = await adapter.run({ bytes: current, format: sniffFormat(current), history }, options.signal);
       record.durationMs = Math.round(performance.now() - t0);
       if (out.details) record.details = out.details;
       const obs = await observe(stepConfig.name, out.bytes, verifier);
       observations.push(obs);
       record.observation = obs;
-      record.diagnosis = diagnose(observations[observations.length - 2]!, obs);
+      const prev = observations[observations.length - 2]!;
+      record.diagnosis = diagnose(prev, obs);
+      record.disclosure = classifyDisclosure(obs.verification);
+      const lineage = checkLineage(observations.slice(0, -1), obs);
+      if (lineage.lineage !== "none") record.lineage = lineage;
       if (artifactDir) {
         const name = `${i + 1}-${safe(stepConfig.name)}.${EXT[obs.carrier.format]}`;
         await writeFile(join(artifactDir, name), out.bytes);
         record.artifact = join(artifactDir, name);
       }
       current = out.bytes;
+      history.set(stepConfig.name, out.bytes);
       steps.push(record);
     } catch (e) {
       record.durationMs = Math.round(performance.now() - t0);
@@ -193,9 +224,17 @@ export async function runCase(
   });
   const originalVerdict = verdicts[0]!;
   const firstBreakStep = steps.find((s) => s.diagnosis?.severity === "error");
-  const firstBreak = firstBreakStep?.diagnosis ? toBreak(firstBreakStep.diagnosis) : undefined;
+  let firstBreak = firstBreakStep?.diagnosis ? toBreak(firstBreakStep.diagnosis) : undefined;
+  if (firstBreak && firstBreakStep) {
+    // A later step that re-signs with a verified link back to an earlier asset repairs the break.
+    const later = steps.slice(steps.indexOf(firstBreakStep) + 1);
+    const repair = later.find((s) => s.lineage?.lineage === "verified");
+    const finalOk = steps.at(-1)?.verdict && CREDENTIALED.includes(steps.at(-1)!.verdict!);
+    if (repair && finalOk && error === undefined) firstBreak = { ...firstBreak, repairedAt: repair.step };
+  }
   const expectations: ExpectationResult[] = evaluateExpectations(pipeline.expect as Expectation[], {
     original,
+    originalDisclosure: classifyDisclosure(original.verification),
     originalVerdict,
     steps,
     finished: error === undefined,
@@ -213,7 +252,7 @@ export async function runCase(
       format: original.carrier.format,
       ...(input.fixture ? { fixtureCase: input.fixture.case, expectedVerdict: input.fixture.expectedVerdict } : {}),
     },
-    original: { verdict: originalVerdict, observation: original },
+    original: { verdict: originalVerdict, observation: original, disclosure: classifyDisclosure(original.verification) },
     steps,
     finalVerdict: verdicts[verdicts.length - 1]!,
     ...(firstBreak ? { firstBreak } : {}),
@@ -261,11 +300,21 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
     if (unknown.length) throw new Error(`Unknown pipeline: ${unknown.join(", ")}`);
     pipelines = pipelines.filter((p) => options.pipelines!.includes(p.name));
   }
+  const contexts = new Map<string, Map<string, AdapterContext>>();
+  for (const p of pipelines) {
+    const perStep = new Map<string, AdapterContext>();
+    for (const s of p.steps) {
+      if (s.use !== "resign") continue;
+      const signer = s.with.signer ? await resolveSigner(loaded, s) : (options.signer ?? (await resolveSigner(loaded, s)));
+      if (signer) perStep.set(s.name, { signer });
+    }
+    contexts.set(p.name, perStep);
+  }
   const jobs = pipelines.flatMap((p) => inputs.map((i) => ({ p, i })));
   const cases = await pool(jobs, options.concurrency ?? Math.min(4, availableParallelism()), async ({ p, i }) => {
     let result: CaseResult;
     try {
-      result = await runCase(i, p, verifier, options);
+      result = await runCase(i, p, verifier, { ...options, adapterContexts: contexts.get(p.name)! });
     } catch (e) {
       result = {
         id: `${p.name}/${i.id}`,
@@ -301,7 +350,7 @@ export function summarize(cases: CaseResult[]): RunReport["summary"] {
   const byCause: Record<string, number> = {};
   const byFinalVerdict: Record<string, number> = {};
   for (const c of cases) {
-    if (c.firstBreak) byCause[c.firstBreak.cause] = (byCause[c.firstBreak.cause] ?? 0) + 1;
+    if (c.firstBreak && !c.firstBreak.repairedAt) byCause[c.firstBreak.cause] = (byCause[c.firstBreak.cause] ?? 0) + 1;
     if (c.finalVerdict) byFinalVerdict[c.finalVerdict] = (byFinalVerdict[c.finalVerdict] ?? 0) + 1;
   }
   return {
