@@ -109,7 +109,8 @@ export function renderTerminal(report: RunReport, opts: { color?: boolean } = {}
   const s = report.summary;
   lines.push("");
   const tally = `${s.passed} passed, ${s.failed} failed, ${s.errored} errored (${s.total} cases, ${(report.durationMs / 1000).toFixed(1)}s)`;
-  lines.push(s.failed || s.errored ? red(tally) : green(tally));
+  const failing = report.baseline ? report.baseline.regressions.length > 0 : s.failed + s.errored > 0;
+  lines.push(failing ? red(tally) : green(tally));
   const causes = Object.entries(s.byBreakCause);
   if (causes.length) lines.push(dim(`where credentials broke: ${causes.map(([k, v]) => `${k} ×${v}`).join(", ")}`));
   return lines.join("\n") + "\n";
@@ -189,8 +190,11 @@ function mdCell(s: string): string {
 export function renderMarkdown(report: RunReport): string {
   const s = report.summary;
   const lines: string[] = [];
-  const icon = s.failed || s.errored ? "❌" : "✅";
-  lines.push(`### ${icon} ProvenancePath: ${s.passed} of ${s.total} passed`);
+  // With a baseline, only regressions fail the run (as the exit code and JUnit say), so the headline follows them.
+  const failing = report.baseline ? report.baseline.regressions.length > 0 : s.failed + s.errored > 0;
+  const icon = failing ? "❌" : "✅";
+  const known = report.baseline ? `, ${report.baseline.regressions.length} regression(s) against the baseline` : "";
+  lines.push(`### ${icon} ProvenancePath: ${s.passed} of ${s.total} passed${known}`);
   lines.push("");
   lines.push(`Engine ${mdCell(report.engine.name)} ${mdCell(report.engine.version)}. ${mdCell(trustLabel(report))}.`);
   lines.push("");

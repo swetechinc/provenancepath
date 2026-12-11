@@ -137,7 +137,14 @@ export function commandAdapter(argv: string[], outputExt?: string, timeoutMs = 6
         } catch (e) {
           const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean };
           if (err.code === "ENOENT") throw new StepError(`command not found: ${file}`, { command: file });
-          const why = err.killed ? `timed out after ${timeoutMs} ms` : `exited with ${err.code}`;
+          const why =
+            err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+              ? "was stopped after writing more than 16 MB to stdout or stderr"
+              : err.name === "AbortError"
+                ? "was cancelled"
+                : err.killed
+                  ? `timed out after ${timeoutMs} ms`
+                  : `exited with ${err.code}`;
           throw new StepError(`${file} ${why}${err.stderr ? `: ${String(err.stderr).trim().slice(0, 500)}` : ""}`, { command: file });
         }
         let bytes: Buffer;
@@ -190,14 +197,17 @@ function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapte
       const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
       const mime = mimeTypeOf(input.format) ?? "application/octet-stream";
       let body: FormData | Uint8Array<ArrayBuffer>;
-      const headers: Record<string, string> = { ...(opts.headers ?? {}) };
+      // Headers compares names without regard to case, so a configured "Content-Type" is not sent twice.
+      const headers = new Headers(opts.headers ?? {});
       if (opts.field) {
         const form = new FormData();
         form.append(opts.field, new Blob([new Uint8Array(input.bytes)], { type: mime }), `upload.${EXT[input.format]}`);
         body = form;
+        // fetch must write the multipart boundary itself; a configured content type would drop it.
+        headers.delete("content-type");
       } else {
         body = new Uint8Array(input.bytes);
-        headers["content-type"] ??= mime;
+        if (!headers.has("content-type")) headers.set("content-type", mime);
       }
       let res: Response;
       try {
@@ -253,9 +263,10 @@ function resignAdapter(name: string, opts: Extract<StepConfig, { use: "resign" }
       let sourceTypeUri: string | undefined;
       if (opts.keepSourceType) {
         const { Reader } = await import("@contentauth/c2pa-node");
+        const { offlineContext } = await import("@provenancepath/fixtures");
         const mime = mimeTypeOf(sniffFormat(parent));
         try {
-          const r = mime ? await Reader.fromAsset({ buffer: Buffer.from(parent), mimeType: mime }) : null;
+          const r = mime ? await Reader.fromAsset({ buffer: Buffer.from(parent), mimeType: mime }, offlineContext()) : null;
           const store = r?.json() as unknown as { active_manifest?: string; manifests?: Record<string, { assertions?: Array<{ label?: string; data?: { actions?: Array<{ digitalSourceType?: string }> } }> }> } | undefined;
           const active = store?.active_manifest ? store.manifests?.[store.active_manifest] : undefined;
           for (const a of active?.assertions ?? []) {

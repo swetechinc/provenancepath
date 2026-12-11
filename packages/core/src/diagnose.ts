@@ -11,7 +11,12 @@ import type { Cause, Diagnosis, Observation, Severity, StructuralChange, Structu
  * bytes survived but an APP0 segment was inserted before them" leads to a very
  * different fix than "the image was re-encoded and the manifest copied over".
  */
-export function diagnose(prev: Observation, next: Observation): Diagnosis {
+/**
+ * Why the credential changed between `prev` and `next`. `earlier` holds the
+ * observations before `prev`, so a re-sign whose parent is an older asset
+ * (for example `parent: original` after a resize) is recognised as such.
+ */
+export function diagnose(prev: Observation, next: Observation, earlier: Observation[] = []): Diagnosis {
   const a = prev.verification;
   const b = next.verification;
   const ca = prev.carrier;
@@ -79,11 +84,12 @@ export function diagnose(prev: Observation, next: Observation): Diagnosis {
     );
   }
 
-  if (a.presence === "embedded" && b.presence === "remote" && !cb.c2pa.present) {
+  if (b.presence === "remote" && !cb.c2pa.present) {
+    const ref = cb.xmp.provenanceUrl ?? b.remoteUrl;
     return out(
       "converted-to-remote",
       "info",
-      `"${next.step}" dropped the embedded manifest but kept a remote manifest reference${cb.xmp.provenanceUrl ? ` (${cb.xmp.provenanceUrl})` : ""}.`,
+      `"${next.step}" ${a.presence === "remote" ? "kept" : "dropped the embedded manifest but kept"} a remote manifest reference${ref ? ` (${ref})` : ""}. It was not fetched, so this output was not verified.`,
       "Make sure the remote manifest is reachable and still validates for this exact output.",
     );
   }
@@ -93,9 +99,16 @@ export function diagnose(prev: Observation, next: Observation): Diagnosis {
     const prevLabel = a.activeManifest?.label;
     const nextLabel = b.activeManifest?.label;
     if (prevLabel && nextLabel && prevLabel !== nextLabel) {
-      const linked = b.activeManifest?.ingredients.some((i) => i.activeManifest === prevLabel) ?? false;
-      if (linked) {
+      const ingredients = new Set((b.activeManifest?.ingredients ?? []).map((i) => i.activeManifest).filter(Boolean));
+      if (ingredients.has(prevLabel)) {
         return out("re-signed", "ok", `"${next.step}" signed a new manifest that lists the input as an ingredient.`);
+      }
+      const ancestor = [...earlier].reverse().find((o) => {
+        const l = o.verification.activeManifest?.label;
+        return !!l && l !== nextLabel && ingredients.has(l);
+      });
+      if (ancestor) {
+        return out("re-signed", "ok", `"${next.step}" signed a new manifest that lists the asset from "${ancestor.step}" as an ingredient.`);
       }
       return out(
         "replaced",

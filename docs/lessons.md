@@ -84,3 +84,27 @@ Each round ends with a short review: what broke, what was learned, what to chang
 
 - OptiPNG's lossless recompression is reported as a re-encode; a decoded-pixel comparison would say "pixels unchanged". (I expected this for jpegtran too, but the second CI run showed jpegtran kept the coded image data and only rewrote the container. My guess was wrong; the measurement corrected it.)
 - Closed in this round: terminal and HTML reports now say "ai-generated label lost" when a step drops an AI disclosure, and show lineage when a step re-signs.
+
+## Independent code review (2026-12-11)
+
+An independent review of the whole pull request found 5 important issues and 5 small ones. All are fixed, each with a test in `packages/runner/test/review-fixes.test.ts`.
+
+**Important**
+
+- A credential that points to a remote manifest, or a file too damaged to parse, was reported as an embedded, invalid credential. The verifier now reports `remote` when the engine asks for a remote fetch, and `none` when no C2PA store is in the bytes at all.
+- The resign adapter and the fixture signer used the engine's default context, which fetches remote manifests. A pipeline output could make the test machine fetch any URL. Both now use an offline context with remote and OCSP fetches turned off.
+- `digitalSourceTypeKept` failed after a re-sign even when the AI label survived in the ingredient chain. It now passes when every wanted label is in the chain.
+- A re-sign two steps after the original, with a lossless step in between, was reported as "replaced". Lineage now checks every earlier step's manifest.
+- The HTTP adapter overwrote a configured `Content-Type` and could send a header that broke multipart bodies.
+
+**Small**
+
+- A command that wrote over 16 MB, or was cancelled, was reported as a timeout. Each cause now has its own message.
+- A truncated JPEG with no end marker counted its last bytes as trailing data.
+- The PNG tamper helper miscounted row length for interlaced images.
+- With a baseline, the Markdown and terminal headline coloured known failures as new failures. It now follows regressions.
+- Two case ids that sanitise to the same folder name overwrote each other's artifacts. Folders now get a short hash suffix when sanitising changes the id.
+
+**Lesson**
+
+- My own reviews while building missed all of these. A fresh review with no stake in the design found the network-fetch risk, which matters most for a tool that runs on untrusted pipeline output. I will run one before every merge.

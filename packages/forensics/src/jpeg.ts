@@ -129,7 +129,7 @@ export function parseJpeg(buf: Uint8Array): ParsedJpeg {
     segments.push(seg);
   }
   if (!sawEoi && !problems.some((x) => x.includes("EOI"))) problems.push("missing EOI marker");
-  return { segments, problems, trailingBytes: Math.max(0, buf.length - p) };
+  return { segments, problems, trailingBytes: sawEoi ? Math.max(0, buf.length - p) : 0 };
 }
 
 /** Find APP11 packets that carry JUMBF (Common Identifier "JP"). */

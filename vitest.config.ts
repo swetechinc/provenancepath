@@ -10,6 +10,8 @@ export default defineConfig({
       "@provenancepath/forensics": pkg("forensics"),
       "@provenancepath/verifier-c2pa": pkg("verifier-c2pa"),
       "@provenancepath/fixtures": pkg("fixtures"),
+      "@provenancepath/runner": pkg("runner"),
+      "@provenancepath/reporters": pkg("reporters"),
     },
   },
   test: {

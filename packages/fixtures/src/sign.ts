@@ -1,4 +1,13 @@
-import { Builder, LocalSigner } from "@contentauth/c2pa-node";
+import { Builder, Context, LocalSigner } from "@contentauth/c2pa-node";
+
+/**
+ * Signing never touches the network: c2pa-node's default Context would fetch a
+ * remote manifest named in an ingredient's XMP, which a crafted input could
+ * point at an internal address.
+ */
+export function offlineContext(): InstanceType<typeof Context> {
+  return new Context({ verify: { remoteManifestFetch: false, ocspFetch: false } });
+}
 import type { MediaFormat } from "@provenancepath/core";
 import { mimeTypeOf, sniffFormat } from "@provenancepath/core";
 import type { TestSigner } from "./testCa.js";
@@ -56,7 +65,7 @@ export async function signCreated(bytes: Uint8Array, opts: SignOptions): Promise
       },
       ...(opts.extraAssertions ?? []),
     ],
-  } as never);
+  } as never, offlineContext());
   const out: { buffer: Buffer | null } = { buffer: null };
   builder.sign(localSigner(opts.signer), { buffer: Buffer.from(bytes), mimeType }, out as never);
   if (!out.buffer) throw new Error("signing produced no output");
@@ -98,7 +107,7 @@ export async function signDerived(
       },
       ...(opts.extraAssertions ?? []),
     ],
-  } as never);
+  } as never, offlineContext());
   await builder.addIngredient(
     JSON.stringify({ title: opts.parentTitle ?? "parent", relationship: "parentOf", label: "parent" }),
     { buffer: Buffer.from(parent), mimeType: parentMime },

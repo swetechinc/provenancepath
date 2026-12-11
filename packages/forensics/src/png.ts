@@ -161,8 +161,10 @@ export function tamperPng(buf: Uint8Array): Uint8Array {
   const interlace = buf[ihdr.dataOffset + 12]!;
   const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[colorType] ?? 1;
   const raw = inflateSync(Buffer.concat(idats.map((c) => buf.subarray(c.dataOffset, c.dataOffset + c.dataLength))));
-  const rowBytes = 1 + Math.ceil((width * channels * bitDepth) / 8);
-  // Middle of the middle row, skipping its filter-type byte. Interlaced images use pass rows; the first row of the data is safe enough.
+  // An interlaced image starts with Adam7 pass 1, whose rows hold every 8th pixel; stay inside that first row.
+  const rowPixels = interlace ? Math.ceil(width / 8) : width;
+  const rowBytes = 1 + Math.ceil((rowPixels * channels * bitDepth) / 8);
+  // Middle of a row, never its filter-type byte (flipping that can make the file undecodable).
   const row = interlace ? 0 : Math.floor(height / 2);
   const at = row * rowBytes + 1 + Math.floor((rowBytes - 1) / 2);
   if (at >= raw.length) throw new Error("PNG image data is shorter than its header says");

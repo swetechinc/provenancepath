@@ -105,6 +105,20 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
   };
 }
 
+/**
+ * Whether the bytes contain a C2PA JUMBF store at all: a "jumb" superbox whose
+ * description box carries the C2PA store UUID. Used only to decide how to
+ * report an asset the engine could not parse.
+ */
+export function hasJumbfStore(bytes: Uint8Array): boolean {
+  const C2PA_UUID = [0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71];
+  outer: for (let i = 0; i + C2PA_UUID.length <= bytes.length; i++) {
+    for (let j = 0; j < C2PA_UUID.length; j++) if (bytes[i + j] !== C2PA_UUID[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
 /** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */
 export class C2paVerifier implements Verifier {
   readonly engine: EngineInfo;
@@ -148,7 +162,17 @@ export class C2paVerifier implements Verifier {
       reader = await Reader.fromAsset({ buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType }, this.context);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      // The engine found something it could not parse: a damaged or foreign store.
+      const first = message.split("\n")[0]!.slice(0, 300);
+      // Only a remote reference (XMP dcterms:provenance) and remote fetching is off: nothing was verified.
+      const remote = /remote manifests? from url (\S+)/i.exec(message);
+      if (remote) {
+        return { ...base, presence: "remote", integrity: "not-applicable", trust: "not-applicable", remoteUrl: remote[1]!, error: first };
+      }
+      // The container itself could not be parsed and holds no C2PA store: there is no credential to call broken.
+      if (!hasJumbfStore(bytes)) {
+        return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", error: first };
+      }
+      // The engine found a C2PA store it could not read: a damaged or foreign store.
       return {
         ...base,
         presence: "embedded",

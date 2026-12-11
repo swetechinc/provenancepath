@@ -1,3 +1,4 @@
+import { classifyDisclosure } from "@provenancepath/core";
 import type { Disclosure, Observation, Verdict } from "@provenancepath/core";
 import type { Expectation } from "./config.js";
 import type { ExpectationResult, StepRecord } from "./report.js";
@@ -44,6 +45,12 @@ function sourceTypes(obs: Observation | undefined): string[] {
 
 const short = (uri: string) => uri.slice(uri.lastIndexOf("/") + 1);
 
+/** Whether every wanted source type is still declared somewhere in the output's ingredient chain. */
+function keptInChain(rec: StepRecord, wanted: string[]): boolean {
+  const d = rec.disclosure ?? (rec.observation ? classifyDisclosure(rec.observation.verification) : undefined);
+  return !!d && d.basis === "ingredient-chain" && wanted.every((w) => d.sourceTypes.includes(short(w)));
+}
+
 function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Check[] {
   const checks: Check[] = [];
   const v = rec.verdict;
@@ -80,13 +87,16 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
       const missing = wanted.filter((w) => !have.includes(w));
       if (missing.length === 0) {
         checks.push({ status: "pass", message: `"${rec.step}" still declares ${wanted.map(short).join(", ")} in its active manifest` });
-      } else if (v === "re-signed") {
+      } else if (v === "re-signed" && keptInChain(rec, missing)) {
         checks.push({
           status: "pass",
           message: `"${rec.step}" keeps ${missing.map(short).join(", ")} only through its ingredient chain; tools that read just the active manifest will not see it`,
         });
       } else {
-        checks.push({ status: "fail", message: `"${rec.step}" no longer declares ${missing.map(short).join(", ")}` });
+        checks.push({
+          status: "fail",
+          message: `"${rec.step}" no longer declares ${missing.map(short).join(", ")}${v === "re-signed" ? ", in its active manifest or its ingredient chain" : ""}`,
+        });
       }
     }
   }

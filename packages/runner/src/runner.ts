@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { glob } from "node:fs/promises";
 import { availableParallelism } from "node:os";
@@ -160,6 +161,8 @@ export async function observe(step: string, bytes: Uint8Array, verifier: Verifie
 
 const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", unknown: "bin" };
 const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^\.+/, "_");
+/** A folder name for an input: readable, and unique even when two ids sanitize to the same string. */
+const folderFor = (id: string) => (safe(id) === id ? id : `${safe(id)}-${createHash("sha256").update(id).digest("hex").slice(0, 8)}`);
 
 /** Runs one input through one pipeline and checks the pipeline's expectations. */
 export async function runCase(
@@ -177,7 +180,7 @@ export async function runCase(
   let current: Uint8Array = bytes;
   const history = new Map<string, Uint8Array>([["original", bytes]]);
   let error: string | undefined;
-  const artifactDir = options.artifactsDir ? join(options.artifactsDir, safe(pipeline.name), safe(input.id)) : undefined;
+  const artifactDir = options.artifactsDir ? join(options.artifactsDir, safe(pipeline.name), folderFor(input.id)) : undefined;
   if (artifactDir) {
     await mkdir(artifactDir, { recursive: true });
     await writeFile(join(artifactDir, `0-original.${EXT[original.carrier.format]}`), bytes);
@@ -196,7 +199,7 @@ export async function runCase(
       observations.push(obs);
       record.observation = obs;
       const prev = observations[observations.length - 2]!;
-      record.diagnosis = diagnose(prev, obs);
+      record.diagnosis = diagnose(prev, obs, observations.slice(0, -2));
       record.disclosure = classifyDisclosure(obs.verification);
       const lineage = checkLineage(observations.slice(0, -1), obs);
       if (lineage.lineage !== "none") record.lineage = lineage;
