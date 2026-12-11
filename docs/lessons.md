@@ -141,3 +141,17 @@ Garry asked to keep building and make sure it really works before any release. S
 
 - I ran Next.js and Thumbor on my own machine. They are not in CI yet, because each needs a service started first; the examples folder has what is needed to rerun them.
 - I could not get real Gemini or Adobe Firefly images with a known source and licence, so the corpus has none.
+
+**Independent review of Round 5**
+
+A fresh review found 7 bugs, all fixed with tests in `packages/runner/test/review-round5.test.ts`:
+
+- A trust file whose first line was a URL made the engine fetch that URL, because the engine fetches any trust value that starts with `http`. Only the PEM blocks are passed on now.
+- A service that opened a connection to the served input and never finished its request could hold a run open forever. Open connections are now closed when the step ends, with short request timeouts.
+- An 18 KB HEIC with a crafted `iloc` box ran the process out of memory. Every `iloc` read is now bounded to the box and the extent count is capped.
+- Removing a C2PA box that sat after the first `mdat` left later item offsets pointing past the end of the file. Every offset past the box is shifted now.
+- An HTML error page with an inline SVG was taken for an SVG image, so a failed request looked like a stripped credential. The SVG root element must be `<svg>`.
+- The free-text AI rule matched the Spanish word "imagen" and sentences such as "no generative AI was used", and called a composite with an AI-made part AI-generated. It now needs "Google Imagen", skips negations and follows ingredient relationships like the IPTC rule.
+- Two inputs could get the same id. Ids are now checked across all inputs, and a file outside the config's folder is named by file name only when that name is unique. Baselines that used `../` ids from this branch would need updating; none were released.
+
+The lesson from Round 4 held: the review found real problems my own tests did not, two of them security problems in code that handles untrusted service responses and files.

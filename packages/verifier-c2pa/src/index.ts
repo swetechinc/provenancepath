@@ -159,10 +159,17 @@ export function hasJumbfStore(bytes: Uint8Array): boolean {
  */
 export function pemText(value: string | string[]): string {
   const parts = Array.isArray(value) ? value : [value];
+  const blocks: string[] = [];
   for (const p of parts) {
-    if (!/-----BEGIN [A-Z ]+-----/.test(p)) throw new Error("trust anchors and allowed lists must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs");
+    // Keep only the PEM blocks. The engine fetches any value that starts with
+    // "http", so text before the first block (a comment, a URL) never reaches it.
+    const found = p.match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g);
+    if (!found) throw new Error("trust anchors and allowed lists must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs");
+    blocks.push(...found);
   }
-  return parts.join("\n");
+  const text = blocks.join("\n");
+  if (!text.startsWith("-----BEGIN ")) throw new Error("trust settings must start with a PEM block");
+  return text;
 }
 
 /** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */

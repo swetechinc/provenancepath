@@ -99,6 +99,6 @@ describe("inputs outside the config's folder", () => {
       join(root, "cfg"),
     );
     const ids = (await resolveInputs(loaded)).map((i) => i.id);
-    expect(ids).toEqual(["x.jpg", "../b/x.jpg", "local/y.jpg"]);
+    expect(ids).toEqual(["../a/x.jpg", "../b/x.jpg", "local/y.jpg"]);
   });
 });

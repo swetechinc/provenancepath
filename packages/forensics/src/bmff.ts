@@ -141,26 +141,29 @@ export function extractBmffStore(buf: Uint8Array): Uint8Array | undefined {
 
 /**
  * Remove the C2PA uuid box. HEIF and AVIF locate image data with absolute
- * offsets in the `iloc` box, so when the store sits before the media data
- * those offsets are shifted to match. MP4 sample tables (stco/co64) are not
- * rewritten here: a store before `mdat` in an MP4 is left alone and an error
- * is thrown rather than producing a silently corrupt file.
+ * offsets in the `iloc` box, so every offset past the box is shifted to match.
+ * MP4 sample tables (stco/co64) are not rewritten here: when media data follows
+ * the box in a file with a movie box, an error is thrown rather than producing
+ * a silently corrupt file.
  */
 export function stripBmff(buf: Uint8Array): Uint8Array {
   const { boxes } = parseBmff(buf);
   const target = boxes.find((b) => b.usertype === C2PA_BOX_UUID);
   if (!target) return new Uint8Array(buf);
   const out = new Uint8Array(buf);
-  const firstMdat = boxes.find((b) => b.type === "mdat");
-  if (firstMdat && target.offset < firstMdat.offset) {
-    const meta = boxes.find((b) => b.type === "meta");
-    if (!meta || boxes.some((b) => b.type === "moov")) {
-      throw new Error("the C2PA box sits before the media data and this file's offsets are not in an iloc box; removing it would corrupt the file");
-    }
-    shiftIloc(out, meta, target.offset + target.length, target.length);
+  // Any media data after the box moves back when it is removed. HEIF/AVIF item
+  // offsets (iloc) are shifted to match; MP4 sample offsets (stco/co64) are not.
+  const mdatAfter = boxes.some((b) => b.type === "mdat" && b.offset > target.offset);
+  if (mdatAfter && boxes.some((b) => b.type === "moov")) {
+    throw new Error("the C2PA box sits before media data whose offsets are in the movie box (stco/co64); removing it would corrupt the file");
   }
+  const meta = boxes.find((b) => b.type === "meta");
+  if (meta) shiftIloc(out, meta, target.offset + target.length, target.length);
+  else if (mdatAfter) throw new Error("the C2PA box sits before media data and this file has no iloc box to update; removing it would corrupt the file");
   return Buffer.concat([out.subarray(0, target.offset), out.subarray(target.offset + target.length)]);
 }
+
+const MAX_ILOC_EXTENTS = 100_000;
 
 function readUint(dv: DataView, at: number, size: number): number {
   switch (size) {
@@ -211,7 +214,14 @@ export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
       continue;
     }
     const out: IlocExtent[] = [];
+    const ilocEnd = p + size;
+    // Every read stays inside the iloc box, and the extent count is bounded, so a
+    // crafted header can't read other boxes or claim millions of empty extents.
+    const need = (n: number) => {
+      if (q + n > ilocEnd) throw new Error("malformed iloc box");
+    };
     let q = p + 8;
+    need(6);
     const version = buf[q]!;
     q += 4;
     const offSize = buf[q]! >> 4;
@@ -219,9 +229,12 @@ export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
     const baseSize = buf[q + 1]! >> 4;
     const indexSize = version === 1 || version === 2 ? buf[q + 1]! & 0x0f : 0;
     q += 2;
+    if (version > 2) throw new Error(`unsupported iloc version ${version}`);
+    need(version < 2 ? 2 : 4);
     const count = version < 2 ? dv.getUint16(q) : dv.getUint32(q);
     q += version < 2 ? 2 : 4;
     for (let i = 0; i < count; i++) {
+      need((version < 2 ? 2 : 4) + (version === 1 || version === 2 ? 2 : 0) + 2 + baseSize + 2);
       const item = version < 2 ? dv.getUint16(q) : dv.getUint32(q);
       q += version < 2 ? 2 : 4;
       let method = 0;
@@ -235,7 +248,11 @@ export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
       q += baseSize;
       const extents = dv.getUint16(q);
       q += 2;
+      const extentBytes = indexSize + offSize + lenSize;
+      if (extentBytes === 0 ? extents > 1 : extents * extentBytes > ilocEnd - q) throw new Error("malformed iloc box");
+      if (out.length + extents > MAX_ILOC_EXTENTS) throw new Error("iloc box lists too many extents");
       for (let e = 0; e < extents; e++) {
+        need(extentBytes);
         q += indexSize;
         const offAt = q;
         const off = readUint(dv, q, offSize);

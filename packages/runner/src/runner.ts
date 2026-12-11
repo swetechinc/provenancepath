@@ -102,14 +102,21 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
           if (!(await stat(m)).isFile()) continue;
           // Files outside the config's folder are named by file name, not by a ../ path.
           const rel = relative(loaded.baseDir, m).split("\\").join("/");
-          const short = basename(m);
-          const outside = rel.startsWith("../") || isAbsolute(rel);
-          add({ id: outside && !out.some((o) => o.id === short) ? short : rel, path: m });
+          add({ id: rel, path: m });
         }
       }
     }
   }
   if (out.length === 0) throw new Error("The config's inputs matched no files");
+  // Files outside the config's folder are named by file name instead of a ../ path,
+  // when no other input has, or would get, that name.
+  const outside = (id: string) => id.startsWith("../") || isAbsolute(id);
+  const count = new Map<string, number>();
+  for (const i of out) {
+    const name = outside(i.id) ? basename(i.path) : i.id;
+    count.set(name, (count.get(name) ?? 0) + 1);
+  }
+  for (const i of out) if (outside(i.id) && count.get(basename(i.path)) === 1) i.id = basename(i.path);
   return out;
 }
 

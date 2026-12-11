@@ -213,12 +213,20 @@ async function serveOnce(bytes: Uint8Array, mime: string, ext: string): Promise<
     res.writeHead(200, { "content-type": mime, "content-length": String(bytes.length), "cache-control": "no-store" });
     res.end(req.method === "HEAD" ? undefined : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   });
+  // The service under test is not trusted: a request that never finishes must not hold the step open.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
   await new Promise<void>((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", () => ok()));
   const port = (server.address() as { port: number }).port;
   return {
     url: `http://127.0.0.1:${port}${path}`,
     hits: () => hits,
-    close: () => new Promise<void>((ok) => server.close(() => ok())),
+    close: () =>
+      new Promise<void>((ok) => {
+        server.close(() => ok());
+        // close() waits for open connections; drop them so a half-sent request can't hang the run.
+        server.closeAllConnections();
+      }),
   };
 }
 
