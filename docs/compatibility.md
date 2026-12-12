@@ -79,5 +79,5 @@ The first row is the one to watch: a lossless optimizer, the kind that runs in m
 ## Limits of this table
 
 - Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
-- "Every pixel identical" compares the stored samples and, for animations, the frame timing; a changed colour profile is reported on its own. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
+- "Every pixel identical" compares the stored samples, the EXIF orientation and, for animations, the frame timing; a changed colour profile is reported on its own. Animated PNGs, Lab and other colour spaces that sharp converts on decode, and float samples are not compared. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.

@@ -71,7 +71,7 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
   }
   if (e.causeNot) {
     checks.push(
-      cause && e.causeNot.includes(cause)
+      cause && excludes(e.causeNot, cause)
         ? { status: "fail", message: `"${rec.step}": ${cause}. ${rec.diagnosis?.summary ?? ""}`.trim() }
         : { status: "pass", message: `"${rec.step}": ${cause ?? "no diagnosis"}` },
     );
@@ -173,4 +173,20 @@ export function evaluateExpectations(expectations: Expectation[], ctx: Expectati
     const c = combine(checkStep(e, rec, ctx));
     return result(c.status, rec.step, c.message);
   });
+}
+
+/**
+ * The lossless causes split off from the re-encode causes in 0.1. Before that,
+ * a lossless optimizer was reported as a re-encode, so a config that rules out
+ * the re-encode cause also rules out its lossless kind and keeps catching it.
+ */
+const REFINES: Readonly<Record<string, string>> = {
+  "carried-lossless": "carried-reencoded",
+  "stripped-lossless": "stripped-and-reencoded",
+};
+
+function excludes(causeNot: readonly string[], cause: string): boolean {
+  if (causeNot.includes(cause)) return true;
+  const broader = REFINES[cause];
+  return broader !== undefined && causeNot.includes(broader);
 }

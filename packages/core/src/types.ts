@@ -194,13 +194,13 @@ export interface Observation {
   pixels?: PixelFingerprint;
 }
 
-/** A hash of an image's decoded pixels (every frame, as RGBA in sRGB), independent of how they were compressed. */
+/** A hash of an image's decoded pixels (every frame, with samples as stored and no colour management), independent of how they were compressed. */
 export interface PixelFingerprint {
   width: number;
   height: number;
   frames: number;
   depth: 8 | 16;
-  /** Hash of the stored samples (as RGBA, or CMYK), the size, and for animations the frame timing. */
+  /** Hash of the stored samples (as RGBA, or CMYK), the size, the EXIF orientation, and for animations the frame timing. */
   sha256: string;
   /** Hash of the embedded ICC colour profile, or null when there is none. */
   icc: string | null;

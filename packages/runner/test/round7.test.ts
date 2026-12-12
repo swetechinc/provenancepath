@@ -112,6 +112,18 @@ describe("diagnosis with decoded pixels", () => {
     const step = report.cases[0]!.steps[0]!;
     expect(step.diagnosis).toMatchObject({ cause: "carried-lossless", pixelsChanged: false });
     expect(report.cases[0]!.status).toBe("fail");
+    // A config written before the lossless causes existed still catches it.
+    const old = await run(
+      parseConfig(
+        {
+          version: 1,
+          inputs: [{ fixtures: "fixtures" }],
+          pipelines: [{ name: "optipng", steps: [{ name: "optipng", use: "command", with: { run: ["optipng", "-quiet", "-out", "{output}", "{input}"], outputExt: "png" } }], expect: [{ id: "never-looks-tampered", at: "each", causeNot: ["carried-reencoded"] }] }],
+        },
+        dir,
+      ),
+    );
+    expect(old.cases[0]!.status).toBe("fail");
   });
 });
 
@@ -137,6 +149,25 @@ describe("pixel fingerprint and colour profiles (review)", () => {
     const cmyk = await rgb(8, 8).toColourspace("cmyk").jpeg({ quality: 100 }).toBuffer();
     expect((await sharp(cmyk).metadata()).space).toBe("cmyk");
     expect(await pixelFingerprint(cmyk, "jpeg")).toMatchObject({ width: 8, height: 8, depth: 8 });
+    // Lossless re-compression of CMYK keeps the hash.
+    const tiff = await sharp(cmyk).pipelineColourspace("cmyk").toColourspace("cmyk").tiff({ compression: "none" }).toBuffer();
+    const deflated = await sharp(tiff).pipelineColourspace("cmyk").toColourspace("cmyk").tiff({ compression: "deflate" }).toBuffer();
+    expect((await sharp(deflated).metadata()).space).toBe("cmyk");
+    expect((await pixelFingerprint(deflated, "tiff"))!.sha256).toBe((await pixelFingerprint(tiff, "tiff"))!.sha256);
+  });
+
+  it.skipIf(spawnSync("convert", ["-version"]).error !== undefined)("tells close CMYK values apart", async () => {
+    const out = await mkdtemp(join(tmpdir(), "pp-cmyk-"));
+    const hashes: string[] = [];
+    for (const c of [101, 102]) {
+      const file = join(out, `${c}.tif`);
+      const r = spawnSync("convert", ["-size", "8x8", "-colorspace", "cmyk", `xc:cmyk(${c},100,100,100)`, "-depth", "8", "-compress", "none", file]);
+      expect(r.status).toBe(0);
+      const fp = await pixelFingerprint(await readFile(file), "tiff");
+      expect(fp).toBeDefined();
+      hashes.push(fp!.sha256);
+    }
+    expect(hashes[0]).not.toBe(hashes[1]);
   });
 
   it("counts frame timing as part of an animation", async () => {
@@ -145,5 +176,24 @@ describe("pixel fingerprint and colour profiles (review)", () => {
     const fast = await sharp(frames, { join: { animated: true } }).gif({ delay: [100, 100] }).toBuffer();
     const slow = await sharp(frames, { join: { animated: true } }).gif({ delay: [500, 500] }).toBuffer();
     expect((await pixelFingerprint(fast, "gif"))!.sha256).not.toBe((await pixelFingerprint(slow, "gif"))!.sha256);
+  });
+
+  it("counts the EXIF orientation, which changes how the picture displays", async () => {
+    // Same stored samples, one with an orientation tag.
+    const upright = await rgb(8, 6).png().toBuffer();
+    const rotated = await rgb(8, 6).withMetadata({ orientation: 6 }).png().toBuffer();
+    expect((await sharp(rotated).metadata()).orientation).toBe(6);
+    const a = (await pixelFingerprint(upright, "png"))!;
+    const b = (await pixelFingerprint(rotated, "png"))!;
+    expect(b.sha256).not.toBe(a.sha256);
+  });
+
+  it("does not fingerprint an animated PNG, whose later frames sharp cannot decode", async () => {
+    const png = await rgb(4, 4).png().toBuffer();
+    expect(await pixelFingerprint(png, "png")).toBeDefined();
+    // Insert an acTL chunk after IHDR (8-byte signature + 25-byte IHDR chunk).
+    const acTL = Buffer.from([0, 0, 0, 8, ...Buffer.from("acTL"), 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const apng = Buffer.concat([png.subarray(0, 33), acTL, png.subarray(33)]);
+    expect(await pixelFingerprint(apng, "png")).toBeUndefined();
   });
 });

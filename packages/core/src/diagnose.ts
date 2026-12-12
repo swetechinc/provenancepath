@@ -76,7 +76,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" removed the C2PA carrier without changing the coded image data.`,
+        `"${next.step}" removed the C2PA carrier without changing the coded image data.${profileNote}`,
         "The coded image data is byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.",
       );
     }
@@ -142,7 +142,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "carried-container-rewritten",
         "error",
-        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.`,
+        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.${profileNote}`,
         "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
       );
     }
