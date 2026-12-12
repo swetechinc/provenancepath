@@ -127,9 +127,10 @@ provenancepath inspect .corpus/bing_creator_cloud_surfing_puppy.jpg \
 ```sh
 provenancepath test --baseline provenancepath.baseline.json --update-baseline   # record today's results, commit the file
 provenancepath test --baseline provenancepath.baseline.json                     # later: exit 1 only on regressions
+provenancepath test --baseline provenancepath.baseline.json --strict-baseline   # or: exit 1 on any difference
 ```
 
-A regression is a case that now fails and did not, or now fails at a different step or for a different cause. Known failures still appear in every report (as `skipped` in JUnit) and fixed ones are listed, so you can tighten the baseline as you go.
+A regression is a case that now fails and did not, or now fails at a different step, for a different cause, or with a different final verdict. `--strict-baseline` also fails when a case is fixed, passes with a different final verdict, is new, or no longer runs; use it to watch a service you don't control. `--update-baseline` refuses to record a run in which any case errored, so a service that was down never becomes the expected result. Known failures still appear in every report (as `skipped` in JUnit) and fixed ones are listed, so you can tighten the baseline as you go.
 
 ### GitHub Action
 

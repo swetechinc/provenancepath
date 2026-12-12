@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "next build",
-    "start": "next start -p 3123"
+    "start": "next start -p 3123 -H 127.0.0.1"
   },
   "dependencies": {
     "next": "16.5.1",

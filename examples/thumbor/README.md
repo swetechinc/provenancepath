@@ -26,8 +26,8 @@ and ChatGPT images.
 
 `provenancepath.baseline.json` records what this service did to each case. The
 [Service examples workflow](../../.github/workflows/services.yml) starts the service on every
-pull request and fails if the results change in either direction, or a recorded case no
-longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
+pull request and fails on any difference: a case that fails or passes where it did not, ends
+with another verdict or cause, is new, or no longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
 and install this example's dependencies as above, then:
 
 ```sh

@@ -43,7 +43,7 @@ status=0
 for name in "${examples[@]}"; do
   dir="$root/examples/$name"
   log="$out/$name.service.log"
-  rm -f "$out/$name.json" "$out/$name.md" "$out/$name.check.json"
+  rm -f "$out/$name.json" "$out/$name.md"
   port=$(case "$name" in upload-server) echo 3124;; nextjs-image) echo 3123;; thumbor) echo 8888;; *) echo 0;; esac)
   if [ "$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$port/" 2>/dev/null || true)" != "000" ]; then
     echo "$name: port $port is already in use; stop whatever is running there first" >&2
@@ -77,19 +77,14 @@ for name in "${examples[@]}"; do
   echo "::group::$name"
   set +e
   if [ "${UPDATE:-}" = "1" ]; then
-    # Record a baseline only from a run where every case ran: a broken service
-    # (every case an error) must not become the expected result.
-    (cd "$dir" && node "$cli" test --no-color --report "json=$out/$name.check.json" >/dev/null)
-    errored=$(node -e 'const r=require(process.argv[1]); console.log(r.summary?.errored ?? -1)' "$out/$name.check.json" 2>/dev/null || echo -1)
-    if [ "$errored" != "0" ]; then
-      echo "$name: $errored cases errored, so the baseline was not updated" >&2
-      code=1
-    else
-      (cd "$dir" && node "$cli" test --no-color --baseline provenancepath.baseline.json --update-baseline)
-      code=$?
-    fi
+    # --update-baseline refuses to record a run where any case errored, so a
+    # broken service (every case an error) never becomes the expected result.
+    (cd "$dir" && node "$cli" test --no-color --baseline provenancepath.baseline.json --update-baseline)
+    code=$?
   else
-    (cd "$dir" && node "$cli" test --no-color --baseline provenancepath.baseline.json \
+    # --strict-baseline fails on any difference: a regression, a fixed case, a
+    # case that ends with another verdict, or a case added or missing.
+    (cd "$dir" && node "$cli" test --no-color --baseline provenancepath.baseline.json --strict-baseline \
       --report "json=$out/$name.json" --report "markdown=$out/$name.md")
     code=$?
   fi
@@ -103,18 +98,12 @@ for name in "${examples[@]}"; do
     status=1; continue
   fi
   [ -f "$out/$name.md" ] && { echo "### $name"; cat "$out/$name.md"; echo; } >>"$summary"
-  read -r fixed missing < <(node -e 'const b=require(process.argv[1]).baseline ?? {}; console.log((b.fixed?.length ?? 0) + " " + (b.missing?.length ?? 0))' "$out/$name.json")
-  if [ $code -ne 0 ]; then
-    echo "$name: results differ from the baseline (exit $code)" >&2
-    status=1
-  elif [ "$fixed" != "0" ]; then
-    echo "$name: $fixed cases now keep the credential; update the baseline and the example's README" >&2
-    status=1
-  elif [ "$missing" != "0" ]; then
-    echo "$name: $missing cases in the baseline did not run; update the baseline if that is intended" >&2
-    status=1
-  else
+  if [ $code -eq 0 ]; then
     echo "$name: matches the baseline"
+  else
+    counts=$(node -e 'const b=require(process.argv[1]).baseline ?? {}; const n=(k)=>b[k]?.length ?? 0; console.log(`${n("regressions")} regressed, ${n("fixed")} fixed, ${n("changed")} ended with another verdict, ${n("added")} new, ${n("missing")} missing`)' "$out/$name.json" 2>/dev/null || echo "unknown differences")
+    echo "$name: results differ from the baseline (exit $code): $counts. If the change is intended, run with UPDATE=1 and update the example's README." >&2
+    status=1
   fi
 done
 exit $status

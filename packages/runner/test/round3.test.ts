@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { generateFixtures } from "@provenancepath/fixtures";
-import { compareBaseline, makeBaseline, parseConfig, readBaseline, run, writeBaseline, type LoadedConfig, type RunReport } from "@provenancepath/runner";
+import { compareBaseline, strictDifferences, makeBaseline, parseConfig, readBaseline, run, writeBaseline, type LoadedConfig, type RunReport } from "@provenancepath/runner";
 
 let dir: string;
 beforeAll(async () => {
@@ -109,6 +109,32 @@ describe("baseline", () => {
     expect(cmp.regressions.map((r) => r.id).sort()).toEqual([first, second].sort());
     expect(cmp.fixed.map((r) => r.id)).toEqual([third]);
     expect(cmp.missing).toEqual(["gone"]);
+  });
+
+  it("treats a different final verdict as a change, and flags new passing cases", () => {
+    const b = makeBaseline(failing);
+    const [first, second] = Object.keys(b.cases);
+    // A failing case that now ends with another verdict is a regression, even with the same cause and step.
+    b.cases[first!] = { ...b.cases[first!]!, finalVerdict: "broken" };
+    // Older baselines without a final verdict still match.
+    const { finalVerdict: _dropped, ...noVerdict } = b.cases[second!]!;
+    b.cases[second!] = noVerdict;
+    let cmp = compareBaseline(failing, b);
+    expect(cmp.regressions.map((r) => r.id)).toEqual([first]);
+    expect(cmp.known.map((r) => r.id)).toContain(second);
+
+    // A passing case that ends with another verdict is changed; one not in the baseline is added.
+    const passing = { ...failing, cases: failing.cases.map((c) => ({ ...c, status: "pass" as const })) };
+    const pb = makeBaseline(passing);
+    const ids = Object.keys(pb.cases);
+    pb.cases[ids[0]!] = { ...pb.cases[ids[0]!]!, finalVerdict: "verified" };
+    delete pb.cases[ids[1]!];
+    cmp = compareBaseline(passing, pb);
+    expect(cmp.regressions).toHaveLength(0);
+    expect(cmp.changed.map((c) => c.id)).toEqual([ids[0]]);
+    expect(cmp.added).toEqual([ids[1]]);
+    expect(strictDifferences(cmp)).toBe(2);
+    expect(strictDifferences(compareBaseline(passing, makeBaseline(passing)))).toBe(0);
   });
 
   it("rejects a file that is not a baseline", async () => {

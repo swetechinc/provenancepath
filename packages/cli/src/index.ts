@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Observation, classifyDisclosure, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
+import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
@@ -22,7 +22,7 @@ Test what your image pipeline does to C2PA Content Credentials.
 Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
-                      [--concurrency <n>] [--baseline <file> [--update-baseline]] [--no-color]
+                      [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
   provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
@@ -33,7 +33,9 @@ Usage:
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
 With --baseline, only regressions (cases that newly fail, or fail differently) give exit code 1.
---update-baseline writes the current results to the baseline file instead.
+--update-baseline writes the current results to the baseline file instead; it refuses when a step errored.
+--strict-baseline gives exit code 1 on any difference: regressions, fixed cases, cases that
+ended with another verdict, and cases added to or missing from the run.
 `;
 
 const SAMPLE_CONFIG = `# ProvenancePath config. Docs: https://github.com/swetechinc/provenancepath
@@ -225,9 +227,12 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
       "no-color": { type: "boolean" },
       baseline: { type: "string" },
       "update-baseline": { type: "boolean" },
+      "strict-baseline": { type: "boolean" },
     },
   });
   if (values["update-baseline"] && !values.baseline) return fail(io, "--update-baseline needs --baseline <file>");
+  if (values["strict-baseline"] && !values.baseline) return fail(io, "--strict-baseline needs --baseline <file>");
+  if (values["strict-baseline"] && values["update-baseline"]) return fail(io, "use --update-baseline or --strict-baseline, not both");
   if (!REPORTERS.includes(values.reporter as ReporterName)) return fail(io, `unknown reporter "${values.reporter}" (use ${REPORTERS.join(", ")})`);
   const outputs: Array<{ kind: ReporterName; file: string }> = [];
   for (const r of values.report ?? []) {
@@ -261,6 +266,12 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
   if (values.baseline) {
     const path = resolve(io.cwd, values.baseline);
     if (values["update-baseline"]) {
+      if (report.summary.errored) {
+        // An errored step (a service that was down, a tool that crashed) must not become the expected result.
+        io.stdout(render(values.reporter as ReporterName, report, { color: io.color && !values["no-color"] }));
+        io.stderr(`provenancepath: ${report.summary.errored} case(s) errored, so the baseline was not written. Fix the errors and run again.\n`);
+        return EXIT.failed;
+      }
       await mkdir(dirname(path), { recursive: true });
       await writeBaseline(path, report);
       io.stderr(`provenancepath: wrote baseline with ${report.cases.length} cases to ${path}\n`);
@@ -273,7 +284,8 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
         return fail(io, `cannot read baseline ${path}: ${(e as Error).message}. Create it with --update-baseline.`);
       }
       report = { ...report, baseline: { path: values.baseline, ...compareBaseline(report, baseline) } };
-      exit = report.baseline!.regressions.length ? EXIT.failed : EXIT.ok;
+      const b = report.baseline!;
+      exit = (values["strict-baseline"] ? strictDifferences(b) : b.regressions.length) ? EXIT.failed : EXIT.ok;
     }
   }
   io.stdout(render(values.reporter as ReporterName, report, { color: io.color && !values["no-color"] }));

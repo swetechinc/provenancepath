@@ -16,9 +16,10 @@ there so the optimizer will fetch from your own machine during the test.
 
 ## What we found (Next.js 16.5.1, December 2026)
 
-Every input that arrived with a valid credential lost it (72 of 108 cases): JPEG, PNG,
+Every input that arrived signed lost its credential (72 of 108 cases, including the
+ones signed by an untrusted signer): JPEG, PNG,
 WebP and AVIF inputs, with AVIF, WebP and `*/*` Accept headers. The other 36 cases are
-inputs with no valid credential to keep. Every output was re-encoded without the credential, and AI-generated
+inputs with no intact credential to keep (unsigned, stripped or tampered). Every output was re-encoded without the credential, and AI-generated
 inputs lost their label. With `Accept: */*`, WebP and AVIF inputs also came back as JPEG.
 The same happened to real signed images from Bing Image Creator and ChatGPT.
 
@@ -31,8 +32,8 @@ its parent ingredient.
 
 `provenancepath.baseline.json` records what this service did to each case. The
 [Service examples workflow](../../.github/workflows/services.yml) starts the service on every
-pull request and fails if the results change in either direction, or a recorded case no
-longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
+pull request and fails on any difference: a case that fails or passes where it did not, ends
+with another verdict or cause, is new, or no longer runs. To run it yourself, build the CLI at the repo root (`pnpm install && pnpm build`)
 and install this example's dependencies as above, then:
 
 ```sh
