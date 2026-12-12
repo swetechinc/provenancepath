@@ -122,6 +122,105 @@
       "sha256": "46ac93516093b70bfed23d11f651819a4fb946088a6a933d6a5d34f4fb967bad",
       "source": "c2pa-rs test fixtures (Apache-2.0 or MIT)",
       "expect": { "verdict": "missing", "presence": "none", "format": "heic" }
+    },
+    {
+      "id": "firefly-text-to-image",
+      "file": "firefly-tabby-cat.jpg",
+      "url": "https://raw.githubusercontent.com/contentauth/example-assets/c37f93e115289ac1ef00f899a860e6e08ab9886f/images/Firefly_tabby_cat.jpg",
+      "sha256": "bdc5c19d4211d9c9f9f8dce5bf4e4dec29e9b32e308ff12a60979481e928154f",
+      "source": "Content Authenticity Initiative example-assets (MIT). Made by Adobe Firefly 4 (text to image), signed October 2025.",
+      "expect": {
+        "verdict": "verified",
+        "presence": "embedded",
+        "integrity": "valid",
+        "trust": "trusted",
+        "disclosure": "ai-generated",
+        "disclosureBasis": "active-manifest"
+      },
+      "finding": "The signing certificate expired in October 2026, but a trusted timestamp keeps the credential verified."
+    },
+    {
+      "id": "firefly-edited",
+      "file": "firefly-train.jpg",
+      "url": "https://raw.githubusercontent.com/contentauth/asset-io/01df69375498a8e61da8292a537596787eb6412d/tests/fixtures/FireflyTrain.jpg",
+      "sha256": "bd8746f01b52ded4d8e81d74d161dce3ab696d8ead86d4a20e71f41b5f0d6ff3",
+      "source": "Adobe asset-io test fixtures (MIT or Apache-2.0). Made with Adobe Firefly, signed November 2024.",
+      "expect": {
+        "verdict": "verified",
+        "presence": "embedded",
+        "integrity": "valid",
+        "trust": "trusted",
+        "disclosure": "unknown"
+      },
+      "finding": "A trusted Firefly credential that records only c2pa.edited with no digital source type, so a platform reading the machine-readable label finds no AI disclosure."
+    },
+    {
+      "id": "google-genai-transcoded",
+      "file": "google-genai-2.2-a.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/ae61d4c5cee15cf641cd9455916c75db81753567/2.2/image/good/jpeg/a.jpg",
+      "sha256": "1994444eeec5d30a90e52f793f2764aa51e164a10334c60b991444369ccd30c6",
+      "source": "C2PA public-testfiles, C2PA 2.2 conformance samples contributed by Google (CC BY-SA 4.0). Made by Google generative AI, then transcoded.",
+      "expect": {
+        "verdict": "untrusted",
+        "presence": "embedded",
+        "integrity": "valid",
+        "trust": "untrusted",
+        "failures": [
+          "signingCredential.expired"
+        ],
+        "credentialProblems": [
+          "expired"
+        ],
+        "disclosure": "ai-generated",
+        "disclosureBasis": "ingredient-chain"
+      },
+      "finding": "The active manifest is a transcode that declares only algorithmicallyEnhanced; the AI origin (trainedAlgorithmicMedia) is in its parent. A reader of the active manifest alone would call it an enhancement. Its timestamp authority is not on the trust lists used here, so the expired certificate makes it untrusted."
+    },
+    {
+      "id": "google-pixel-edited",
+      "file": "google-pixel-2.2-b.jpg",
+      "url": "https://raw.githubusercontent.com/c2pa-org/public-testfiles/ae61d4c5cee15cf641cd9455916c75db81753567/2.2/image/good/jpeg/b.jpg",
+      "sha256": "d949c56121ddbbc39ce05c8520816e531281aedb9d6ab345bb31db044fcacaeb",
+      "source": "C2PA public-testfiles, C2PA 2.2 conformance samples contributed by Google (CC BY-SA 4.0). A Pixel camera photo edited with AI in Google Photos.",
+      "expect": {
+        "verdict": "untrusted",
+        "presence": "embedded",
+        "integrity": "valid",
+        "trust": "untrusted",
+        "failures": [
+          "signingCredential.expired"
+        ],
+        "credentialProblems": [
+          "expired"
+        ],
+        "disclosure": "ai-modified",
+        "disclosureBasis": "active-manifest"
+      },
+      "finding": "compositeWithTrainedAlgorithmicMedia: a camera photo with AI edits. The file also carries 23,660 bytes after the end-of-image marker, which the credential still covers."
+    },
+    {
+      "id": "gemini-app",
+      "file": "gemini-app.jpg",
+      "url": "https://raw.githubusercontent.com/candygoogy/tellall/e922bd2a2f0b6dec5be1d6bcea57e37b4314588d/fixtures/ai/gemini-image.jpg",
+      "sha256": "48984bb7fcbf67f3ac5e74f233d600c518d44ef5630a9f4f05fb2736ca1fbd27",
+      "source": "candygoogy/tellall test fixtures (MIT): an image made in the Gemini app in October 2026 and kept unchanged. A personal project, so it is optional: the corpus is complete without it.",
+      "optional": true,
+      "expires": "2027-02-20",
+      "expect": {
+        "verdict": "verified",
+        "presence": "embedded",
+        "integrity": "valid",
+        "trust": "trusted",
+        "disclosure": "ai-generated"
+      },
+      "afterExpiry": {
+        "verdict": "untrusted",
+        "trust": "untrusted",
+        "credentialProblems": [
+          "expired"
+        ]
+      },
+      "finding": "A real Gemini image verifies today, but its timestamp authority is not on the trust lists used here, so it will read as untrusted once the signing certificate expires in February 2027."
     }
   ]
 }

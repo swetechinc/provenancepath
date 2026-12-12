@@ -172,9 +172,11 @@ export function outcomeOf(c: CaseResult): Pick<CompatCell, "outcome" | "cause" |
     case "preserved":
       return { outcome: "kept", ...base };
     case "stripped-container-only":
+    case "stripped-lossless":
     case "stripped-and-reencoded":
       return { outcome: "removed", ...base };
     case "carried-reencoded":
+    case "carried-lossless":
     case "carried-container-rewritten":
     case "carried-modified":
       return { outcome: step.observation?.carrier.c2pa.unreadable ? "unreadable" : "broken", ...base };

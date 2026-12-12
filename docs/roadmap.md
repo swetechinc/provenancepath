@@ -43,6 +43,13 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 
 - A workflow starts Next.js 16.5.1, Thumbor 7.8.0 and the sharp upload server on every pull request, runs each example and compares it with a committed baseline (288 cases). It fails when a service breaks credentials differently, stops breaking them, or a recorded case no longer runs, so the docs can't go stale.
 
+## Round 7: pixels and real AI images
+
+- A decoded-pixel fingerprint for every image, and two new causes: `stripped-lossless` and `carried-lossless`. It showed that OptiPNG and `jpegtran -optimize` keep every pixel yet make a credential read as tampered, and that Thumbor re-compresses PNGs it was asked not to change.
+- Real Adobe Firefly and Google (Gemini app, C2PA 2.2 conformance) images in the corpus, run through a lossless optimizer in CI.
+- Disclosure: an edit declared on top of an AI-generated parent no longer hides the AI origin.
+- Next: accept the C2PA time-stamping trust list so Google's credentials stay verified after their certificates expire, and a release candidate when you say so.
+
 ## Later
 
 Video rewriting (MP4 `stco` offsets) and audio, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

@@ -121,7 +121,7 @@ async function cmdInspect(args: string[], io: Io): Promise<number> {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
     const obs = await observe(p, bytes, verifier);
     const verdict = deriveVerdict(obs.verification);
-    results.push({ file: p, verdict, carrier: obs.carrier, verification: obs.verification });
+    results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
     if (!values.json) io.stdout(describeObservation(obs, verdict) + "\n\n");
   }
   if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");
@@ -146,6 +146,7 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
     if (d.remediation) io.stdout(`fix        ${d.remediation}\n`);
     const facts = [
       d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.pixelsChanged == null ? null : `decoded pixels ${d.pixelsChanged ? "changed" : "identical"}`,
       d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
       d.formatChanged ? `format ${d.formatChanged.from} → ${d.formatChanged.to}` : null,
     ].filter(Boolean);

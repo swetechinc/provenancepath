@@ -92,3 +92,28 @@ describe("checkLineage", () => {
     expect(checkLineage(original, obs("replace", verification(manifest("other")))).lineage).toBe("none");
   });
 });
+
+describe("an edit declared on top of an AI-made parent (round 7, from Google's C2PA 2.2 samples)", () => {
+  it("keeps the parent's AI origin when the active manifest declares only an edit", () => {
+    const gen = manifest("gen", { dst: ["trainedAlgorithmicMedia"] });
+    const transcode = manifest("t", { dst: ["algorithmicallyEnhanced"], ingredients: [{ label: "gen" }] });
+    const d = classifyDisclosure(verification(transcode, [gen]));
+    expect(d).toMatchObject({ class: "ai-generated", basis: "ingredient-chain" });
+    expect(d.sourceTypes).toEqual(["trainedAlgorithmicMedia", "algorithmicallyEnhanced"]);
+    expect(d.reason).toMatch(/declares only algorithmicallyEnhanced/);
+    // AI inserted into an AI-generated parent is still AI-generated.
+    const inpaint = manifest("i", { dst: ["compositeWithTrainedAlgorithmicMedia"], ingredients: [{ label: "gen" }] });
+    expect(classifyDisclosure(verification(inpaint, [gen])).class).toBe("ai-generated");
+  });
+
+  it("leaves non-AI origins and a stronger active declaration alone", () => {
+    const photo = manifest("photo", { dst: ["digitalCapture"] });
+    const edited = manifest("e", { dst: ["humanEdits"], ingredients: [{ label: "photo" }] });
+    expect(classifyDisclosure(verification(edited, [photo]))).toMatchObject({ class: "other", basis: "active-manifest" });
+    const gen = manifest("gen", { dst: ["trainedAlgorithmicMedia"] });
+    const aiEdit = manifest("a", { dst: ["compositeWithTrainedAlgorithmicMedia"], ingredients: [{ label: "photo" }] });
+    expect(classifyDisclosure(verification(aiEdit, [photo]))).toMatchObject({ class: "ai-modified", basis: "active-manifest" });
+    const regenerated = manifest("r", { dst: ["trainedAlgorithmicMedia"], ingredients: [{ label: "photo" }] });
+    expect(classifyDisclosure(verification(regenerated, [photo, gen]))).toMatchObject({ class: "ai-generated", basis: "active-manifest" });
+  });
+});

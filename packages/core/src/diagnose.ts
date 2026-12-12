@@ -24,6 +24,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   const essenceChanged =
     ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format ? ca.essenceSha256 !== cb.essenceSha256 : null;
+  const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const storeChanged =
     ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
@@ -33,6 +34,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     from: prev.step,
     to: next.step,
     essenceChanged,
+    pixelsChanged,
     storeChanged,
     structuralChanges,
     ...(formatChanged ? { formatChanged } : {}),
@@ -76,6 +78,14 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       );
     }
     const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";
+    if (pixelsChanged === false) {
+      return out(
+        "stripped-lossless",
+        "error",
+        `"${next.step}" re-compressed the image${conv} without changing a single pixel, and dropped the credential.`,
+        "The pixels are identical, so this is a lossless optimizer or converter. Configure it to keep the C2PA carrier if it can; otherwise run it before signing, or sign its output with the input as a parent ingredient.",
+      );
+    }
     return out(
       "stripped-and-reencoded",
       "error",
@@ -130,6 +140,14 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "error",
         `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.`,
         "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
+      );
+    }
+    if (pixelsChanged === false) {
+      return out(
+        "carried-lossless",
+        "error",
+        `"${next.step}" re-compressed the image losslessly (every pixel is identical) but kept the old manifest. The manifest's hash covers the compressed bytes, not the pixels, so the credential now reads as tampered.`,
+        "Run lossless optimizers before signing, not after. Otherwise remove the stale manifest and sign the optimized file with the input as a parent ingredient.",
       );
     }
     return out(

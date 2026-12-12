@@ -49,6 +49,7 @@ const CLASS_OF: Record<string, DisclosureClass> = {
 
 /** Most specific AI disclosure wins when one manifest declares several source types. */
 const RANK: DisclosureClass[] = ["ai-generated", "ai-modified", "synthetic", "captured", "other", "unknown"];
+const AI_CLASSES: DisclosureClass[] = ["ai-generated", "ai-modified", "synthetic"];
 const best = (classes: DisclosureClass[]): DisclosureClass => RANK.find((r) => classes.includes(r)) ?? "unknown";
 
 export function shortSourceType(uri: string): string {
@@ -108,10 +109,26 @@ export function classifyDisclosure(v: VerificationResult): Disclosure {
   const active = v.activeManifest;
   if (!active) return { class: "unknown", basis: "none", sourceTypes: [], trusted, reason: "no active manifest" };
   const own = declared(active);
-  if (own.length) {
-    return { class: best(own.map(classOfSourceType)), basis: "active-manifest", sourceTypes: own, trusted, reason: "declared in the active manifest" };
-  }
   const byLabel = new Map((v.manifests ?? []).map((m) => [m.label, m]));
+  if (own.length) {
+    const ownClass = best(own.map(classOfSourceType));
+    // An edit declared on top of an AI-made parent (Google's transcodes declare
+    // algorithmicallyEnhanced, for example) describes the edit, not the origin:
+    // the content is still as AI-made as its parent says.
+    if (ownClass === "other" || ownClass === "ai-modified") {
+      const chain = fromChain(active, byLabel);
+      if (chain && AI_CLASSES.includes(chain.cls) && RANK.indexOf(chain.cls) < RANK.indexOf(ownClass)) {
+        return {
+          class: chain.cls,
+          basis: "ingredient-chain",
+          sourceTypes: [...new Set([...chain.types, ...own])],
+          trusted,
+          reason: `the active manifest declares only ${own.join(", ")}; the ${chain.cls} origin comes from an ingredient, which tools that read only the active manifest will miss`,
+        };
+      }
+    }
+    return { class: ownClass, basis: "active-manifest", sourceTypes: own, trusted, reason: "declared in the active manifest" };
+  }
   const chain = fromChain(active, byLabel);
   if (chain) {
     return {
