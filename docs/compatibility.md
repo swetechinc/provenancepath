@@ -91,6 +91,32 @@ Freshly signed JPEG, PNG and AVIF fixtures on Ubuntu 24.04. In AVIF and HEIC the
 - ExifTool keeps the AVIF store while adding an Exif item to the file, so the credential's BMFF hash fails and the image reads as tampered, exactly as with JPEG and PNG. ProvenancePath hashes the image items, and what decides how they are shown (primary item, references, properties), rather than the whole `mdat` box, so it reports this as a container rewrite with the image data unchanged. A real single-image HEIC from the c2pa-rs samples keeps the same image hash after ExifTool tags it. In an animated AVIF or HEIF sequence the frames sit outside the items, so ProvenancePath hashes the whole `mdat` there, and any tag edit reads as a change to the image data.
 - Not measured: hosted image CDNs. Cloudinary, imgix and Cloudflare Images need an account. The public proxy wsrv.nl and the imgproxy container could not be reached from the machine these measurements ran on.
 
+## MP4 video, 2026-12-12
+
+A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubuntu 24.04. In MP4 the manifest store is a `uuid` box near the start of the file, and the credential's hash covers the file's boxes, including the movie box that says where each frame sits. ProvenancePath reads each track's sample tables and hashes every coded frame and audio packet in order, and separately how they are shown (codec settings, rotation, each frame's timing, the edit list), so it can tell a remux from an edit without re-encoding from a re-encode. The MP4Box rows were measured with GPAC 2.2.1 built for this machine; the scheduled run includes them only where GPAC can be installed from the runner's package archive.
+
+| Tool | Operation | MP4 | Diagnosis |
+|---|---|---|---|
+| Byte copy (control) | copy | ✅ kept | |
+| FFmpeg 6.1.1 | `-c copy` (remux) | ➖ removed | container only, frames unchanged |
+| FFmpeg 6.1.1 | `-c copy -movflags +faststart` | ➖ removed | container only, frames unchanged |
+| FFmpeg 6.1.1 | `-c copy`, fragmented MP4 | ➖ removed | container only, frames unchanged |
+| FFmpeg 6.1.1 | `-t 1 -c copy` (cut) | ➖ removed | `stripped-and-edited`: video 15 of 30 frames kept, audio 17 of 33 samples kept |
+| FFmpeg 6.1.1 | `-an -c copy` (drop audio) | ➖ removed | `stripped-and-edited`: video unchanged, audio track removed |
+| FFmpeg 6.1.1 | `-ss 0.5 -c copy`, `-itsscale 0.5`, `-display_rotation 90` (not in the matrix) | ➖ removed | `stripped-and-edited`: same frames, shown differently |
+| FFmpeg 6.1.1 | re-encode video, copy audio | ➖ removed | `stripped-and-reencoded`, audio untouched |
+| qt-faststart (FFmpeg 6.1.1) | move the movie box to the front | ⚠️ kept, now invalid | container rewrite, frames unchanged |
+| MP4Box (GPAC) 2.2.1 | `-add -new` (remux) | ➖ removed | container only, frames unchanged |
+| MP4Box (GPAC) 2.2.1 | `-inter 250` | ⚠️ kept, now invalid | container rewrite, frames unchanged |
+| MP4Box (GPAC) 2.2.1 | `-frag 500` | ➖ removed | container only, frames unchanged |
+| ExifTool 12.76 | set one tag | ⚠️ kept, now invalid | container rewrite, frames unchanged |
+| ExifTool 12.76 | `-all=` | ➖ removed | container only, frames unchanged |
+
+- **Every FFmpeg command drops the credential, even a plain `-c copy`.** FFmpeg does not copy unknown `uuid` boxes. Nothing about the frames changes, so a pipeline that only remuxes or adds fast start loses the label for no reason. Sign after the last remux.
+- **The tools that keep the store break it.** qt-faststart, MP4Box interleaving and ExifTool move the movie box or the media data and leave the manifest where it was, so the file reads as tampered although no frame changed. ProvenancePath reports these as a container rewrite with the video and audio unchanged.
+- **An edit without re-encoding is named as an edit.** ProvenancePath keeps a short hash of each frame and audio packet, so a trim with `-c copy` shows which frames were kept, and a dropped audio track shows as removed. A start trim with `-ss`, a speed change or a rotation keeps every frame but changes how they are shown, and is reported as such, not as "unchanged". New content spliced onto a cut, or audio replaced next to a cut video, reads as a re-encode. A configuration that rules out `stripped-and-reencoded` also catches `stripped-and-edited`.
+- Not measured: YouTube, Vimeo and social platforms, which need an account and transcode on upload; HLS and DASH packagers; MOV and other ISO BMFF video brands besides MP4.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
@@ -112,10 +138,12 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
 - **Converting to AVIF or HEIC drops it, whatever the encoder.** Sign the converted file with the upload as its parent ingredient.
 - **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
+- **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 
 ## Limits of this table
 
-- Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
+- Fixtures are small synthetic images, and one 2-second synthetic clip, signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
 - "Every pixel identical" compares the stored samples, the EXIF orientation and, for animations, the frame timing; a changed colour profile is reported on its own. Animated PNGs, Lab and other colour spaces that sharp converts on decode, and float samples are not compared. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
+- For MP4, a cut is recognised when the kept frames are a run of the original's, byte for byte and with the same codec settings. Tracks over 100,000 samples are still hashed, but a cut in them reads as a re-encode, and files with more than 2,000,000 samples in all are hashed as one block of media data. Files with more samples than bytes are not followed either. Timing is compared in microseconds. The first and last frame may run up to half a second (or three typical frames) longer or shorter, and an edit list may hide the first or last frame shown, because muxers write those differently for the same stream; a change that small is not reported. Rotation counts both the track's and the movie's matrix. Only video and audio tracks decide the verdict: chapter, timecode and data tracks, which muxers add and rewrite on a plain remux, are listed but not counted. Samples kept in another file (an external data reference) are not followed. When one file's tables can be read and the other's can't (for example uncompressed audio past the sample limit), the report says it can't tell whether the media changed.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.

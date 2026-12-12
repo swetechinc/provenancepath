@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import type { Cause, MediaFormat, Verdict } from "@provenancepath/core";
-import { generateFixtures, type FixtureFormat } from "@provenancepath/fixtures";
+import { generateFixtures, KNOWN_FORMATS, type FixtureFormat } from "@provenancepath/fixtures";
 import { parseConfig } from "./config.js";
 import { findImageMagick } from "./adapters.js";
 import { run } from "./runner.js";
@@ -75,6 +75,9 @@ async function version(file: string, args: string[], pattern: RegExp): Promise<s
 const ALL: FixtureFormat[] = ["jpeg", "png", "webp"];
 /** ALL plus AVIF, for tools that read AVIF (a C2PA store there is a uuid box, as in HEIC and MP4). */
 const WITH_AVIF: FixtureFormat[] = [...ALL, "avif"];
+/** WITH_AVIF plus MP4, for tools that read both images and video. */
+const WITH_MP4: FixtureFormat[] = [...WITH_AVIF, "mp4"];
+const FF = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}"];
 const cmd = (run: string[], outputExt?: string) => ({ use: "command", with: { run, ...(outputExt ? { outputExt } : {}) } });
 const PILLOW_RESIZE = "import sys;from PIL import Image;im=Image.open(sys.argv[1]);im.resize((max(1,im.width//2),max(1,im.height//2))).save(sys.argv[2])";
 
@@ -83,7 +86,7 @@ export const COMPAT_TOOLS: CompatTool[] = [
     id: "control",
     name: "Byte copy (control)",
     probe: async () => "-",
-    operations: async () => [{ id: "copy", label: "copy", formats: WITH_AVIF, step: { use: "copy" } }],
+    operations: async () => [{ id: "copy", label: "copy", formats: WITH_MP4, step: { use: "copy" } }],
   },
   {
     id: "sharp",
@@ -128,7 +131,35 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "FFmpeg",
     probe: () => version("ffmpeg", ["-version"], /ffmpeg version (\S+)/),
     operations: async () => [
-      { id: "resize", label: "scale=iw/2", formats: ALL, step: cmd(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}", "-vf", "scale=iw/2:-2", "-frames:v", "1", "{output}"]) },
+      { id: "resize", label: "scale=iw/2", formats: ALL, step: cmd([...FF, "-vf", "scale=iw/2:-2", "-frames:v", "1", "{output}"]) },
+      { id: "remux", label: "-c copy (remux)", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"]) },
+      { id: "faststart", label: "-c copy -movflags +faststart", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "+faststart", "{output}"]) },
+      {
+        id: "fragment",
+        label: "-c copy, fragmented MP4",
+        formats: ["mp4"],
+        step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "{output}"]),
+      },
+      { id: "cut", label: "-t 1 -c copy (cut)", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-t", "1", "-c", "copy", "{output}"]) },
+      { id: "drop-audio", label: "-an -c copy (drop audio)", formats: ["mp4"], step: cmd([...FF, "-an", "-c", "copy", "{output}"]) },
+      { id: "transcode", label: "re-encode video, copy audio", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy", "{output}"]) },
+    ],
+  },
+  {
+    id: "qt-faststart",
+    name: "qt-faststart",
+    // It has no version flag; it prints its usage, and ships with FFmpeg.
+    probe: async () => ((await version("qt-faststart", [], /(usage)/i)) ? ((await version("ffmpeg", ["-version"], /ffmpeg version (\S+)/)) ?? "?") : undefined),
+    operations: async () => [{ id: "faststart", label: "move moov to the front", formats: ["mp4"], step: cmd(["qt-faststart", "{input}", "{output}"]) }],
+  },
+  {
+    id: "mp4box",
+    name: "MP4Box (GPAC)",
+    probe: () => version("MP4Box", ["-version"], /GPAC version ([\w.]+)/),
+    operations: async () => [
+      { id: "remux", label: "-add -new (remux)", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-add", "{input}", "-new", "{output}"]) },
+      { id: "interleave", label: "-inter 250", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-inter", "250", "{input}", "-out", "{output}"]) },
+      { id: "fragment", label: "-frag 500", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-frag", "500", "{input}", "-out", "{output}"]) },
     ],
   },
   {
@@ -153,8 +184,8 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "ExifTool",
     probe: () => version("exiftool", ["-ver"], /^([\d.]+)/m),
     operations: async () => [
-      { id: "edit-tag", label: "set one tag", formats: WITH_AVIF, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
-      { id: "strip-all", label: "-all=", formats: WITH_AVIF, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
+      { id: "edit-tag", label: "set one tag", formats: WITH_MP4, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
+      { id: "strip-all", label: "-all=", formats: WITH_MP4, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
     ],
   },
   {
@@ -192,8 +223,10 @@ export function outcomeOf(c: CaseResult): Pick<CompatCell, "outcome" | "cause" |
     case "stripped-container-only":
     case "stripped-lossless":
     case "stripped-and-reencoded":
+    case "stripped-and-edited":
       return { outcome: "removed", ...base };
     case "carried-reencoded":
+    case "carried-edited":
     case "carried-lossless":
     case "carried-container-rewritten":
     case "carried-modified":
@@ -217,7 +250,7 @@ export interface CompatOptions {
 export async function runCompat(options: CompatOptions = {}): Promise<CompatReport> {
   const dir = await mkdtemp(join(tmpdir(), "provenancepath-compat-"));
   try {
-    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest"], ...(options.formats ? { formats: options.formats } : {}) });
+    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest"], formats: options.formats ?? KNOWN_FORMATS });
     const tools = COMPAT_TOOLS.filter((t) => !options.tools || options.tools.includes(t.id));
     const report: CompatReport = {
       schema: "provenancepath.compat/v1",
@@ -287,9 +320,9 @@ function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL):
   return words[(small ?? large ?? cells[0]!).outcome];
 }
 
-const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"]];
-/** JPEG, PNG and WebP always, AVIF when it was measured, so a run without AVIF keeps the old table. */
-const columnsOf = (r: CompatReport) => COLUMN.filter(([f]) => f !== "avif" || r.cells.some((c) => c.format === f));
+const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"], ["mp4", "MP4"]];
+/** JPEG, PNG and WebP always, AVIF and MP4 when they were measured, so a run without them keeps the old table. */
+const columnsOf = (r: CompatReport) => COLUMN.filter(([f]) => (f !== "avif" && f !== "mp4") || r.cells.some((c) => c.format === f));
 
 export function renderCompatMarkdown(r: CompatReport): string {
   const columns = columnsOf(r);

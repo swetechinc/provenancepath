@@ -1,4 +1,4 @@
-import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit } from "./types.js";
+import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit, TrackChange, TrackSummary } from "./types.js";
 
 /**
  * Explain what a pipeline step did to a Content Credential.
@@ -22,8 +22,11 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const ca = prev.carrier;
   const cb = next.carrier;
 
+  // An MP4 whose tables could be read is hashed by track; one whose tables could
+  // not is hashed by mdat. The two hashes can't be compared.
+  const sameKind = !!ca.tracks === !!cb.tracks;
   const essenceChanged =
-    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format ? ca.essenceSha256 !== cb.essenceSha256 : null;
+    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format && sameKind ? ca.essenceSha256 !== cb.essenceSha256 : null;
   const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
   const profileNote = profileChanged ? ` It also ${!next.pixels?.icc ? "removed" : !prev.pixels?.icc ? "added" : "changed"} the colour profile, so the picture may display differently.` : "";
@@ -31,7 +34,22 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
   const structuralChanges = diffStructure(ca.structure, cb.structure);
-
+  const trackChanges = ca.tracks && cb.tracks && ca.format === cb.format ? compareTracks(ca.tracks, cb.tracks) : undefined;
+  const isVideo = ca.format === "mp4" && cb.format === "mp4";
+  const media = isVideo ? "video and audio" : "image data";
+  // An edit without re-encoding: every track kept as it was, cut to a run of its
+  // own samples, shown differently, dropped or added, and at least one kept.
+  // Only video and audio count where there are any: muxers add and drop chapter,
+  // timecode and data tracks on a plain remux.
+  const av = trackChanges?.filter((t) => t.kind === "video" || t.kind === "audio");
+  const counted = av?.length ? av : trackChanges;
+  const edited =
+    !!counted &&
+    counted.some((t) => t.change !== "same") &&
+    counted.some((t) => t.change === "same" || t.change === "cut" || t.change === "presentation") &&
+    counted.every((t) => t.change !== "changed");
+  // One side's sample tables could be read and the other's could not, so whether the media changed is unknown.
+  const unknownVideo = isVideo && essenceChanged === null;
   const base = {
     from: prev.step,
     to: next.step,
@@ -41,6 +59,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     storeChanged,
     structuralChanges,
     ...(formatChanged ? { formatChanged } : {}),
+    ...(trackChanges ? { trackChanges } : {}),
   };
   const out = (cause: Cause, severity: Severity, summary: string, remediation?: string): Diagnosis => ({
     ...base,
@@ -77,8 +96,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" removed the C2PA carrier without changing the coded image data.${profileNote}`,
-        "The coded image data is byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.",
+        `"${next.step}" removed the C2PA carrier without changing the coded ${media}.${profileNote}`,
+        `The coded ${media} ${isVideo ? "are" : "is"} byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.`,
       );
     }
     const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";
@@ -91,11 +110,23 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "The pixels are identical, so this is a lossless optimizer or converter. Configure it to keep the C2PA carrier if it can; otherwise run it before signing, or sign its output with the input as a parent ingredient.",
       );
     }
+    if (edited) {
+      return out(
+        "stripped-and-edited",
+        "error",
+        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) and dropped the credential.`,
+        "A cut, a retimed or rotated track, or a dropped track makes a new asset. Sign the output with the input attached as a parent ingredient (c2pa.opened plus c2pa.edited), or keep and serve the original alongside it.",
+      );
+    }
     return out(
       "stripped-and-reencoded",
       "error",
-      `"${next.step}" re-encoded the image${conv} and dropped the credential.`,
-      "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
+      unknownVideo
+        ? `"${next.step}" rewrote the video file and dropped the credential. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
+        : `"${next.step}" re-encoded the ${isVideo ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
+      isVideo
+        ? "A re-encoded video needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.transcoded or c2pa.edited), or keep and serve the original alongside it."
+        : "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
     );
   }
 
@@ -143,8 +174,10 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "carried-container-rewritten",
         "error",
-        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.${profileNote}`,
-        "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
+        `"${next.step}" kept the manifest and the ${media}, but rewrote the container${where}, so the ${isVideo ? "content hash" : "data hash"} no longer lines up. The credential now reads as tampered.${profileNote}`,
+        isVideo
+          ? "Run fast-start, interleaving and tag edits before signing, not after, or re-sign the output with the input as a parent ingredient. Moving the movie box or media data changes what the content hash covers."
+          : "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
       );
     }
     if (pixelsChanged === false) {
@@ -155,10 +188,20 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "Run lossless optimizers before signing, not after. Otherwise remove the stale manifest and sign the optimized file with the input as a parent ingredient.",
       );
     }
+    if (edited) {
+      return out(
+        "carried-edited",
+        "error",
+        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) but kept the old manifest, which describes the original. The credential now reads as tampered.`,
+        "Remove the stale manifest from the edited file and sign a new one with the input as a parent ingredient (c2pa.opened plus c2pa.edited).",
+      );
+    }
     return out(
       "carried-reencoded",
       "error",
-      `"${next.step}" changed the coded image data (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
+      unknownVideo
+        ? `"${next.step}" rewrote the video file but kept the old manifest unchanged, so the credential now reads as tampered. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
+        : `"${next.step}" changed the coded ${media}${trackNote(trackChanges)} (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
       "Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, or serve the original file where provenance matters.",
     );
   }
@@ -176,6 +219,101 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     `"${next.step}" changed the manifest bytes themselves and the credential no longer validates.`,
     "Check whether this step edits or re-serializes JUMBF/XMP metadata, and exclude the C2PA carrier from that processing.",
   );
+}
+
+/**
+ * Match tracks by their sample hashes first (a remux may renumber them), then
+ * pair the rest by kind in order and say what changed.
+ */
+export function compareTracks(before: TrackSummary[], after: TrackSummary[]): TrackChange[] {
+  const found = new Map<TrackSummary, TrackChange>();
+  const right = [...after];
+  const take = (match: (b: TrackSummary, a: TrackSummary) => boolean, c: (b: TrackSummary, a: TrackSummary) => TrackChange["change"]) => {
+    for (const b of before) {
+      if (found.has(b)) continue;
+      const i = right.findIndex((a) => a.kind === b.kind && match(b, a));
+      if (i < 0) continue;
+      const [a] = right.splice(i, 1);
+      found.set(b, { kind: b.kind, change: c(b, a!), codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
+    }
+  };
+  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation, () => "same");
+  take((b, a) => a.sha256 === b.sha256, () => "presentation");
+  take((b, a) => isCut(b, a), () => "cut");
+  take(() => true, () => "changed");
+  // In the input's track order, then any new tracks.
+  return [
+    ...before.map((b) => found.get(b) ?? { kind: b.kind, change: "removed" as const, codec: { from: b.codec }, samples: { from: b.samples } }),
+    ...right.map((a) => ({ kind: a.kind, change: "added" as const, codec: { to: a.codec }, samples: { to: a.samples } })),
+  ];
+}
+
+/** Hex characters per sample in TrackSummary.sampleHashes. */
+const SAMPLE_HASH = 8;
+
+/**
+ * Whether `after` holds a run of `before`'s samples, in order and byte for
+ * byte, with the same codec settings: a trim without re-encoding.
+ */
+function isCut(before: TrackSummary, after: TrackSummary): boolean {
+  const whole = before.sampleHashes;
+  const part = after.sampleHashes;
+  if (!whole || !part || before.codec !== after.codec || before.setup !== after.setup) return false;
+  if (part.length === 0 || part.length >= whole.length) return false;
+  for (let i = whole.indexOf(part); i >= 0; i = whole.indexOf(part, i + 1)) if (i % SAMPLE_HASH === 0) return true;
+  return false;
+}
+
+function describeEdit(changes: TrackChange[]): string {
+  return changes
+    .map((t) => {
+      const unit = t.kind === "video" ? "frames" : "samples";
+      switch (t.change) {
+        case "cut":
+          return `${t.kind}: ${t.samples.to ?? 0} of ${t.samples.from ?? 0} ${unit} kept`;
+        case "presentation":
+          return `${t.kind}: same ${unit}, shown differently (timing, rotation, crop or edit list)`;
+        case "same":
+          return `${t.kind} unchanged`;
+        case "removed":
+          return `${t.kind} track removed`;
+        case "added":
+          return `${t.kind} track added`;
+        default:
+          return `${t.kind} changed`;
+      }
+    })
+    .join(", ");
+}
+
+/** One short line per diagnosis: "video cut 10 → 7 (avc1), audio same (mp4a)". */
+export function formatTrackChanges(changes: TrackChange[]): string {
+  return changes
+    .map((t) => {
+      const codec = t.codec.from && t.codec.to && t.codec.from !== t.codec.to ? ` (${t.codec.from} → ${t.codec.to})` : ` (${t.codec.from ?? t.codec.to})`;
+      const n = t.samples.from !== undefined && t.samples.to !== undefined && t.samples.from !== t.samples.to ? ` ${t.samples.from} → ${t.samples.to}` : "";
+      return `${t.kind} ${t.change === "presentation" ? "shown differently" : t.change}${n}${codec}`;
+    })
+    .join(", ");
+}
+
+/** What the essence hash covers, in words, for a diagnosis line. */
+export function essenceNoun(d: Diagnosis): string {
+  return d.trackChanges ? "video and audio" : "image data";
+}
+
+/** For a re-encode: name the tracks that came through untouched or went missing. */
+function trackNote(changes: TrackChange[] | undefined): string {
+  if (!changes) return "";
+  const kept = changes.filter((t) => t.change === "same").map((t) => t.kind);
+  const gone = changes.filter((t) => t.change === "removed").map((t) => t.kind);
+  const codec = changes.find((t) => t.change === "changed" && t.codec.from && t.codec.to && t.codec.from !== t.codec.to);
+  const notes = [
+    codec ? `${codec.kind} ${codec.codec.from} to ${codec.codec.to}` : "",
+    kept.length ? `${kept.join(" and ")} untouched` : "",
+    gone.length ? `${gone.join(" and ")} removed` : "",
+  ].filter(Boolean);
+  return notes.length ? ` (${notes.join("; ")})` : "";
 }
 
 /**

@@ -196,13 +196,16 @@ export function evaluateExpectations(expectations: Expectation[], ctx: Expectati
 }
 
 /**
- * The lossless causes split off from the re-encode causes in 0.1. Before that,
- * a lossless optimizer was reported as a re-encode, so a config that rules out
- * the re-encode cause also rules out its lossless kind and keeps catching it.
+ * Causes split off from the re-encode causes: the lossless kinds in 0.1 and the
+ * video cuts in Round 10. Before that, both were reported as a re-encode, so a
+ * config that rules out the re-encode cause also rules out its narrower kinds
+ * and keeps catching them.
  */
 const REFINES: Readonly<Record<string, string>> = {
   "carried-lossless": "carried-reencoded",
   "stripped-lossless": "stripped-and-reencoded",
+  "carried-edited": "carried-reencoded",
+  "stripped-and-edited": "stripped-and-reencoded",
 };
 
 function excludes(causeNot: readonly string[], cause: string): boolean {

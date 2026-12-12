@@ -1,8 +1,8 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, formatHistory } from "@provenancepath/core";
-import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
+import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
+import { ALL_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
@@ -25,10 +25,10 @@ Usage:
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
   provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
-  provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
+  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
-  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp] [--json <file>] [--markdown <file>]
-      Measure what each image tool installed here does to a credential.
+  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4] [--json <file>] [--markdown <file>]
+      Measure what each image and video tool installed here does to a credential.
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
@@ -122,6 +122,7 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     }
   }
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
+  if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} samples`).join("; ")}`);
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
   if (v.timestamp) {
@@ -189,7 +190,8 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
     io.stdout(`what       ${d.summary}\n`);
     if (d.remediation) io.stdout(`fix        ${d.remediation}\n`);
     const facts = [
-      d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.essenceChanged === null ? null : `${essenceNoun(d)} ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.trackChanges?.length ? `tracks: ${formatTrackChanges(d.trackChanges)}` : null,
       d.pixelsChanged == null ? null : `decoded pixels ${d.pixelsChanged ? "changed" : "identical"}`,
       d.profileChanged ? "colour profile changed" : null,
       d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
@@ -214,9 +216,9 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   const outDir = resolve(io.cwd, positionals[0] ?? "fixtures");
   const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
   const cases = values.cases?.split(",").map((s) => s.trim()) as FixtureCase[] | undefined;
-  const badF = formats?.filter((f) => !ALL_FORMATS.includes(f)) ?? [];
+  const badF = formats?.filter((f) => !KNOWN_FORMATS.includes(f)) ?? [];
   const badC = cases?.filter((c) => !ALL_CASES.includes(c)) ?? [];
-  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${ALL_FORMATS.join(", ")})`);
+  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${KNOWN_FORMATS.join(", ")})`);
   if (badC.length) return fail(io, `unknown case: ${badC.join(", ")} (use ${ALL_CASES.join(", ")})`);
   const seed = values.seed ? Number(values.seed) : undefined;
   if (seed !== undefined && !Number.isInteger(seed)) return fail(io, "--seed must be an integer");
@@ -235,8 +237,8 @@ async function cmdCompat(args: string[], io: Io): Promise<number> {
   const badT = tools?.filter((t) => !ids.includes(t)) ?? [];
   if (badT.length) return fail(io, `unknown tool: ${badT.join(", ")} (use ${ids.join(", ")})`);
   const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
-  const badF = formats?.filter((f) => !ALL_FORMATS.includes(f)) ?? [];
-  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${ALL_FORMATS.join(", ")})`);
+  const badF = formats?.filter((f) => !KNOWN_FORMATS.includes(f)) ?? [];
+  if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${KNOWN_FORMATS.join(", ")})`);
   const report = await runCompat({ ...(tools ? { tools } : {}), ...(formats ? { formats } : {}) });
   io.stdout(renderCompatTerminal(report));
   for (const [file, body] of [

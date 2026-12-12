@@ -165,11 +165,38 @@ export interface StructureUnit {
   xmp?: boolean;
 }
 
+/** One MP4 track, summarised by its coded samples. */
+export interface TrackSummary {
+  id: number;
+  kind: "video" | "audio" | "text" | "other";
+  /** The handler type from hdlr, such as vide or soun. */
+  handler: string;
+  /** The sample entry type from stsd, such as avc1, hvc1 or mp4a. */
+  codec: string;
+  samples: number;
+  /** Hash of every sample's bytes in decode order. */
+  sha256: string;
+  /**
+   * Hash of how the samples are decoded and shown: codec settings (stsd, with
+   * encoder names and bitrate boxes left out), rotation, enabled flag, each
+   * sample's timing and the edit list. Same samples with a different
+   * presentation means a speed change, rotation, crop or trim without re-encoding.
+   */
+  presentation?: string;
+  /** Hash of the presentation without timing and edit list, which a cut changes. */
+  setup?: string;
+  /**
+   * A short hash of each sample, concatenated, for tracks up to 100,000 samples.
+   * Not enumerable, so JSON reports leave it out.
+   */
+  sampleHashes?: string;
+}
+
 export interface CarrierReport {
   format: MediaFormat;
   size: number;
   fileSha256: string;
-  /** Hash of the coded image data only (scan data, IDAT, VP8 chunks), so container-only edits can be told apart from re-encodes. */
+  /** Hash of the coded image data only (scan data, IDAT, VP8 chunks; an MP4's track samples), so container-only edits can be told apart from re-encodes. */
   essenceSha256: string | null;
   wellFormed: boolean;
   problems: string[];
@@ -180,6 +207,8 @@ export interface CarrierReport {
    */
   limited?: string;
   structure: StructureUnit[];
+  /** MP4: each track's coded samples. The essence hash then covers these, not mdat. */
+  tracks?: TrackSummary[];
   c2pa: {
     present: boolean;
     /** Byte ranges that hold the store. A JPEG store can span many APP11 segments. */
@@ -234,9 +263,11 @@ export type Cause =
   | "stripped-container-only" // carrier removed, coded image data identical
   | "stripped-lossless" // carrier removed, image re-compressed but the decoded pixels are identical
   | "stripped-and-reencoded" // carrier removed, image re-encoded or transformed
+  | "stripped-and-edited" // carrier removed, video edited without re-encoding (frames cut, a track dropped or added, or shown differently)
   | "carried-container-rewritten" // manifest bytes kept, image data identical, but bytes moved: data hash broke
   | "carried-lossless" // manifest bytes kept, image re-compressed with identical pixels: still reads as tampered
   | "carried-reencoded" // manifest bytes kept, image re-encoded: credential now reads as tampered
+  | "carried-edited" // manifest bytes kept, video edited without re-encoding: credential now reads as tampered
   | "carried-modified" // manifest bytes themselves changed and no longer validate
   | "re-signed" // new manifest that keeps the previous one as an ingredient
   | "replaced" // a different credential with no link to the previous one
@@ -268,4 +299,19 @@ export interface Diagnosis {
   profileChanged: boolean | null;
   storeChanged: boolean | null;
   structuralChanges: StructuralChange[];
+  /** MP4: what happened to each track, when both sides' samples could be read. */
+  trackChanges?: TrackChange[];
+}
+
+export interface TrackChange {
+  kind: TrackSummary["kind"];
+  /**
+   * same: every sample and its presentation identical. presentation: the same
+   * samples, shown differently (timing, rotation, codec settings, edit list).
+   * cut: a run of the input's samples, not re-encoded. changed: different
+   * samples (re-encoded or replaced). removed, added: a track gone or new.
+   */
+  change: "same" | "presentation" | "cut" | "changed" | "removed" | "added";
+  codec: { from?: string; to?: string };
+  samples: { from?: number; to?: number };
 }

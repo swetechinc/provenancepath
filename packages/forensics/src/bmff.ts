@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { CarrierReport, MediaFormat, StructureUnit } from "@provenancepath/core";
 import { sha256Hex } from "@provenancepath/core";
 import { inspectStore } from "./jumbf.js";
+import { mp4Tracks, shiftMp4Offsets, tracksEssence } from "./mp4.js";
 import { provenanceFromXmp } from "./xmp.js";
 
 /**
@@ -113,6 +114,9 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
   // or a movie (a moov box), the frames are track samples the items don't cover.
   const meta = boxes.find((b) => b.type === "meta");
   const itemEssence = meta && !boxes.some((b) => b.type === "moov") ? imageItemsHash(buf, meta) : undefined;
+  // A movie's samples are found through its sample tables, so a remux or a move
+  // of the movie box is not mistaken for a re-encode.
+  const tracks = format === "mp4" ? mp4Tracks(buf) : undefined;
   if (boxes[0]?.type !== "ftyp") problems.push("the file does not start with an ftyp box");
   if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
   const store = stores[0];
@@ -120,10 +124,11 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
     format,
     size: buf.length,
     fileSha256: sha256Hex(buf),
-    essenceSha256: itemEssence ?? (essenceSeen ? essence.digest("hex") : null),
+    essenceSha256: tracks ? tracksEssence(tracks) : (itemEssence ?? (essenceSeen ? essence.digest("hex") : null)),
     wellFormed: problems.length === 0,
     problems,
     structure,
+    ...(tracks ? { tracks } : {}),
     c2pa: {
       present: !!store,
       ranges: store ? [{ offset: store.box.offset, length: store.box.length }] : [],
@@ -145,25 +150,22 @@ export function extractBmffStore(buf: Uint8Array): Uint8Array | undefined {
 
 /**
  * Remove the C2PA uuid box. HEIF and AVIF locate image data with absolute
- * offsets in the `iloc` box, so every offset past the box is shifted to match.
- * MP4 sample tables (stco/co64) are not rewritten here: when media data follows
- * the box in a file with a movie box, an error is thrown rather than producing
- * a silently corrupt file.
+ * offsets in the `iloc` box, and MP4 with absolute chunk offsets (stco, co64)
+ * and fragment base offsets, so every offset past the box is shifted to match.
  */
 export function stripBmff(buf: Uint8Array): Uint8Array {
   const { boxes } = parseBmff(buf);
   const target = boxes.find((b) => b.usertype === C2PA_BOX_UUID);
   if (!target) return new Uint8Array(buf);
   const out = new Uint8Array(buf);
-  // Any media data after the box moves back when it is removed. HEIF/AVIF item
-  // offsets (iloc) are shifted to match; MP4 sample offsets (stco/co64) are not.
+  // Any media data after the box moves back when it is removed, so the
+  // absolute offsets that point at it are shifted to match.
   const mdatAfter = boxes.some((b) => b.type === "mdat" && b.offset > target.offset);
-  if (mdatAfter && boxes.some((b) => b.type === "moov")) {
-    throw new Error("the C2PA box sits before media data whose offsets are in the movie box (stco/co64); removing it would corrupt the file");
-  }
   const meta = boxes.find((b) => b.type === "meta");
+  const movie = boxes.some((b) => b.type === "moov" || b.type === "moof");
+  if (movie) shiftMp4Offsets(out, target.offset + target.length, target.length);
   if (meta) shiftIloc(out, meta, target.offset + target.length, target.length);
-  else if (mdatAfter) throw new Error("the C2PA box sits before media data and this file has no iloc box to update; removing it would corrupt the file");
+  else if (mdatAfter && !movie) throw new Error("the C2PA box sits before media data and this file has no iloc box to update; removing it would corrupt the file");
   return Buffer.concat([out.subarray(0, target.offset), out.subarray(target.offset + target.length)]);
 }
 
