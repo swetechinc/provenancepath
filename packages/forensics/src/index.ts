@@ -4,6 +4,7 @@ import { extractJpegStore, inspectJpeg, stripJpeg, tamperJpeg } from "./jpeg.js"
 import { extractPngStore, inspectPng, stripPng, tamperPng } from "./png.js";
 import { extractWebpStore, inspectWebp, stripWebp, tamperWebp } from "./webp.js";
 import { extractBmffStore, inspectBmff, stripBmff, tamperBmff } from "./bmff.js";
+import { extractFlacStore, extractMp3Store, extractWavStore, inspectFlac, inspectMp3, inspectWav, stripFlac, stripMp3, stripWav, tamperFlac, tamperMp3, tamperWav } from "./audio.js";
 
 export * from "./jumbf.js";
 import { inspectStore } from "./jumbf.js";
@@ -14,6 +15,8 @@ export { mp4Tracks, tracksEssence, mediaTracks, shiftMp4Offsets, MAX_SAMPLE_HASH
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
 export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replaceWebpEssence } from "./webp.js";
+export { trimAudio, MAX_AUDIO_HASHES, inspectMp3, inspectWav, inspectFlac, extractMp3Store, extractWavStore, extractFlacStore, stripMp3, stripWav, stripFlac, tamperMp3, tamperWav, tamperFlac } from "./audio.js";
+export { parseId3, leadingId3, type Id3Tag, type Id3Frame } from "./id3.js";
 export { parseBmff, inspectBmff, stripBmff, extractBmffStore, tamperBmff, replaceBmffEssence, ilocExtents, itemTypes, shiftIloc } from "./bmff.js";
 
 const C2PA_STORE_UUID = Uint8Array.from([0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71]);
@@ -44,7 +47,14 @@ export function inspect(bytes: Uint8Array): CarrierReport {
     case "heic":
     case "mp4":
     case "mov":
+    case "m4a":
       return withManifestHashes(inspectBmff(bytes, format));
+    case "mp3":
+      return withManifestHashes(inspectMp3(bytes));
+    case "wav":
+      return withManifestHashes(inspectWav(bytes));
+    case "flac":
+      return withManifestHashes(inspectFlac(bytes));
     case "gif":
     case "tiff":
     case "svg":
@@ -88,7 +98,14 @@ export function extractStore(bytes: Uint8Array): Uint8Array | undefined {
     case "heic":
     case "mp4":
     case "mov":
+    case "m4a":
       return extractBmffStore(bytes);
+    case "mp3":
+      return extractMp3Store(bytes);
+    case "wav":
+      return extractWavStore(bytes);
+    case "flac":
+      return extractFlacStore(bytes);
     default:
       return undefined;
   }
@@ -107,13 +124,20 @@ export function stripC2pa(bytes: Uint8Array): Uint8Array {
     case "heic":
     case "mp4":
     case "mov":
+    case "m4a":
       return stripBmff(bytes);
+    case "mp3":
+      return stripMp3(bytes);
+    case "wav":
+      return stripWav(bytes);
+    case "flac":
+      return stripFlac(bytes);
     default:
       throw new Error("unsupported format");
   }
 }
 
-/** Flip one bit of coded image data while keeping the container well formed. */
+/** Flip one bit of coded image, video or audio data while keeping the container well formed. */
 export function tamperEssence(bytes: Uint8Array): Uint8Array {
   switch (sniffFormat(bytes)) {
     case "jpeg":
@@ -126,7 +150,14 @@ export function tamperEssence(bytes: Uint8Array): Uint8Array {
     case "heic":
     case "mp4":
     case "mov":
+    case "m4a":
       return tamperBmff(bytes);
+    case "mp3":
+      return tamperMp3(bytes);
+    case "wav":
+      return tamperWav(bytes);
+    case "flac":
+      return tamperFlac(bytes);
     default:
       throw new Error("unsupported format");
   }

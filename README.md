@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, video packaged for HLS and DASH streaming, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -192,9 +192,9 @@ Other commands:
 ```sh
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
-provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats jpeg,png,webp,avif,mp4,mov adds video)
+provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats adds mp4,mov video and mp3,wav,flac,m4a audio)
 provenancepath init                                    # a starter provenancepath.yml
-provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
+provenancepath compat --markdown compat.md             # what each installed image, video and audio tool does to a credential
 ```
 
 When a credential builds on earlier ones, `inspect` and the HTML report show its history: each manifest from the newest back to the original, who signed it, with what tool, and what it says was done. Google's C2PA 2.2 sample, for example, is a transcode of an AI image that was itself made from an earlier AI image, four manifests deep.
@@ -259,6 +259,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 
 - Formats: JPEG, PNG, WebP, AVIF, MP4 and QuickTime MOV are tested end to end, with fixtures (`fixtures --formats mp4,mov` for a signed 2-second clip, and a signed fragmented MP4); the tool matrix includes AVIF and HEIC encoders, FFmpeg, qt-faststart, MP4Box and HLS and DASH packaging. HEIC is verified and inspected, and its C2PA box can be stripped or tampered when the file keeps its offsets in `iloc`. GIF, TIFF and SVG are verified by the engine but not taken apart.
 - Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams. Streams signed segment by segment are checked against their Merkle tree (`c2pa.hash.bmff` v2 and v3 with `merkle` maps, tested with `c2patool` 0.29.1 for HLS and DASH); fixed and variable block sizes inside one segment are refused with a reason.
+- Audio: MP3, WAV, FLAC and M4A are tested end to end, with fixtures (`fixtures --formats mp3,wav,flac,m4a`) and audio tools in the tool matrix (FFmpeg, SoX, LAME, id3v2, eyeD3, Mutagen, MP3Gain, the FLAC tools, MP4Box, ExifTool). The audio is hashed apart from its tags (MPEG frames, the PCM data in 10 ms blocks, FLAC frames, M4A samples), so a tag edit, a cut without re-encoding and a re-encode read differently. A WAV cut is recognised when it starts on a 10 ms boundary, and the last part-block of a cut is not compared, so a change in its final 10 ms goes unseen. Cuts are named for audio up to about two and a half hours of WAV or seven hours of MP3; longer files read a cut as a change. Ogg, Opus and AIFF are not covered: the C2PA engine used here does not sign them.
 - A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.

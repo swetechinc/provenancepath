@@ -17,7 +17,7 @@ export interface Io {
 export const EXIT = { ok: 0, failed: 1, usage: 2 } as const;
 
 const HELP = `provenancepath ${TOOL.version}
-Test what your image and video pipeline does to C2PA Content Credentials.
+Test what your image, video and audio pipeline does to C2PA Content Credentials.
 
 Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
@@ -27,10 +27,10 @@ Usage:
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
       A file may be an HLS playlist (.m3u8) or DASH manifest (.mpd): the stream is read from its folder,
       and a stream signed segment by segment is checked segment by segment.
-  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov] [--cases <list>] [--seed <n>]
+  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
-  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov] [--json <file>] [--markdown <file>]
-      Measure what each image and video tool installed here does to a credential.
+  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
+      Measure what each image, video and audio tool installed here does to a credential.
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.

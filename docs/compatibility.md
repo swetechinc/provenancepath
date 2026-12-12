@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-What common image tools do to a C2PA Content Credential, measured with the reference engine (c2pa-rs) on freshly signed fixtures. Each operation runs on a small manifest store and on one larger than a single JPEG segment (> 64 KB), because tools handle the two differently.
+What common image, video and audio tools do to a C2PA Content Credential, measured with the reference engine (c2pa-rs) on freshly signed fixtures. Each operation runs on a small manifest store and on one larger than a single JPEG segment (> 64 KB), because tools handle the two differently.
 
 Run it on your own machine to see what your installed versions do:
 
@@ -161,6 +161,39 @@ Two 2-second clips, one cut into fMP4 HLS by FFmpeg 6.1.1 and one into DASH by M
 - **`c2patool` numbers segments by file name.** `--fragments_glob "seg_*.m4s"` signs seg_10 before seg_2, so a stream of 11 or more segments named `seg_%d` is signed in an order no player uses, and ProvenancePath reports it out of order. Zero-pad the names (`seg_%05d.m4s`), as the example does.
 - **Signing a packaged stream with `c2patool -p <source>` keeps the history.** Leave `c2pa.opened` out of the manifest: with a parent ingredient `c2patool` adds it and links it to the parent, while an opened action written by hand is not linked and makes the manifest invalid (`assertion.action.ingredientMismatch`).
 
+## Audio, 2026-12-12
+
+Freshly signed 2-second MP3, WAV, FLAC and M4A files (`fixtures --formats mp3,wav,flac,m4a`) on Ubuntu 24.04, signed and verified with c2pa-rs via @contentauth/c2pa-node 0.12.3. C2PA keeps the manifest store in an ID3v2 `GEOB` frame for MP3, in an ID3v2 tag the signer puts in front of `fLaC` for FLAC, in a `C2PA` chunk for WAV, and in a `uuid` box for M4A. For MP3, FLAC and WAV the credential's hash covers every byte of the file except the store itself, tags included. ProvenancePath hashes the audio apart from the tags: each MPEG frame (leaving out the Xing or Info frame, whose encoder delay and padding count as how the audio is played), each FLAC frame (found by its checksum), the WAV PCM data in 10 ms blocks, and each M4A sample.
+
+| Tool | Operation | MP3 | WAV | FLAC | M4A | Diagnosis |
+|---|---|---|---|---|---|---|
+| Byte copy (control) | copy | ✅ kept | ✅ kept | ✅ kept | ✅ kept | |
+| FFmpeg 6.1.1 | `-c copy` (remux) | ➖ removed | ➖ removed | ➖ removed | ➖ removed | container only, audio unchanged |
+| FFmpeg 6.1.1 | `-t 1 -c copy` (cut) | ➖ removed | ➖ removed | ➖ removed | ➖ removed | `stripped-and-edited`: the first half of the frames kept |
+| FFmpeg 6.1.1 | to MP3 (libmp3lame) | ➖ removed | ➖ removed | ➖ removed | ➖ removed | `stripped-and-reencoded` |
+| SoX 14.4.2 | read and write | ➖ removed | ➖ removed | ➖ removed | · | WAV: container only; MP3 and FLAC: re-encoded |
+| SoX 14.4.2 | `trim 0 1` | ➖ removed | ➖ removed | ➖ removed | · | WAV: a cut; MP3 and FLAC: re-encoded |
+| LAME 3.100 | `--mp3input` re-encode | ⚠️ kept, now invalid | · | · | · | `carried-reencoded`: the old manifest copied onto new audio |
+| id3v2 0.1.12 | `-t` (set title) | ➖ removed | · | · | · | container only: it rewrites the tag as ID3v2.3 without the `GEOB` frame |
+| eyeD3 0.9.7 | `--title` | ⚠️ kept, now invalid | · | · | · | tags rewritten, audio unchanged |
+| Mutagen 1.48.1 | set the title | ⚠️ kept, now invalid | · | ⚠️ kept, now invalid | ⚠️ kept, now invalid | tags rewritten, audio unchanged |
+| MP3Gain 1.6.2 | `-r` (apply track gain) | ⚠️ kept, now invalid | · | · | · | `carried-reencoded`: the gain field of every frame changes |
+| MP3Gain 1.6.2 | `-s i` (write gain tags only) | ⚠️ kept, now invalid | · | · | · | tags rewritten, audio unchanged |
+| FLAC 1.4.3 | `metaflac --set-tag` | · | · | ⚠️ kept, now invalid | · | tags rewritten, audio unchanged |
+| FLAC 1.4.3 | `flac -8` (re-encode) | · | · | ❌ error | · | `flac` refuses a file that starts with an ID3 tag |
+| MP4Box (GPAC) 2.2.1 | `-add -new` (remux) | · | · | · | ➖ removed | container only, audio unchanged |
+| MP4Box (GPAC) 2.2.1 | `-inter 250` | · | · | · | ⚠️ kept, now invalid | container rewrite, audio unchanged |
+| ExifTool 12.76 | set one tag | ❌ error | ❌ error | ❌ error | ⚠️ kept, now invalid | ExifTool does not write MP3, WAV or FLAC |
+| ExifTool 12.76 | `-all=` | ❌ error | ❌ error | ❌ error | ➖ removed | |
+
+Large stores (> 64 KB) gave the same results. Not in the matrix: Ogg Vorbis and Opus, and AIFF, which the C2PA engine used here does not sign.
+
+- **Every tag editor that keeps the credential breaks it.** eyeD3, Mutagen, MP3Gain's tag mode, `metaflac` and ExifTool on M4A keep the store but change bytes its hash covers, so a title change makes a correctly labelled file read as tampered. ProvenancePath reports these as `carried-container-rewritten` with the audio unchanged, and says to edit tags before signing. This is the audio form of the image lesson: metadata tools are the dangerous ones.
+- **A re-encode can carry the old manifest along.** LAME copies the ID3 tag, `GEOB` frame included, onto the newly encoded audio, so its output claims a history it no longer has. MP3Gain's `-r` changes the gain field in every frame and keeps the tag the same way. Both read as `carried-reencoded`.
+- **FFmpeg and SoX drop the credential on any write,** even a plain copy, as they do for video. id3v2 drops it too: it rewrites the tag as ID3v2.3 and leaves the `GEOB` frame out.
+- **A signed FLAC file is not a plain FLAC file.** The signer puts an ID3 tag in front of `fLaC`; FFmpeg, SoX and Mutagen read it, but the reference `flac` encoder refuses it as input. Test the FLAC tools your pipeline uses on signed files before relying on them.
+- **A cut without re-encoding is named as a cut,** for MP3, FLAC and M4A frame by frame, and for WAV when it starts on a 10 ms boundary (it may end anywhere; the final part-block is not compared). FFmpeg's `-t` and SoX's `trim` on WAV both read as cuts.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
@@ -183,6 +216,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **Converting to AVIF or HEIC drops it, whatever the encoder.** Sign the converted file with the upload as its parent ingredient.
 - **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
 - **Streaming packagers drop it, and signing the source does not help.** FFmpeg HLS and MP4Box DASH write no C2PA box. Sign the packaged stream segment by segment with the source as its parent ingredient (`c2patool -p`, see [examples/signed-stream](../examples/signed-stream)), and test it with a `package` step. Check that players and CDNs serve every signed segment, in order: the C2PA library does not.
+- **Audio tag editors break the credential they keep.** eyeD3, Mutagen, `metaflac` and MP3Gain change bytes the manifest's hash covers, and LAME copies the old manifest onto re-encoded audio. Edit tags before signing, and sign a re-encode or a cut as a new asset with the original as its parent ingredient.
 - **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 

@@ -103,7 +103,7 @@ describe("format sniffing", () => {
   it("lets the major brand decide, leaves audio out and tells QuickTime apart", () => {
     expect(sniffFormat(ftypOf("heic", "avif"))).toBe("heic");
     expect(sniffFormat(ftypOf("mif1", "avif"))).toBe("avif");
-    expect(sniffFormat(ftypOf("M4A ", "M4A "))).toBe("unknown");
+    expect(sniffFormat(ftypOf("M4A ", "M4A "))).toBe("m4a");
     expect(sniffFormat(ftypOf("qt  ", "qt  "))).toBe("mov");
     expect(sniffFormat(ftypOf("isom", "iso2", "mp41"))).toBe("mp4");
   });

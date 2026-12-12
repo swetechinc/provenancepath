@@ -65,7 +65,7 @@ export interface Adapter {
   run(input: StepInput, signal?: AbortSignal): Promise<StepOutput>;
 }
 
-const EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", mov: "mov", unknown: "bin" };
+const EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", mov: "mov", m4a: "m4a", mp3: "mp3", wav: "wav", flac: "flac", unknown: "bin" };
 
 export class StepError extends Error {
   constructor(
