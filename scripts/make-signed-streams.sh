@@ -59,6 +59,8 @@ ff -i clip.mp4 -map 0 -c copy -f hls -hls_segment_type fmp4 -hls_time 0.5 -hls_p
   -hls_fmp4_init_filename init.mp4 -hls_segment_filename raw/hls/seg_%d.m4s raw/hls/index.m3u8
 MP4Box -quiet -dash 500 -rap -segment-name seg_ -out raw/dash/manifest.mpd clip.mp4
 
+# c2patool numbers segments in file name order. Four segments sort the same either
+# way; a longer stream needs zero-padded names (see examples/signed-stream).
 sign() { # <dir> <init> <glob>
   c2patool -m manifest.json -o "signed/$1" "raw/$1/$2" fragment --fragments_glob "$3" >/dev/null
   # c2patool writes the signed files under the input's own directory path.

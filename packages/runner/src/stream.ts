@@ -73,7 +73,7 @@ class Files {
     }
     const rel = relative(this.root, real);
     if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
-      throw new StreamError(`${relative(this.dir, file)} leads outside the packager's output`);
+      throw new StreamError(`${relative(this.dir, file)} leads outside the stream's folder`);
     const st = await lstat(real);
     if (!st.isFile()) throw new StreamError(`${relative(this.dir, file)} is not a regular file`);
     return { real, size: st.size };
@@ -89,7 +89,7 @@ class Files {
   /** The bytes of a piece; `budget` is checked against the piece's length before anything is read. */
   async piece(p: Piece, playlist: string, budget: (n: number) => void): Promise<Uint8Array> {
     const f = await this.find(p.file);
-    if (!f) throw new StreamError(`${relative(this.dir, p.file)} is listed in ${playlist} but was not written`);
+    if (!f) throw new StreamError(`${relative(this.dir, p.file)} is listed in ${playlist} but is not there`);
     const offset = p.offset ?? 0;
     const length = p.length ?? f.size - offset;
     if (offset + length > f.size) throw new StreamError(`a byte range in ${playlist} runs past the end of ${relative(this.dir, p.file)}`);
@@ -113,10 +113,10 @@ class Files {
 /** Read a packager's output directory back into the file a player would decode. */
 export async function reassemble(dir: string, playlist: string, options: ReassembleOptions): Promise<Reassembled> {
   const files = await Files.at(dir).catch(() => {
-    throw new StreamError("the packager's output directory is missing");
+    throw new StreamError("the stream's folder is missing");
   });
   const path = inside(dir, playlist);
-  const text = await files.text(path, `the packager did not write ${playlist}`);
+  const text = await files.text(path, `there is no ${playlist}`);
   const isDash = /<MPD[\s>]/.test(text);
   const isHls = /^#EXTM3U/m.test(text);
   if (!isDash && !isHls) throw new StreamError(`${playlist} is neither an HLS playlist nor a DASH manifest`);
@@ -127,7 +127,7 @@ export async function reassemble(dir: string, playlist: string, options: Reassem
     const first = await files.piece({ ...segments[0]!, length: Math.min(segments[0]!.length ?? 189, 189) }, playlist, () => {}).catch(() => new Uint8Array());
     // MPEG-TS packets are 188 bytes, each starting with the sync byte 0x47.
     if (first[0] === 0x47 && (first.length <= 188 || first[188] === 0x47))
-      throw new StreamError("the packager wrote MPEG-TS segments, which cannot carry a C2PA manifest; package as fragmented MP4 (CMAF) to keep a credential");
+      throw new StreamError("the stream has MPEG-TS segments, which cannot carry a C2PA manifest; package as fragmented MP4 (CMAF) to keep a credential");
     throw new StreamError(`${playlist} names no init segment; ProvenancePath reads fragmented MP4 (CMAF) streams`);
   }
 
@@ -184,7 +184,7 @@ interface Plan {
 
 /** A path from a playlist, which must stay inside the packager's output directory. */
 function inside(dir: string, ref: string, base = dir): string {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) throw new StreamError(`segment ${ref} is not a relative path; ProvenancePath reads the packager's local output only`);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) throw new StreamError(`segment ${ref} is not a relative path; ProvenancePath reads local files only`);
   let decoded: string;
   try {
     decoded = decodeURIComponent(ref.split(/[?#]/)[0]!);
@@ -194,7 +194,7 @@ function inside(dir: string, ref: string, base = dir): string {
   if (isAbsolute(decoded)) throw new StreamError(`segment ${ref} is an absolute path`);
   const full = resolve(base, decoded);
   const rel = relative(resolve(dir), full);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new StreamError(`segment ${ref} is outside the packager's output`);
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new StreamError(`segment ${ref} is outside the stream's folder`);
   return full;
 }
 

@@ -538,10 +538,17 @@ function anchor(t: Track): { at: number; delay: number } | undefined {
   let k = 0;
   for (; k < e.length && e[k]!.mediaTime === -1; k++) empty += e[k]!.duration;
   const from = k < e.length ? e[k]!.mediaTime : 0;
-  // How long the first frame waits for B-frames. Muxers hide the wait with an edit list, keep it, or
-  // (FFmpeg's HLS) start every track that much later with an empty edit.
-  const delay = Math.max(0, shown[0]!) / t.timescale;
-  return { at: empty / t.movieTimescale + (at - from) / t.timescale, delay };
+  // The first frame's wait for B-frames. Muxers show it (no edit list, as MP4Box's DASH), hide it with
+  // the edit list, or (FFmpeg's HLS) hide it and then start the whole presentation that much later with an
+  // empty edit. The wait is forgiven only in those forms: shown with no empty edit, or an empty edit as
+  // long as the wait (to the millisecond) in front of an edit that skips it, half a second at most. Any
+  // other empty edit, including one a little longer or shorter, still counts as a delay.
+  const wait = Math.max(0, shown[0]!) / t.timescale;
+  const emptyS = empty / t.movieTimescale;
+  const shownWait = Math.max(0, shown[0]! - from) / t.timescale;
+  const delay =
+    wait > 0.5 ? 0 : empty === 0 ? shownWait : from === shown[0] && Math.abs(emptyS - wait) <= 0.001 ? wait : 0;
+  return { at: emptyS + (at - from) / t.timescale, delay };
 }
 
 /**

@@ -47,3 +47,14 @@ describe("cli on a signed stream", () => {
     expect(out).toMatch(/signed segment 2 of 4 is not in the playlist/);
   });
 });
+
+describe("cli on a broken playlist", () => {
+  it("says what is wrong instead of crashing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pp-cli-badstream-"));
+    await writeFile(join(dir, "index.m3u8"), "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\nseg_0.m4s\n#EXT-X-ENDLIST\n");
+    const lines: string[] = [];
+    const io = { stdout: (s: string) => lines.push(s), stderr: (s: string) => lines.push(s), cwd: dir, color: false };
+    expect(await main(["inspect", "index.m3u8"], io)).toBe(2);
+    expect(lines.join("")).toMatch(/cannot read the stream: .*is listed in index\.m3u8 but is not there/);
+  });
+});

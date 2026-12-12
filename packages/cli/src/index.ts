@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, writeBaseline } from "@provenancepath/runner";
+import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, StreamError, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
@@ -310,6 +310,7 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
     loaded = await loadConfig(resolve(io.cwd, values.config));
   } catch (e) {
     if (e instanceof ConfigError) return fail(io, e.message);
+    if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     throw e;
   }
   let report: import("@provenancepath/runner").RunReport;
@@ -392,6 +393,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     }
     if (err.code === "ENOENT") return fail(io, err.message);
     if (e instanceof ConfigError) return fail(io, e.message);
+    if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     throw e;
   }
 }

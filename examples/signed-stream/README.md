@@ -27,6 +27,10 @@ Leave `c2pa.opened` out of the manifest you pass to `c2patool`: with `-p` it add
 action itself, linked to the parent. An opened action written by hand is not linked,
 and the manifest is invalid (`assertion.action.ingredientMismatch`).
 
+Name the segments with zero padding (`seg_%05d.m4s`): `c2patool` numbers them in
+file name order, so with `seg_%d` a stream of 11 or more segments is signed in an
+order no player uses.
+
 After packaging, check that your CDN and player serve the playlist unchanged:
 
 ```sh

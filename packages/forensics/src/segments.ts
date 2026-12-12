@@ -350,7 +350,7 @@ function readExclusions(v: CborValue | undefined): Exclusion[] | string {
 export function bmffExclusionHash(buf: Uint8Array, exclusions: Exclusion[], version: number, alg: string): Buffer {
   if (buf.length < 1) throw new BmffError("there is no data to hash");
   const tree = boxTree(buf);
-  const topLevel = tree.map((b) => b.offset).sort((a, b) => a - b);
+  const removedBoxes = new Set<number>();
   const removed: Array<{ start: number; length: number }> = [];
   for (const ex of exclusions) {
     for (const box of fetch(tree, ex.xpath)) {
@@ -385,11 +385,12 @@ export function bmffExclusionHash(buf: Uint8Array, exclusions: Exclusion[], vers
         }
       } else {
         removed.push({ start: box.offset, length: box.size });
-        const i = topLevel.indexOf(box.offset);
-        if (i >= 0) topLevel.splice(i, 1);
+        removedBoxes.add(box.offset);
       }
     }
   }
+  // A fully excluded top-level box loses its offset too.
+  const topLevel = tree.map((b) => b.offset).filter((o) => !removedBoxes.has(o)).sort((a, b) => a - b);
   removed.sort((a, b) => a.start - b.start);
   const last = removed[removed.length - 1];
   if (last && last.start + last.length > buf.length) throw new BmffError("an exclusion runs past the end of the file");
@@ -412,13 +413,18 @@ export function bmffExclusionHash(buf: Uint8Array, exclusions: Exclusion[], vers
   }
   // Split the kept ranges at each offset and put the offset in front of its box's bytes.
   type Item = { at: number; offset: true } | { at: number; end: number; offset?: false };
+  // Both lists are sorted, so one pass places every offset (linear, whatever the box count).
   const items: Item[] = [];
+  const placed = new Set<number>();
+  let j = 0;
   for (const [s, e] of kept) {
+    while (j < offsets.length && offsets[j]! < s) j++;
     let cur = s;
-    for (const os of offsets) {
-      if (os < cur || os >= e) continue;
+    while (j < offsets.length && offsets[j]! < e) {
+      const os = offsets[j++]!;
       if (os > cur) items.push({ at: cur, end: os });
       items.push({ at: os, offset: true });
+      placed.add(os);
       cur = os;
     }
     items.push({ at: cur, end: e });
@@ -428,8 +434,8 @@ export function bmffExclusionHash(buf: Uint8Array, exclusions: Exclusion[], vers
   const lastItem = items[items.length - 1];
   const end = lastItem ? (lastItem.offset ? lastItem.at : lastItem.end - 1) : buf.length - 1;
   for (const os of offsets) {
-    const covered = items.some((it) => (it.offset ? it.at === os : it.at <= os && os < it.end));
-    if (!covered && os > first && os < end) items.push({ at: os, offset: true });
+    // An offset inside a kept range was placed above; only those in excluded bytes are left.
+    if (!placed.has(os) && os > first && os < end) items.push({ at: os, offset: true });
   }
   items.sort((a, b) => a.at - b.at || (a.offset ? -1 : 0) - (b.offset ? -1 : 0));
   const word = Buffer.alloc(8);
@@ -583,6 +589,7 @@ export function verifySegmentProofs(store: Uint8Array | undefined, init: Uint8Ar
   if (typeof maps === "string") return fail("assertion.bmffHash.malformed", maps);
   const defaultAlg = str(value.alg) ?? "sha256";
 
+  if (segments.length === 0) return fail("stream.segment.missing", "the stream has no media segments");
   const problems: SegmentProblem[] = [];
   const trees = new Map<MerkleMap, { matched: number; order: Array<{ segment: number; location: number }> }>();
   const initChecked = new Set<MerkleMap>();
@@ -605,7 +612,13 @@ export function verifySegmentProofs(store: Uint8Array | undefined, init: Uint8Ar
       problems.push({ code: "assertion.bmffHash.mismatch", message: `segment ${i} carries no proof, so it is not part of the signed stream`, segment: i });
       continue;
     }
+    // One proof per tree is all a signer writes. More would each cost a pass over the segment.
+    if (proofs.length > maps.length) {
+      problems.push({ code: "assertion.bmffHash.mismatch", message: `segment ${i} carries ${proofs.length} proofs for ${maps.length} signed tree${maps.length === 1 ? "" : "s"}`, segment: i });
+      continue;
+    }
     withProof++;
+    const leaves = new Map<string, Buffer | Error>(); // the segment's hash, once per algorithm
     for (const proof of proofs) {
       const map = maps.find((m) => m.uniqueId === proof.uniqueId && m.localId === proof.localId);
       if (!map) {
@@ -625,11 +638,17 @@ export function verifySegmentProofs(store: Uint8Array | undefined, init: Uint8Ar
         if (!initHash.equals(map.initHash)) return fail("assertion.bmffHash.mismatch", "the init segment was changed after signing");
         initChecked.add(map);
       }
-      let leaf: Buffer;
-      try {
-        leaf = bmffExclusionHash(seg, exclusions, version, alg);
-      } catch (e) {
-        problems.push({ code: "assertion.bmffHash.mismatch", message: `segment ${i} cannot be hashed: ${(e as Error).message}`, segment: i });
+      let leaf = leaves.get(alg);
+      if (leaf === undefined) {
+        try {
+          leaf = bmffExclusionHash(seg, exclusions, version, alg);
+        } catch (e) {
+          leaf = e as Error;
+        }
+        leaves.set(alg, leaf);
+      }
+      if (leaf instanceof Error) {
+        problems.push({ code: "assertion.bmffHash.mismatch", message: `segment ${i} cannot be hashed: ${leaf.message}`, segment: i });
         continue;
       }
       const state = trees.get(map) ?? { matched: 0, order: [] };

@@ -203,3 +203,70 @@ describe.skipIf(!hasC2patool)("agreeing with c2patool", () => {
     expect(r.stdout).toMatch(/"validation_state": "Valid"/);
   });
 });
+
+describe("hostile segments", () => {
+  it("hashes a segment padded with many boxes in linear time, and refuses extra proofs", async () => {
+    const { init, segments } = await load(HLS);
+    const store = extractBmffStore(init);
+    const s0 = Buffer.from(segments[0]!);
+    const junk = Buffer.alloc(8 * 160_000);
+    for (let i = 0; i < 160_000; i++) { junk.writeUInt32BE(8, 8 * i); junk.write("abcd", 8 * i + 4, "latin1"); }
+    let t = Date.now();
+    const padded = verifySegmentProofs(store, init, [new Uint8Array(Buffer.concat([s0, junk])), ...segments.slice(1)]);
+    expect(padded.problems[0]!.message).toMatch(/segment 1 does not match/);
+    expect(Date.now() - t).toBeLessThan(5_000);
+    // A proof box copied many times: one proof per tree is all a signer writes.
+    let p = 0;
+    let proof = Buffer.alloc(0);
+    while (p < s0.length) {
+      const size = s0.readUInt32BE(p);
+      if (s0.toString("latin1", p + 4, p + 8) === "uuid") proof = s0.subarray(p, p + size);
+      p += size;
+    }
+    t = Date.now();
+    const copies = verifySegmentProofs(store, init, [new Uint8Array(Buffer.concat([s0, ...Array(4000).fill(proof)])), ...segments.slice(1)]);
+    expect(copies.problems[0]!.message).toMatch(/segment 1 carries 4001 proofs for 1 signed tree/);
+    expect(Date.now() - t).toBeLessThan(5_000);
+  });
+
+  it("refuses a stream with no media segments", async () => {
+    const { init } = await load(HLS);
+    const r = verifySegmentProofs(extractBmffStore(init), init, []);
+    expect(r.status).toBe("invalid");
+    expect(r.problems[0]!.message).toMatch(/no media segments/);
+  });
+});
+
+describe.skipIf(!hasFfmpeg)("a low frame rate clip with B-frames", () => {
+  let dir: string;
+  const ff = (args: string[]) => {
+    const r = spawnSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-y", ...args]);
+    if (r.status !== 0) throw new Error(`ffmpeg failed: ${r.stderr}`);
+  };
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "pp-r12-lead-"));
+    ff(["-f", "lavfi", "-i", "testsrc2=size=160x120:rate=10", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2",
+      "-c:v", "libx264", "-preset", "veryfast", "-g", "5", "-bf", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "1", "-shortest", join(dir, "src.mp4")]);
+  }, 60_000);
+  afterAll(async () => rm(dir, { recursive: true, force: true }));
+  const start = async (file: string) => {
+    const { mp4Tracks } = await import("@provenancepath/forensics");
+    const a = await readAsset(join(dir, file));
+    return mp4Tracks(a.bytes)![0]!.start;
+  };
+
+  it("reads FFmpeg's HLS and MP4Box's DASH of it as starting on time", async () => {
+    ff(["-i", join(dir, "src.mp4"), "-map", "0", "-c", "copy", "-f", "hls", "-hls_segment_type", "fmp4", "-hls_time", "0.5", "-hls_playlist_type", "vod",
+      "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", join(dir, "seg_%d.m4s"), join(dir, "index.m3u8")]);
+    expect(await start("index.m3u8")).toBe(0);
+    const box = spawnSync("MP4Box", ["-quiet", "-dash", "500", "-rap", "-segment-name", "d_", "-out", join(dir, "m.mpd"), join(dir, "src.mp4")]);
+    if (box.error === undefined) expect(await start("m.mpd")).toBe(0);
+  }, 60_000);
+
+  it("still reads a real delay as one, unless it is exactly the B-frame wait", async () => {
+    for (const [offset, expected] of [["0.25", 350], ["0.3", 400], ["0.35", 450]] as const) {
+      ff(["-itsoffset", offset, "-i", join(dir, "src.mp4"), "-map", "0", "-c", "copy", join(dir, `late${offset}.mp4`)]);
+      expect([offset, await start(`late${offset}.mp4`)]).toEqual([offset, expected]);
+    }
+  }, 60_000);
+});
