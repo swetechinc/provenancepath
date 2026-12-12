@@ -404,6 +404,7 @@ export class C2paVerifier implements Verifier {
     options: VerifyOptions,
   ): Promise<VerificationResult> {
     const url = ownUrl ?? options.linkUrl;
+    const linkFrom: RemoteManifestCheck["linkFrom"] = ownUrl ? "xmp" : "link-header";
     // Not checked: the remote field says why.
     const unverified = (remote: RemoteManifestCheck): VerificationResult => ({
       ...base,
@@ -426,12 +427,12 @@ export class C2paVerifier implements Verifier {
       } catch (e) {
         found = { found: false, status: "unreachable", detail: (e as Error).message };
       }
-      if (!found.found) return unverified({ ...(url ? { url } : {}), status: found.status, detail: found.detail });
+      if (!found.found) return unverified({ ...(url ? { url, linkFrom } : {}), status: found.status, detail: found.detail });
       store = found.bytes;
-      source = ownUrl ? found.source : "link-header";
+      source = found.source;
       detail = found.detail;
     }
-    const remote = { ...(url ? { url } : {}), source, storeSha256: sha256Hex(store), ...(detail ? { detail } : {}) };
+    const remote = { ...(url ? { url, linkFrom } : {}), source, storeSha256: sha256Hex(store), ...(detail ? { detail } : {}) };
     if (!hasJumbfStore(store)) return unverified({ ...remote, status: "not-c2pa", detail: "what was found is not a C2PA manifest store" });
     let reader: InstanceType<typeof Reader>;
     try {

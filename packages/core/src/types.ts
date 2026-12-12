@@ -191,9 +191,7 @@ export type RemoteSource =
   /** A local folder the link's URL was mapped to. */
   | "directory"
   /** Fetched over HTTPS from the link's URL. */
-  | "https"
-  /** Named by an HTTP Link header (rel="c2pa-manifest") on the response that served the asset. */
-  | "link-header";
+  | "https";
 
 export interface RemoteManifestCheck {
   /** The URL the manifest was looked for at: the asset's own link, or an HTTP Link header's. */
@@ -207,6 +205,8 @@ export interface RemoteManifestCheck {
    */
   status: "verified" | "not-fetched" | "unreachable" | "refused" | "not-c2pa";
   source?: RemoteSource;
+  /** Where the URL came from: the file's own link (XMP dcterms:provenance), or an HTTP Link header (rel="c2pa-manifest") on the response that served it. */
+  linkFrom?: "xmp" | "link-header";
   /** SHA-256 of the manifest store that was checked. */
   storeSha256?: string;
   /** SHA-256 of each manifest in that store, by label, as for an embedded store (carrier.c2pa.manifestSha256). */

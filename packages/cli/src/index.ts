@@ -133,12 +133,11 @@ const SOURCE_TEXT: Record<NonNullable<RemoteManifestCheck["source"]>, string> = 
   sidecar: "the sidecar file",
   directory: "a local folder (--remote-dir)",
   https: "its URL",
-  "link-header": "the URL in the HTTP Link header",
 };
 
 /** One line on a manifest kept outside the file. */
 function remoteLine(r: RemoteManifestCheck): string {
-  const where = r.url ?? "(no link in the file)";
+  const where = r.url ? `${r.url}${r.linkFrom === "link-header" ? " (from an HTTP Link header)" : ""}` : "(no link in the file)";
   switch (r.status) {
     case "verified":
       return `${where}, checked with the manifest from ${SOURCE_TEXT[r.source ?? "https"]}${r.detail ? ` (${r.detail})` : ""}`;

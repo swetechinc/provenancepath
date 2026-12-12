@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deriveVerdict, diagnose, type Observation } from "@provenancepath/core";
 import { generateFixtures, REMOTE_MANIFEST_BASE, type FixtureIndex } from "@provenancepath/fixtures";
 import { inspect } from "@provenancepath/forensics";
-import { observe, parseConfig, run, sidecarOf } from "@provenancepath/runner";
+import { observe, parseConfig, resolveRemoteManifests, run, sidecarOf } from "@provenancepath/runner";
 import { C2paVerifier, c2paLinkFromHeader, isPublicAddress, resolveRemoteManifest } from "@provenancepath/verifier-c2pa";
 
 let dir: string;
@@ -18,6 +18,7 @@ let index: FixtureIndex;
 let anchors: string;
 let mapped: C2paVerifier;
 let unmapped: C2paVerifier;
+let base: string;
 const read = (id: string) => readFile(join(fx, index.fixtures.find((f) => f.id === id)!.file));
 const manifestOf = (id: string) => readFile(join(fx, index.fixtures.find((f) => f.id === id)!.manifest!));
 
@@ -26,21 +27,23 @@ beforeAll(async () => {
   fx = join(dir, "fixtures");
   index = await generateFixtures({ outDir: fx, formats: ["jpeg", "png", "mp3"], cases: ["captured", "remote", "sidecar"] });
   anchors = await readFile(join(fx, index.trustAnchors), "utf8");
-  mapped = new C2paVerifier({ trustAnchors: anchors, remoteManifests: { directories: { [REMOTE_MANIFEST_BASE]: join(fx, "manifests") } } });
+  base = Object.keys(index.remoteManifests ?? {})[0]!;
+  mapped = new C2paVerifier({ trustAnchors: anchors, remoteManifests: { directories: { [base]: join(fx, "manifests") } } });
   unmapped = new C2paVerifier({ trustAnchors: anchors });
 });
 
 describe("remote and sidecar fixtures", () => {
   it("map their links to the fixture folder in the index", () => {
-    expect(index.remoteManifests).toEqual({ [REMOTE_MANIFEST_BASE]: "manifests" });
+    expect(base).toMatch(new RegExp(`^${REMOTE_MANIFEST_BASE.replaceAll(".", "\\.")}[0-9a-f]{12}/$`));
+    expect(index.remoteManifests).toEqual({ [base]: "manifests" });
     const r = index.fixtures.find((f) => f.id === "jpeg-remote")!;
-    expect(r).toMatchObject({ manifest: "manifests/jpeg/remote.c2pa", remoteUrl: `${REMOTE_MANIFEST_BASE}jpeg/remote.c2pa` });
+    expect(r).toMatchObject({ manifest: "manifests/jpeg/remote.c2pa", remoteUrl: `${base}jpeg/remote.c2pa` });
     expect(index.fixtures.find((f) => f.id === "jpeg-sidecar")!.manifest).toBe("jpeg/sidecar.c2pa");
   });
 
   it("a remote fixture links to its manifest and verifies once the link is mapped to a folder", async () => {
     const bytes = await read("png-remote");
-    expect(inspect(bytes).xmp.provenanceUrl).toBe(`${REMOTE_MANIFEST_BASE}png/remote.c2pa`);
+    expect(inspect(bytes).xmp.provenanceUrl).toBe(`${base}png/remote.c2pa`);
     expect(inspect(bytes).c2pa.present).toBe(false);
     const v = await mapped.verify(bytes);
     expect(v).toMatchObject({ presence: "remote", integrity: "valid", trust: "trusted", remote: { status: "verified", source: "directory" } });
@@ -49,7 +52,7 @@ describe("remote and sidecar fixtures", () => {
 
   it("without a mapping or fetching, a remote fixture is not checked, and says why", async () => {
     const v = await unmapped.verify(await read("jpeg-remote"));
-    expect(v).toMatchObject({ presence: "remote", integrity: "not-applicable", remote: { status: "not-fetched", url: `${REMOTE_MANIFEST_BASE}jpeg/remote.c2pa` } });
+    expect(v).toMatchObject({ presence: "remote", integrity: "not-applicable", remote: { status: "not-fetched", url: `${base}jpeg/remote.c2pa` } });
     expect(v.error).toBeUndefined();
   });
 
@@ -63,6 +66,22 @@ describe("remote and sidecar fixtures", () => {
     expect(await sidecarOf(join(fx, "mp3", "captured.mp3"))).toBeUndefined();
   });
 
+  it("a stem sidecar (photo.c2pa) belongs only to the one file with that stem", async () => {
+    const d = join(dir, "stems");
+    await mkdir(d, { recursive: true });
+    await writeFile(join(d, "photo.jpg"), "a");
+    await writeFile(join(d, "photo.c2pa"), "m");
+    expect(await sidecarOf(join(d, "photo.jpg"))).toBe(join(d, "photo.c2pa"));
+    // A converted copy next to it: photo.c2pa no longer says which file it is for.
+    await writeFile(join(d, "photo.png"), "b");
+    expect(await sidecarOf(join(d, "photo.jpg"))).toBeUndefined();
+    expect(await sidecarOf(join(d, "photo.png"))).toBeUndefined();
+    // The exact name always counts.
+    await writeFile(join(d, "photo.jpg.c2pa"), "m");
+    expect(await sidecarOf(join(d, "photo.jpg"))).toBe(join(d, "photo.jpg.c2pa"));
+    expect(await sidecarOf(join(d, "photo.png"))).toBeUndefined();
+  });
+
   it("a sidecar made for another file reads as broken, and one that is not C2PA as not-c2pa", async () => {
     // The sidecar's file with a comment added after SOI: another file.
     const b = await read("jpeg-sidecar");
@@ -71,6 +90,7 @@ describe("remote and sidecar fixtures", () => {
       manifest: { bytes: await manifestOf("jpeg-sidecar"), source: "sidecar" },
     });
     expect(other).toMatchObject({ presence: "remote", integrity: "invalid" });
+    expect(deriveVerdict(other)).toBe("broken");
     expect(other.codes.failure).toContain("assertion.dataHash.mismatch");
     const junk = await unmapped.verify(await read("jpeg-sidecar"), undefined, { manifest: { bytes: new Uint8Array(1000), source: "sidecar" } });
     expect(junk).toMatchObject({ presence: "remote", integrity: "not-applicable", remote: { status: "not-c2pa" } });
@@ -113,6 +133,9 @@ describe("remote manifests in a run", () => {
 
   it("finds the fixtures' remote manifests without any config", () => {
     for (const id of ["jpeg-remote", "png-remote", "jpeg-sidecar", "png-sidecar"]) expect([id, step("copy", id).original!.verdict]).toEqual([id, "verified"]);
+    // Remote fixtures are checked through their link and the index's folder, never as sidecars.
+    for (const id of ["jpeg-remote", "png-remote"]) expect([id, step("copy", id).original!.observation.verification.remote?.source]).toEqual([id, "directory"]);
+    for (const id of ["jpeg-sidecar", "png-sidecar"]) expect([id, step("copy", id).original!.observation.verification.remote?.source]).toEqual([id, "sidecar"]);
   });
 
   it("a copy keeps a sidecar's credential, since it is the very same file", () => {
@@ -180,9 +203,10 @@ describe("diagnosis of remote manifests that were not checked", () => {
 
 describe("looking up a remote manifest", () => {
   it("refuses addresses that are not on the public internet", () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "not-an-ip"])
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "::", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "::127.0.0.1", "::7f00:1", "::ffff:0:7f00:1", "2002:7f00:1::", "not-an-ip"])
       expect([ip, isPublicAddress(ip)]).toEqual([ip, false]);
-    for (const ip of ["8.8.8.8", "1.1.1.1", "::ffff:8.8.8.8", "2606:4700:4700::1111"]) expect([ip, isPublicAddress(ip)]).toEqual([ip, true]);
+    // A NAT64 address is judged by the IPv4 address it carries, so fetching works on an IPv6-only network.
+    for (const ip of ["8.8.8.8", "1.1.1.1", "::ffff:8.8.8.8", "64:ff9b::808:808", "64:ff9b::8.8.8.8", "2606:4700:4700::1111"]) expect([ip, isPublicAddress(ip)]).toEqual([ip, true]);
   });
 
   it("reads a mapped folder, and only inside it", async () => {
@@ -199,6 +223,9 @@ describe("looking up a remote manifest", () => {
       expect([path, r.found ? "found" : r.status]).toEqual([path, "refused"]);
     }
     expect(await resolveRemoteManifest("https://cdn.example/m/a/none.c2pa", dirs)).toMatchObject({ found: false, status: "unreachable" });
+    // A FIFO is refused without opening it: opening one for reading would wait for a writer forever.
+    execFileSync("mkfifo", [join(folder, "fifo.c2pa")]);
+    expect(await resolveRemoteManifest("https://cdn.example/m/fifo.c2pa", dirs)).toMatchObject({ found: false, status: "unreachable" });
     // A prefix must end in "/", so cdn.example can't also match cdn.example.evil.com.
     await expect(resolveRemoteManifest("https://cdn.example.evil.com/x", { directories: { "https://cdn.example": folder } })).rejects.toThrow(/must end with/);
   });
@@ -282,7 +309,7 @@ describe("fetching over HTTPS", () => {
     const v = new C2paVerifier({ trustAnchors: anchors, remoteManifests: opts() });
     const r = await v.verify(await read("jpeg-sidecar"), undefined, { linkUrl: `${origin}/m.c2pa` });
     // The link-header manifest is the remote fixture's, made for another file: found, checked, and it does not match.
-    expect(r).toMatchObject({ presence: "remote", integrity: "invalid", remote: { status: "verified", source: "link-header" } });
+    expect(r).toMatchObject({ presence: "remote", integrity: "invalid", remote: { status: "verified", source: "https", linkFrom: "link-header" } });
   });
 });
 
@@ -304,14 +331,27 @@ describe("an http step's Link header", () => {
             allowNetwork: true,
             remoteManifests: { directories: { "https://cdn.example/m/": "fixtures/jpeg" } },
             inputs: [{ fixtures: "fixtures", cases: ["captured"], formats: ["jpeg"] }],
-            pipelines: [{ name: "cdn", steps: [{ name: "cdn", use: "http", with: { url } }] }],
+            pipelines: [
+              {
+                name: "cdn",
+                steps: [
+                  { name: "cdn", use: "http", with: { url } },
+                  { name: "resize", use: "sharp", with: { resize: { width: 100 } } },
+                ],
+              },
+            ],
           },
           dir,
         ),
       );
       const s = report.cases[0]!.steps[0]!;
       expect(s.details?.c2paManifest).toBe("https://cdn.example/m/sidecar.c2pa");
-      expect(s.observation!.verification).toMatchObject({ presence: "remote", integrity: "valid", remote: { source: "link-header" } });
+      // Read from the mapped folder; the URL came from the header, not the file.
+      expect(s.observation!.verification).toMatchObject({ presence: "remote", integrity: "valid", remote: { source: "directory", linkFrom: "link-header" } });
+      // The next step makes a new file: nothing in it leads back to the manifest the header named.
+      const d = report.cases[0]!.steps[1]!.diagnosis!;
+      expect(d.cause).toBe("detached-unlinked");
+      expect(d.summary).toMatch(/named only by the HTTP Link header/);
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
@@ -319,6 +359,21 @@ describe("an http step's Link header", () => {
 });
 
 describe("config", () => {
+  it("each set of fixtures gets its own address, and two folders for one address are refused", async () => {
+    const other = join(dir, "fixtures2");
+    const index2 = await generateFixtures({ outDir: other, formats: ["jpeg"], cases: ["remote"] });
+    expect(Object.keys(index2.remoteManifests!)[0]).not.toBe(base);
+    const loaded = parseConfig({ version: 1, inputs: [{ fixtures: "fixtures" }, { fixtures: "fixtures2" }], pipelines: [{ name: "p", steps: [{ name: "c", use: "copy" }] }] }, dir);
+    const r = await resolveRemoteManifests(loaded);
+    expect(Object.keys(r!.directories!)).toHaveLength(2);
+    // The same index copied into a second folder claims the same address.
+    const copy = join(dir, "fixtures3");
+    await mkdir(copy, { recursive: true });
+    await writeFile(join(copy, "index.json"), await readFile(join(fx, "index.json")));
+    const clash = parseConfig({ version: 1, inputs: [{ fixtures: "fixtures" }, { fixtures: "fixtures3" }], pipelines: [{ name: "p", steps: [{ name: "c", use: "copy" }] }] }, dir);
+    await expect(resolveRemoteManifests(clash)).rejects.toThrow(/Two folders hold the remote manifests/);
+  }, 60_000);
+
   it("fetching needs allowNetwork, and folder prefixes must end in /", () => {
     const base = { version: 1, inputs: [{ files: ["a.jpg"] }], pipelines: [{ name: "p", steps: [{ name: "c", use: "copy" }] }] };
     expect(() => parseConfig({ ...base, remoteManifests: { fetch: true } }, dir)).toThrow(/allowNetwork/);

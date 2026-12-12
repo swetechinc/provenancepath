@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { glob } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -97,7 +97,7 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
       for (const f of index.fixtures) {
         if (input.cases && !input.cases.includes(f.case)) continue;
         if (input.formats && !input.formats.includes(f.format as "jpeg")) continue;
-        add({ id: f.id, path: join(dir, f.file), ...(f.manifest ? { manifest: join(dir, f.manifest) } : {}), fixture: { case: f.case, expectedVerdict: f.expected.verdict } });
+        add({ id: f.id, path: join(dir, f.file), ...(f.manifest && f.case === "sidecar" ? { manifest: join(dir, f.manifest) } : {}), fixture: { case: f.case, expectedVerdict: f.expected.verdict } });
       }
     } else {
       for (const pattern of input.files) {
@@ -132,15 +132,26 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
 }
 
 /**
- * A sidecar manifest next to a file: photo.c2pa (as c2patool writes it) or
- * photo.jpg.c2pa. A .c2pa file is not itself an input.
+ * A sidecar manifest next to a file: photo.jpg.c2pa, or photo.c2pa (as
+ * c2patool writes it) when photo.jpg is the only file named photo.* there, so
+ * a converted photo.png is never checked against the JPEG's manifest. A .c2pa
+ * file is not itself an input.
  */
 export async function sidecarOf(path: string): Promise<string | undefined> {
   if (/\.c2pa$/i.test(path) || isPlaylist(path)) return undefined;
-  const dot = path.lastIndexOf(".");
-  const candidates = [...(dot > path.lastIndexOf("/") && dot > path.lastIndexOf("\\") ? [`${path.slice(0, dot)}.c2pa`] : []), `${path}.c2pa`];
-  for (const c of candidates) if (await stat(c).then((s) => s.isFile(), () => false)) return c;
-  return undefined;
+  const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false);
+  if (await isFile(`${path}.c2pa`)) return `${path}.c2pa`;
+  const dir = dirname(path);
+  const name = basename(path);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return undefined;
+  const stem = name.slice(0, dot);
+  const sidecar = join(dir, `${stem}.c2pa`);
+  if (!(await isFile(sidecar))) return undefined;
+  const siblings = (await readdir(dir).catch(() => [] as string[])).filter(
+    (f) => f !== `${stem}.c2pa` && !/\.c2pa$/i.test(f) && f.startsWith(`${stem}.`) && !f.slice(stem.length + 1).includes("."),
+  );
+  return siblings.length === 1 && siblings[0] === name ? sidecar : undefined;
 }
 
 /**
@@ -155,7 +166,13 @@ export async function resolveRemoteManifests(loaded: LoadedConfig): Promise<Remo
     if (!("fixtures" in input)) continue;
     const dir = resolve(loaded.baseDir, input.fixtures);
     const index = await readFixtureIndex(dir);
-    for (const [prefix, folder] of Object.entries(index.remoteManifests ?? {})) directories[prefix] ??= resolve(dir, folder);
+    for (const [prefix, folder] of Object.entries(index.remoteManifests ?? {})) {
+      const path = resolve(dir, folder);
+      if (directories[prefix] && directories[prefix] !== path) {
+        throw new Error(`Two folders hold the remote manifests for ${prefix}: ${directories[prefix]} and ${path}. Make the fixtures again so each folder has its own address.`);
+      }
+      directories[prefix] = path;
+    }
   }
   const fetch = r?.fetch;
   if (!Object.keys(directories).length && !fetch) return undefined;

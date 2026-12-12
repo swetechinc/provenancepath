@@ -110,7 +110,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     if (linkedA && cause.startsWith("stripped-")) {
       summary += ` The input's manifest is remote, and the output lost the link to it (XMP dcterms:provenance).`;
       remediation = `Keep the XMP packet, or at least dcterms:provenance, through this step; a remote manifest is found only through that link. ${remediation ?? ""}`.trim();
-    } else if (linkedA && b.presence === "remote" && cause.startsWith("carried-")) {
+    } else if (linkedA && b.presence === "remote" && cause.startsWith("carried-") && cause !== "carried-modified") {
       // The manifest itself is not in the file: what was kept is the link to it.
       summary = summary
         .replace("kept the old manifest unchanged", "kept the link to the old manifest")
@@ -147,12 +147,14 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     return out("already-broken", "warning", `The input to "${next.step}" already failed validation, so this step cannot be judged.`);
   }
 
-  // The input's manifest was a sidecar file, and the file holds no link to it: a changed copy has nothing that leads back to it.
-  if (!hasCredential && a.presence === "remote" && a.remote?.source === "sidecar" && !linkedA) {
+  // The input's manifest was a sidecar file, or named only by the HTTP Link header that served it, and the
+  // file holds no link to it: a changed copy has nothing that leads back to it.
+  const header = a.remote?.linkFrom === "link-header";
+  if (!hasCredential && a.presence === "remote" && (a.remote?.source === "sidecar" || header) && !linkedA) {
     return out(
       "detached-unlinked",
       "warning",
-      `The input's manifest is a sidecar file next to it, not part of the file, and nothing in the file points to it. "${next.step}" made a new file, which has no credential of its own and no link to one.`,
+      `${header ? "The input's manifest was named only by the HTTP Link header on the response that served it" : "The input's manifest is a sidecar file next to it"}, not part of the file, and nothing in the file points to it. "${next.step}" made a new file, which has no credential of its own and no link to one.`,
       "A sidecar stays with the file only while both are kept together and unchanged. Embed the manifest, or link to it with XMP dcterms:provenance or an HTTP Link header (rel=\"c2pa-manifest\"), and sign each changed output with the input as a parent ingredient.",
     );
   }

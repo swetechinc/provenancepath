@@ -1,6 +1,8 @@
 import { lookup as dnsLookup } from "node:dns";
-import { open, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, realpath, stat } from "node:fs/promises";
 import { request } from "node:https";
+import { rootCertificates } from "node:tls";
 import { BlockList, isIP } from "node:net";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import type { LookupFunction } from "node:net";
@@ -39,7 +41,7 @@ export interface RemoteFetchOptions {
    * manifest server on your own network, together with allowHosts.
    */
   allowPrivateNetworks?: boolean;
-  /** Extra PEM certificate authorities to trust for HTTPS, for an internal manifest server. */
+  /** Extra PEM certificate authorities to trust for HTTPS, for an internal manifest server; added to the default roots. */
   ca?: string;
 }
 
@@ -62,7 +64,8 @@ const BLOCKED = (() => {
   ] as const) b.addSubnet(net, bits, "ipv4");
   for (const [net, bits] of [
     // IPv4-mapped addresses (::ffff:a.b.c.d) are checked by BlockList against the IPv4 rules.
-    ["::", 128], ["::1", 128], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 32],
+    // ::/96 (IPv4-compatible, deprecated) and ::ffff:0:0:0/96 (IPv4-translated) embed an IPv4 address too; both are refused whole.
+    ["::", 96], ["::ffff:0:0:0", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 32],
     ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
   ] as const) b.addSubnet(net, bits, "ipv6");
   return b;
@@ -70,13 +73,41 @@ const BLOCKED = (() => {
 
 /**
  * Whether an IP address is on the public internet. An IPv4 address mapped into
- * IPv6 is judged as the IPv4 address; NAT64 and 6to4 addresses are refused
- * whole, since each can reach an IPv4 address that would be refused on its own.
+ * IPv6 is judged as the IPv4 address, and so is a NAT64 address; 6to4, Teredo
+ * and the other forms that embed an IPv4 address are refused whole.
  */
 export function isPublicAddress(ip: string): boolean {
   const kind = isIP(ip);
   if (kind === 0) return false;
+  // NAT64's well-known prefix (64:ff9b::/96) carries an IPv4 address in its last 32 bits; on an
+  // IPv6-only network with DNS64 every IPv4 host resolves into it, so judge the IPv4 address.
+  if (kind === 6 && BLOCKED_NAT64.check(ip, "ipv6")) {
+    const v4 = nat64Ipv4(ip);
+    return v4 !== undefined && isPublicAddress(v4);
+  }
   return !BLOCKED.check(ip, kind === 4 ? "ipv4" : "ipv6");
+}
+
+const BLOCKED_NAT64 = (() => {
+  const b = new BlockList();
+  b.addSubnet("64:ff9b::", 96, "ipv6");
+  return b;
+})();
+
+/** The IPv4 address in the last 32 bits of a NAT64 address. */
+function nat64Ipv4(ip: string): string | undefined {
+  const s = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (dotted) return isIP(dotted[1]!) === 4 ? dotted[1] : undefined;
+  // Expand :: and read the last two 16-bit groups.
+  const [head, tail = ""] = s.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = s.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
+  if (groups.length !== 8) return undefined;
+  const hi = parseInt(groups[6]!, 16), lo = parseInt(groups[7]!, 16);
+  if (Number.isNaN(hi) || Number.isNaN(lo)) return undefined;
+  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 }
 
 const hostAllowed = (host: string, allow: string[] | undefined) =>
@@ -125,7 +156,9 @@ async function readFromFolder(rest: string, folder: string, url: string): Promis
   } catch {
     return { found: false, status: "unreachable", detail: `no file ${segments.join("/")} in the folder mapped to ${url.slice(0, url.length - rest.length)}` };
   }
-  const h = await open(file, "r");
+  // Check before opening: opening a FIFO for reading blocks until something writes to it.
+  if (!(await stat(file)).isFile()) return { found: false, status: "unreachable", detail: `${segments.join("/")} is not a file` };
+  const h = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const st = await h.stat();
     if (!st.isFile()) return { found: false, status: "unreachable", detail: `${segments.join("/")} is not a file` };
@@ -206,7 +239,8 @@ function get(u: URL, o: { max: number; signal: AbortSignal; allowPrivate: boolea
         signal: o.signal,
         // The verifier talks to the manifest's host directly; an HTTPS proxy in the environment is not used.
         agent: false,
-        ...(o.ca ? { ca: o.ca } : {}),
+        // Added to Node's own roots, not in place of them, so redirects to public hosts still work.
+        ...(o.ca ? { ca: [...rootCertificates, o.ca] } : {}),
       },
       (res) => {
         const status = res.statusCode ?? 0;

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -121,7 +122,9 @@ const EXT: Record<FixtureFormat, string> = { jpeg: "jpg", png: "png", webp: "web
 /**
  * Where the remote fixtures say their manifests live. The .example name is
  * reserved and never resolves, so nothing is fetched by accident: runs read
- * the manifests from the fixture folder instead (index.remoteManifests).
+ * the manifests from the fixture folder instead (index.remoteManifests). Each
+ * set of fixtures gets its own folder under it, so two fixture folders used in
+ * one run never answer for each other's links.
  */
 export const REMOTE_MANIFEST_BASE = "https://manifests.provenancepath.example/";
 
@@ -249,6 +252,7 @@ const EXPECT = {
 export async function generateFixtures(options: GenerateOptions): Promise<FixtureIndex> {
   const formats = options.formats ?? ALL_FORMATS;
   const cases = new Set(options.cases ?? DEFAULT_CASES);
+  const remoteBase = `${REMOTE_MANIFEST_BASE}${randomBytes(6).toString("hex")}/`;
   const seed = options.seed ?? 1;
   const trustedCa = options.trustedCa ?? (await createTestCa("ProvenancePath Test Root CA"));
   const untrustedCa = options.untrustedCa ?? (await createTestCa("ProvenancePath Untrusted Test CA"));
@@ -368,7 +372,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
       );
     }
     if (cases.has("remote")) {
-      const url = `${REMOTE_MANIFEST_BASE}${format}/remote.c2pa`;
+      const url = `${remoteBase}${format}/remote.c2pa`;
       const { asset, manifest } = await signDetached(base, { signer, sourceType: "captured", title: `remote.${EXT[format]}`, url });
       await write(
         {
@@ -433,7 +437,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
     generator: { name: "@provenancepath/fixtures", version: VERSION },
     trustAnchors: "trust/anchors.pem",
     testSigner: { chain: "trust/test-signer-chain.pem", key: "trust/test-signer-key.pem" },
-    ...(records.some((r) => r.case === "remote") ? { remoteManifests: { [REMOTE_MANIFEST_BASE]: "manifests" } } : {}),
+    ...(records.some((r) => r.case === "remote") ? { remoteManifests: { [remoteBase]: "manifests" } } : {}),
     warning: WARNING,
     fixtures: records,
   };
@@ -442,7 +446,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
     join(options.outDir, "README.md"),
     `# ProvenancePath test fixtures\n\n${WARNING}\n\nUse \`trust/anchors.pem\` as the trust anchor when verifying. \`index.json\` lists every file with its expected result. \`trust/test-signer-*.pem\` is a throwaway test key for pipelines that re-sign; never use it for real content.\n${
       records.some((r) => r.case === "remote" || r.case === "sidecar")
-        ? `\nThe \`remote\` files hold only a link to their manifest, under ${REMOTE_MANIFEST_BASE}, which does not exist: the manifests are in \`manifests/\`, and \`index.json\` maps the address to that folder (\`--remote-dir ${REMOTE_MANIFEST_BASE}=manifests\` on the command line). The \`sidecar\` files have no link; their manifest is the \`.c2pa\` file next to them.\n`
+        ? `\nThe \`remote\` files hold only a link to their manifest, under ${remoteBase}, which does not exist: the manifests are in \`manifests/\`, and \`index.json\` maps the address to that folder (\`--remote-dir ${remoteBase}=manifests\` on the command line). The \`sidecar\` files have no link; their manifest is the \`.c2pa\` file next to them.\n`
         : ""
     }`,
   );
