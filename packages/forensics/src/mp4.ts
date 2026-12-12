@@ -331,7 +331,10 @@ function stsdKey(buf: Uint8Array, dv: DataView, stsd: Box, handler: string): str
     const body = buf.subarray(e.body, e.end);
     const head = entryHeader(handler, body);
     if (head === undefined) {
-      parts.push(`${e.type}:${hex(body)}`);
+      // Entries whose layout isn't known here are compared whole, less a trailing bitrate box.
+      const tail = body.length - 20;
+      const btrt = tail >= 0 && dv.getUint32(e.body + tail) === 20 && fourcc(buf, e.body + tail + 4) === "btrt";
+      parts.push(`${e.type}:${hex(btrt ? body.subarray(0, tail) : body)}`);
       continue;
     }
     const fixed = new Uint8Array(body.subarray(0, head));
@@ -354,11 +357,18 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
   const top = [...children(buf, dv, 0, buf.length)];
   const moov = top.find((b) => b.type === "moov");
   if (!moov) return undefined;
-  const budget = { left: MAX_SAMPLES };
+  // Every sample costs the file at least a byte, so a few bytes of tables can't
+  // describe millions of empty samples.
+  const budget = { left: Math.min(MAX_SAMPLES, buf.length) };
   const mvhd = child(buf, dv, moov, "mvhd");
   if (!mvhd) throw new Bad("no mvhd");
   need(mvhd, mvhd.body, 24);
-  const movieTimescale = dv.getUint32(mvhd.body + (buf[mvhd.body] === 1 ? 20 : 12));
+  const mv1 = buf[mvhd.body] === 1;
+  const movieTimescale = dv.getUint32(mvhd.body + (mv1 ? 20 : 12));
+  // Playback rate, volume and the movie-wide matrix (players apply it on top of each track's).
+  const movieAt = mvhd.body + (mv1 ? 32 : 20);
+  need(mvhd, movieAt, 52);
+  const movie = `movie:${hex(buf.subarray(movieAt, movieAt + 6))}:${hex(buf.subarray(movieAt + 16, movieAt + 52))}`;
   const tracks = new Map<number, Track>();
   const order: Track[] = [];
   for (const trak of children(buf, dv, moov.body, moov.end)) {
@@ -372,6 +382,7 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
     const id = dv.getUint32(tkhd.body + (tv1 ? 20 : 12));
     const enabled = buf[tkhd.body + 3]! & 0x1;
     const matrix = hex(buf.subarray(tkhd.end - 44, tkhd.end - 8));
+    const volume = hex(buf.subarray(tkhd.end - 48, tkhd.end - 46));
     const size = hex(buf.subarray(tkhd.end - 8, tkhd.end));
     const mdhd = child(buf, dv, mdia, "mdhd");
     const hdlr = child(buf, dv, mdia, "hdlr");
@@ -390,7 +401,7 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
     const stsd = child(buf, dv, stbl, "stsd");
     let codec = "?";
     if (stsd && stsd.body + 16 <= stsd.end) codec = fourcc(buf, stsd.body + 12);
-    const setup = [`enabled:${enabled}`, `matrix:${matrix}`, handler === "vide" ? `size:${size}` : "", stsd ? stsdKey(buf, dv, stsd, handler) : ""].join("|");
+    const setup = [movie, `enabled:${enabled}`, `matrix:${matrix}`, handler === "vide" ? `size:${size}` : "", handler === "soun" ? `volume:${volume}` : "", stsd ? stsdKey(buf, dv, stsd, handler) : ""].join("|");
     let edits: Edit[] | undefined;
     const edts = child(buf, dv, trak, "edts");
     const elst = edts && child(buf, dv, edts, "elst");
@@ -435,11 +446,12 @@ const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
 /**
  * When and how fast each sample is shown, independent of the timescale: each
  * sample's duration and composition offset, in microseconds, and the part of
- * the track the edit list shows. The first and last samples' durations are
- * left out, and an edit list that hides at most one sample at either end
- * counts as showing everything, because muxers write those differently for the
- * same stream (encoder priming, the last audio packet, and FFmpeg's fragmented
- * MP4, which has no edit list and lengthens the first frame instead).
+ * the track the edit list shows. Muxers write the ends of the same stream
+ * differently (encoder priming, the last audio packet, and FFmpeg's fragmented
+ * MP4, which has no edit list and lengthens the first frame instead), so the
+ * first and last durations are left out while they stay within half a second or three typical
+ * durations, and an edit list that hides no more than the first or last frame
+ * shown counts as showing everything.
  */
 function timing(t: Track): string {
   const n = t.samples.length;
@@ -447,18 +459,33 @@ function timing(t: Track): string {
   let dts = 0;
   let earliest = Infinity;
   let latest = -Infinity;
-  let maxDur = 0;
+  let firstShown = 0;
+  let lastShown = 0;
   let minCto = Infinity;
   for (const s of t.samples) {
     const p = dts + s.cto;
-    earliest = Math.min(earliest, p);
-    latest = Math.max(latest, p + s.dur);
-    maxDur = Math.max(maxDur, s.dur);
+    if (p < earliest) [earliest, firstShown] = [p, s.dur];
+    if (p + s.dur > latest) [latest, lastShown] = [p + s.dur, s.dur];
     minCto = Math.min(minCto, s.cto);
     dts += s.dur;
   }
+  // The typical duration: the median of the samples between the first and last.
+  let typical = Infinity;
+  if (n > 2) {
+    const mid = new Float64Array(n - 2);
+    for (let i = 1; i < n - 1; i++) mid[i - 1] = t.samples[i]!.dur;
+    mid.sort();
+    typical = mid[(mid.length - 1) >> 1]!;
+  }
+  // FFmpeg's fragmented MP4 stretches the first sample by the other tracks' start
+  // offset (several typical durations for AAC), so allow up to half a second more.
+  const loose = Math.max(3 * typical, typical + t.timescale / 2);
+  const slack = (dur: number) => Math.min(dur, loose);
   const h = createHash("sha256");
-  t.samples.forEach((s, i) => h.update(`${i === 0 || i === n - 1 ? "-" : us(s.dur, t.timescale)} ${us(s.cto - minCto, t.timescale)}\n`));
+  t.samples.forEach((s, i) => {
+    const end = i === 0 || i === n - 1;
+    h.update(`${end && s.dur <= loose ? "-" : us(s.dur, t.timescale)} ${us(s.cto - minCto, t.timescale)}\n`);
+  });
   const span = latest - earliest;
   let edit = "all";
   const e = t.edits ?? [];
@@ -466,8 +493,8 @@ function timing(t: Track): string {
   if (e.length === 1 && solid.length === 1 && solid[0]!.rate === 0x10000) {
     const start = solid[0]!.mediaTime - earliest;
     const len = solid[0]!.duration === 0 ? span - start : (solid[0]!.duration * t.timescale) / t.movieTimescale;
-    const from = start <= maxDur && start >= 0 ? 0 : start;
-    const to = Math.abs(span - (start + len)) <= maxDur ? span : start + len;
+    const from = start <= slack(firstShown) && start >= 0 ? 0 : start;
+    const to = Math.abs(span - (start + len)) <= slack(lastShown) ? span : start + len;
     if (from !== 0 || to !== span) edit = `${Math.round(us(from, t.timescale) / 1000)}-${Math.round(us(to, t.timescale) / 1000)}ms`;
   } else if (e.length > 0) {
     edit = e.map((x) => `${Math.round((x.duration * 1000) / t.movieTimescale)}ms@${x.mediaTime === -1 ? "empty" : Math.round(us(x.mediaTime - earliest, t.timescale) / 1000)}x${x.rate}`).join(",");
@@ -508,7 +535,7 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
     const each: string[] = [];
     for (const s of t.samples) {
       const bytes = buf.subarray(s.offset, s.offset + s.size);
-      all.update(`${s.size}\n`);
+      all.update(`${s.sdi} ${s.size}\n`);
       all.update(bytes);
       if (keep) each.push(createHash("sha256").update(`${s.sdi}\n`).update(bytes).digest("hex").slice(0, SAMPLE_HASH));
     }
@@ -528,10 +555,19 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
   });
 }
 
-/** A hash of every track's samples and how they are shown, independent of track order and ids. */
+/**
+ * The tracks that are the video: video and audio when the file has any, since
+ * muxers add, drop and rewrite chapter, timecode and data tracks on a plain remux.
+ */
+export function mediaTracks<T extends { kind: TrackSummary["kind"] }>(tracks: T[]): T[] {
+  const av = tracks.filter((t) => t.kind === "video" || t.kind === "audio");
+  return av.length ? av : tracks;
+}
+
+/** A hash of the video and audio tracks' samples and how they are shown, independent of track order and ids. */
 export function tracksEssence(tracks: TrackSummary[]): string {
   const h = createHash("sha256");
-  for (const line of tracks.map((t) => `${t.kind}:${t.codec}:${t.sha256}:${t.presentation ?? ""}`).sort()) h.update(line + "\n");
+  for (const line of mediaTracks(tracks).map((t) => `${t.kind}:${t.codec}:${t.sha256}:${t.presentation ?? ""}`).sort()) h.update(line + "\n");
   return h.digest("hex");
 }
 

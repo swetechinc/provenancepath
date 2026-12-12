@@ -27,10 +27,10 @@ const ffmpeg = (args: string[]) => {
 };
 
 /** A one-track movie whose samples live in a trailing mdat; `table` builds the sample table from the mdat's offset. */
-function movie(samples: Uint8Array[], table: (mdatData: number) => Uint8Array[], handler = "vide", codec = "avc1", before: Uint8Array[] = []): Uint8Array {
+function movie(samples: Uint8Array[], table: (mdatData: number) => Uint8Array[], handler = "vide", codec = "avc1", before: Uint8Array[] = [], entries?: Uint8Array[]): Uint8Array {
   const ftyp = box("ftyp", enc("isom"), u32(0), enc("isom"));
   const build = (off: number) => {
-    const stbl = box("stbl", full("stsd", 0, 0, u32(1), box(codec, Buffer.alloc(8))), ...table(off));
+    const stbl = box("stbl", full("stsd", 0, 0, u32(entries?.length ?? 1), ...(entries ?? [box(codec, Buffer.alloc(8))])), ...table(off));
     const trak = box(
       "trak",
       full("tkhd", 0, 3, u32(0), u32(0), u32(1), Buffer.alloc(68)),
@@ -110,6 +110,20 @@ describe("MP4 sample tables", () => {
     const t = mp4Tracks(f)![0]!;
     expect(t.samples).toBe(n);
     expect(t.sampleHashes).toBeUndefined();
+  });
+
+  it("counts which codec settings entry each sample uses", () => {
+    const entries = [box("avc1", Buffer.alloc(8)), box("avc1", Buffer.alloc(8, 1))];
+    const using = (sdi: number) => movie([a, b], (off) => [full("stsc", 0, 0, u32(1), u32(1), u32(2), u32(sdi)), stsz([4, 6]), stco([off])], "vide", "avc1", [], entries);
+    expect(mp4Tracks(using(2))![0]!.sha256).not.toBe(mp4Tracks(using(1))![0]!.sha256);
+  });
+
+  it("notices a held first frame, but not the few extra milliseconds muxers add", () => {
+    const stts = (first: number) => full("stts", 0, 0, u32(2), u32(1), u32(first), u32(3), u32(100));
+    const timed = (first: number) => movie([a, b, a, b], (off) => [stsc1(4), stsz([4, 6, 4, 6]), stco([off]), stts(first)]);
+    const p = (first: number) => mp4Tracks(timed(first))![0]!.presentation;
+    expect(p(250)).toBe(p(100));
+    expect(p(60_000)).not.toBe(p(100));
   });
 
   it("refuses samples kept in another file", () => {
@@ -294,6 +308,60 @@ describe.skipIf(!hasFfmpeg)("MP4 with real tools", () => {
     expect(d.trackChanges!.find((t) => t.kind === "video")!.change).toBe("changed");
     expect(d.cause).toBe("stripped-and-reencoded");
   }, 60_000);
+
+  it("notices a start trim hidden behind a long held frame", async () => {
+    // Frames 10 to 29 of a 4-second clip are dropped, so frame 9 is held for 2.1 s.
+    ffmpeg(["-f", "lavfi", "-i", "testsrc=d=4:r=10:s=160x120", "-vf", "select='not(between(n\\,10\\,29))'", "-fps_mode", "passthrough", "-c:v", "libx264", "-bf", "0", "-g", "100", file("vfr.mp4")]);
+    ffmpeg(["-ss", "1.5", "-i", file("vfr.mp4"), "-c", "copy", file("vfr-ss.mp4")]);
+    const [x, y] = [mp4Tracks(await readFile(file("vfr.mp4")))!, mp4Tracks(await readFile(file("vfr-ss.mp4")))!];
+    expect(tracksEssence(y)).not.toBe(tracksEssence(x));
+    expect(compareTracks(x, y).map((t) => t.change)).toEqual(["presentation"]);
+  });
+
+  it("names a movie-wide rotation and a muted audio track as edits", async () => {
+    for (const [n, patch] of [
+      // The movie header's matrix, which players apply on top of each track's: 90 degrees.
+      ["rot.mp4", (f: Buffer) => [0, 0x10000, 0, -0x10000, 0, 0, 0, 0, 0x40000000].forEach((v, i) => f.writeInt32BE(v, f.indexOf("mvhd") + 4 + 36 + i * 4))],
+      // The audio track header's volume.
+      ["quiet.mp4", (f: Buffer) => f.writeUInt16BE(0, f.indexOf("tkhd", f.indexOf("tkhd") + 4) + 4 + 36)],
+    ] as const) {
+      const f = Buffer.from(stripC2pa(signed));
+      patch(f);
+      await writeFile(file(n), f);
+      const d = diagnose(before, await observeFile(n));
+      expect([n, d.cause]).toEqual([n, "stripped-and-edited"]);
+    }
+  });
+
+  it.skipIf(!hasMp4Box)("does not count a chapter track a remux rewrites", async () => {
+    await writeFile(file("ch.txt"), ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Two\n");
+    ffmpeg(["-i", file("in.mp4"), "-i", file("ch.txt"), "-map", "0", "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", file("chap.mp4")]);
+    expect(spawnSync("MP4Box", ["-quiet", "-add", file("chap.mp4"), "-new", file("chap-remux.mp4")]).status).toBe(0);
+    const d = diagnose(await observeFile("chap.mp4"), await observeFile("chap-remux.mp4"));
+    expect(d.trackChanges!.map((t) => t.kind)).toContain("text");
+    expect(d.essenceChanged).toBe(false);
+    expect(d.trackChanges!.filter((t) => t.kind === "video" || t.kind === "audio").map((t) => t.change)).toEqual(["same", "same"]);
+  });
+
+  it("gives up quickly on a fragment that claims millions of empty samples", async () => {
+    ffmpeg(["-i", file("in.mp4"), "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", file("f.mp4")]);
+    const f = Buffer.from(await readFile(file("f.mp4")));
+    f.writeUInt32BE(0, f.indexOf("trex") + 4 + 16); // default sample size 0
+    const trun = full("trun", 0, 0, u32(1_999_000));
+    const moof = box("moof", full("mfhd", 0, 0, u32(99)), box("traf", full("tfhd", 0, 0x20000, u32(1)), trun));
+    const started = Date.now();
+    expect(mp4Tracks(cat(f, moof))).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it("does not claim a re-encode when one file's tables could not be read", async () => {
+    const stripped = await observe("strip", stripC2pa(signed), verifier);
+    const { tracks: _t, ...noTracks } = stripped.carrier;
+    void _t;
+    const d = diagnose(before, { ...stripped, carrier: { ...noTracks, essenceSha256: "0".repeat(64) } });
+    expect(d.summary).toMatch(/cannot tell whether the video and audio changed/);
+    expect(d.summary).not.toMatch(/re-encoded/);
+  });
 
   it("does not compare a track hash with a media data hash", async () => {
     const stripped = await observe("strip", stripC2pa(signed), verifier);

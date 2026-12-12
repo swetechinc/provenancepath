@@ -237,3 +237,11 @@ Review of the Round 10 pull request. An independent review found 5 important iss
 - Fragments whose data follows the previous fragment's, with no explicit base offset, were read from the wrong place, so one FFmpeg fragmenting option read as a re-encode.
 - Smaller: stripping an encrypted MP4 now moves its encryption data offsets (`saio`), and a file whose tables can be read is no longer compared with one hashed as a block.
 
+Second review of the Round 10 pull request: 3 important and 3 minor findings, all fixed.
+
+- The tolerance for muxer differences at a track's ends was measured against the longest frame anywhere in the track, so on a variable-frame-rate clip a frame held for two seconds let a 1.5-second start trim read as unchanged, and a first frame stretched to a minute did too. Tolerances are now tied to the frame at that end and capped at half a second. A tolerance has to be bounded by the thing it forgives, not by the largest value in the file.
+- The track hash left out which codec settings entry each frame uses, and the presentation hash left out the movie-wide rotation matrix and the audio volume. Both are now covered; the lesson from Round 9 again, that every field a player reads belongs in the hash.
+- A few dozen bytes of fragment could describe two million empty samples and cost a quarter of a gigabyte of memory. A file may now describe no more samples than it has bytes.
+- A plain remux of a file with chapters read as an edit, because muxers add or rewrite chapter and data tracks. Only video and audio now decide the verdict.
+- When one file's sample tables could not be read, the report still said "re-encoded". It now says it can't tell.
+

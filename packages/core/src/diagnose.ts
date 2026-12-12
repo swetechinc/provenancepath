@@ -39,11 +39,17 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const media = isVideo ? "video and audio" : "image data";
   // An edit without re-encoding: every track kept as it was, cut to a run of its
   // own samples, shown differently, dropped or added, and at least one kept.
+  // Only video and audio count where there are any: muxers add and drop chapter,
+  // timecode and data tracks on a plain remux.
+  const av = trackChanges?.filter((t) => t.kind === "video" || t.kind === "audio");
+  const counted = av?.length ? av : trackChanges;
   const edited =
-    !!trackChanges &&
-    trackChanges.some((t) => t.change !== "same") &&
-    trackChanges.some((t) => t.change === "same" || t.change === "cut" || t.change === "presentation") &&
-    trackChanges.every((t) => t.change !== "changed");
+    !!counted &&
+    counted.some((t) => t.change !== "same") &&
+    counted.some((t) => t.change === "same" || t.change === "cut" || t.change === "presentation") &&
+    counted.every((t) => t.change !== "changed");
+  // One side's sample tables could be read and the other's could not, so whether the media changed is unknown.
+  const unknownVideo = isVideo && essenceChanged === null;
   const base = {
     from: prev.step,
     to: next.step,
@@ -115,7 +121,9 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     return out(
       "stripped-and-reencoded",
       "error",
-      `"${next.step}" re-encoded the ${isVideo ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
+      unknownVideo
+        ? `"${next.step}" rewrote the video file and dropped the credential. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
+        : `"${next.step}" re-encoded the ${isVideo ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
       isVideo
         ? "A re-encoded video needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.transcoded or c2pa.edited), or keep and serve the original alongside it."
         : "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
@@ -191,7 +199,9 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     return out(
       "carried-reencoded",
       "error",
-      `"${next.step}" changed the coded ${media}${trackNote(trackChanges)} (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
+      unknownVideo
+        ? `"${next.step}" rewrote the video file but kept the old manifest unchanged, so the credential now reads as tampered. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
+        : `"${next.step}" changed the coded ${media}${trackNote(trackChanges)} (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
       "Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, or serve the original file where provenance matters.",
     );
   }
@@ -227,7 +237,8 @@ export function compareTracks(before: TrackSummary[], after: TrackSummary[]): Tr
       found.set(b, { kind: b.kind, change: c(b, a!), codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
     }
   };
-  take((b, a) => a.sha256 === b.sha256, (b, a) => (a.presentation === b.presentation ? "same" : "presentation"));
+  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation, () => "same");
+  take((b, a) => a.sha256 === b.sha256, () => "presentation");
   take((b, a) => isCut(b, a), () => "cut");
   take(() => true, () => "changed");
   // In the input's track order, then any new tracks.
