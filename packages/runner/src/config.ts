@@ -20,9 +20,11 @@ const CAUSES = [
   "stripped-container-only",
   "stripped-lossless",
   "stripped-and-reencoded",
+  "stripped-and-cut",
   "carried-container-rewritten",
   "carried-lossless",
   "carried-reencoded",
+  "carried-cut",
   "carried-modified",
   "re-signed",
   "replaced",
@@ -38,7 +40,7 @@ const fixturesInput = z
   .object({
     fixtures: z.string().describe("Folder made by `provenancepath fixtures`; must hold index.json."),
     cases: z.array(z.string()).optional(),
-    formats: z.array(z.enum(["jpeg", "png", "webp", "avif"])).optional(),
+    formats: z.array(z.enum(["jpeg", "png", "webp", "avif", "mp4"])).optional(),
   })
   .strict();
 

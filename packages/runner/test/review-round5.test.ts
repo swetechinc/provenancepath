@@ -73,9 +73,10 @@ describe("BMFF stripping", () => {
     expect(read).toEqual(["AAAA", "BBBB"]);
   });
 
-  it("refuses an MP4 whose media data follows the box", () => {
-    const file = cat(box("ftyp", enc("isom"), u32(0), enc("isom")), box("moov", Buffer.alloc(8)), c2pa, box("mdat", enc("CCCC")));
-    expect(() => stripBmff(file)).toThrow(/stco/);
+  it("refuses media data after the box with no movie or item table to update", () => {
+    const file = cat(box("ftyp", enc("isom"), u32(0), enc("isom")), box("free", Buffer.alloc(8)), c2pa, box("mdat", enc("CCCC")));
+    expect(() => stripBmff(file)).toThrow();
+    // Round 10: a movie's chunk offsets are moved instead (see round10.test.ts).
   });
 
   it("rejects an iloc box that claims more extents than it holds", () => {

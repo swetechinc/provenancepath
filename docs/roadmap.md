@@ -62,6 +62,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - A credential history in `inspect`, its JSON and the HTML report: every manifest from the newest back to the original.
 - Not done: hosted image CDNs, which need an account or a network this project's machine could not reach. Next: those, when there is an account to test with, and a release candidate when you say so.
 
+## Round 10: MP4 video
+
+- MP4 fixtures: a signed 2-second H.264 and AAC clip in every fixture case.
+- Each track's frames and audio packets are hashed through its sample tables, so a remux, fast start or fragmented MP4 reads as unchanged media, and a trim or a dropped track without re-encoding is named (`stripped-and-cut`, `carried-cut`).
+- Stripping rewrites the chunk offsets (`stco`, `co64`), fragment base offsets and the fragment index, so a stripped MP4 still plays.
+- FFmpeg, qt-faststart, MP4Box and ExifTool on MP4 in the tool matrix: FFmpeg drops the credential even on a plain remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it.
+- Next: MOV, audio-only files and an HLS or DASH packager, and a release candidate when you say so.
+
 ## Later
 
-Video rewriting (MP4 `stco` offsets) and audio, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.
+Audio formats, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

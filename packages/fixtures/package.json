@@ -12,7 +12,7 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "src"],
+  "files": ["dist", "src", "assets"],
   "engines": { "node": ">=22.12" },
   "repository": { "type": "git", "url": "git+https://github.com/swetechinc/provenancepath.git", "directory": "packages/fixtures" },
   "dependencies": {"@provenancepath/core": "workspace:*", "@provenancepath/forensics": "workspace:*", "@contentauth/c2pa-node": "0.12.3", "@peculiar/x509": "^3.1.0", "reflect-metadata": "^0.2.2", "sharp": "^0.35.6"}

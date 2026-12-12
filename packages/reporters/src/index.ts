@@ -1,4 +1,4 @@
-import { credentialHistory, formatHistory } from "@provenancepath/core";
+import { credentialHistory, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
 import type { CaseResult, RunReport, StepRecord } from "@provenancepath/runner";
 
 export type ReporterName = "terminal" | "json" | "junit" | "markdown" | "html";
@@ -268,7 +268,8 @@ function stepDetail(s: StepRecord): string {
     rows.push(`<p><b>${htmlEscape(d.cause)}</b> (${htmlEscape(d.severity)}): ${htmlEscape(d.summary)}</p>`);
     if (d.remediation) rows.push(`<p class="fix">Fix: ${htmlEscape(d.remediation)}</p>`);
     const facts = [
-      d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.essenceChanged === null ? null : `${essenceNoun(d)} ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.trackChanges?.length ? `tracks: ${formatTrackChanges(d.trackChanges)}` : null,
       d.pixelsChanged == null ? null : `decoded pixels ${d.pixelsChanged ? "changed" : "identical"}`,
       d.profileChanged ? "colour profile changed" : null,
       d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
