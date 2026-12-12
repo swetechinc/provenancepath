@@ -46,9 +46,6 @@
     "@provenancepath/runner": "workspace:*",
     "@provenancepath/reporters": "workspace:*"
   },
-  "bin": {
-    "provenancepath": "./dist/bin.js"
-  },
   "publishConfig": {
     "access": "public",
     "provenance": true

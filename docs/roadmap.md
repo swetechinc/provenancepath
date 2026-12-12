@@ -74,8 +74,8 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 
 - Every package is versioned `0.1.0-rc.1`, with a README, the license, npm metadata and provenance publishing. A new unscoped `provenancepath` package installs the command, so `npx provenancepath` works.
 - The CLI and the fixtures' claim generator read their version from their own package, so it can't drift from what was published.
-- `scripts/pack-smoke.sh`, run in CI, packs every package as it would be published, installs the tarballs into an empty project with npm and runs the installed command through the re-sign example.
-- A release workflow publishes on a version tag only, after checking the tag against every package version and running the tests. See [releasing](releasing.md) and the [changelog](../CHANGELOG.md).
+- `scripts/pack-smoke.sh`, run in CI, packs every package as it would be published, installs the `provenancepath` package alone into an empty project with npm, with its dependencies resolved to the other tarballs, and runs the installed command through the re-sign example. A test checks that only that package declares the command.
+- A release workflow publishes on a version tag only. An unprivileged job checks the tag against every package version, runs the tests and packs the tarballs; a second job in the protected `npm` environment publishes those tarballs with `--ignore-scripts`, dependencies first, skipping any already published. Third-party install scripts never run next to the npm token. See [releasing](releasing.md) and the [changelog](../CHANGELOG.md).
 - Not done: publishing. It needs an npm organization and token, and a tag, which are a maintainer's decision.
 
 ## Later

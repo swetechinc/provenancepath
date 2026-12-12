@@ -4,7 +4,7 @@
 
 The first release: a testing framework that runs signed media through the steps your platform uses, verifies the credential after every step with the official C2PA engine, and says which step lost or broke it, why, and how to fix it.
 
-**Install:** `npx provenancepath` (or `npm install -g provenancepath`), Node 22.12 or later. The GitHub Action is `swetechinc/provenancepath@v0.1.0-rc.1`.
+**Install:** `npx provenancepath@next` (or `npm install -g provenancepath@next`), Node 22.12 or later. The GitHub Action is `swetechinc/provenancepath@v0.1.0-rc.1`.
 
 ### What's in it
 

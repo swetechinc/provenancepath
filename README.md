@@ -13,7 +13,9 @@ npx provenancepath@next --help        # the release candidate, once published
 npm install -g provenancepath@next     # or install the command
 ```
 
-Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way.
+Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first release candidate is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
+
+The C2PA engine downloads a native library when it installs. npm runs that step by itself; pnpm 10 and later block install scripts by default, so with pnpm run `pnpm approve-builds` and allow `@contentauth/c2pa-node` (and `sharp`).
 
 ## Why
 
@@ -171,7 +173,7 @@ Other commands:
 ```sh
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
-provenancepath fixtures ./fixtures                     # 36 test-signed files with expected results (add --formats mp4 for video)
+provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats jpeg,png,webp,avif,mp4 adds video)
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
 ```
@@ -191,7 +193,7 @@ Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `htm
 | [`@provenancepath/runner`](packages/runner) | Config schema, step adapters, pipeline runner, expectations |
 | [`@provenancepath/reporters`](packages/reporters) | Terminal, JSON, JUnit XML, Markdown and HTML reports |
 | [`@provenancepath/cli`](packages/cli) | The `provenancepath` command |
-| [`provenancepath`](packages/provenancepath) | Installs the `provenancepath` command (`npx provenancepath`) |
+| [`provenancepath`](packages/provenancepath) | Installs the `provenancepath` command (`npx provenancepath`); the only package with a command |
 
 ## Quick look
 
@@ -232,7 +234,7 @@ pnpm test
 
 The tests sign real files and verify them with the real C2PA engine, run real sharp and ImageMagick, and talk to a real local HTTP server. Nothing is mocked. The ImageMagick tests are skipped when it is not installed.
 
-To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --help`. `bash scripts/pack-smoke.sh` packs every package as it would be published, installs the tarballs into an empty project with npm and runs the installed command; CI runs it on every pull request. Releasing is described in [docs/releasing.md](docs/releasing.md).
+To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --help`. `bash scripts/pack-smoke.sh` packs every package as it would be published, installs the `provenancepath` package alone into an empty project with npm (its `@provenancepath/*` dependencies resolved to the other tarballs, as the registry would) and runs the installed command; CI runs it on every pull request. Releasing is described in [docs/releasing.md](docs/releasing.md).
 
 ## Scope and limits
 
