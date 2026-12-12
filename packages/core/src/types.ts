@@ -190,6 +190,16 @@ export interface TrackSummary {
    * presentation means a speed change, rotation, crop or trim without re-encoding.
    */
   presentation?: string;
+  /**
+   * When the track starts, in milliseconds: for a video or audio track other
+   * than the first video track, when its second sample is shown relative to
+   * that video's second frame (a change means the sync moved); for the first
+   * video track (or the first track when there is no video), how late the whole
+   * presentation starts, counted only past a quarter of a second.
+   */
+  start?: number;
+  /** Audio: the first packet's duration in milliseconds. Muxers show or hide this encoder priming, so a start that moves by exactly this much is the same sync. */
+  firstSampleMs?: number;
   /** Hash of the presentation without timing and edit list, which a cut changes. */
   setup?: string;
   /**

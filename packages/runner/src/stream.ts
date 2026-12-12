@@ -329,13 +329,28 @@ const unescape = (s: string) => s.replace(/&(lt|gt|amp|quot|apos);/g, (_, e: str
 const kids = (n: Node, name: string) => n.children.filter((c) => c.name === name);
 const kid = (n: Node | undefined, name: string) => n?.children.find((c) => c.name === name);
 
-/** The SegmentTemplate, SegmentList or SegmentBase that applies to a Representation (its own, else the AdaptationSet's, else the Period's). */
+/**
+ * The SegmentTemplate, SegmentList or SegmentBase that applies to a
+ * Representation. DASH lets each level (Period, AdaptationSet, Representation)
+ * give part of it, so attributes and child elements are merged, the deeper
+ * level winning: MP4Box puts the SegmentTimeline on the AdaptationSet and the
+ * media pattern on the Representation.
+ */
 function inherited(rep: Node, name: string): Node | undefined {
+  const chain: Node[] = [];
   for (let n: Node | undefined = rep; n && n.name !== "#root"; n = n.parent) {
     const found = kid(n, name);
-    if (found) return found;
+    if (found) chain.unshift(found);
   }
-  return undefined;
+  if (chain.length === 0) return undefined;
+  const merged: Node = { name, attrs: {}, children: [] };
+  for (const n of chain) {
+    Object.assign(merged.attrs, n.attrs);
+    for (const childName of new Set(n.children.map((c) => c.name))) {
+      merged.children = [...merged.children.filter((c) => c.name !== childName), ...kids(n, childName)];
+    }
+  }
+  return merged;
 }
 
 /** Resolve a relative reference against a base, as a URL would: a base that does not end in "/" names a file, so only its directory counts. */

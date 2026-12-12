@@ -515,23 +515,55 @@ const KIND: Record<string, TrackSummary["kind"]> = { vide: "video", soun: "audio
 const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
 
 /**
- * The first packet's duration, in seconds, of each audio track that shows its
- * first packet (no edit list, or one that starts at the earliest media time):
- * the priming that an empty edit on another track may be making room for.
+ * When a track's second sample is shown, in seconds on the movie's clock: the
+ * leading empty edits plus the sample's place after the first edit's start.
+ * The second sample, because muxers treat the first differently (encoder
+ * priming that one file shows and another hides, and FFmpeg's fragmented MP4,
+ * which lengthens the first frame instead of writing an edit list). Two files
+ * with the same samples keep video and audio in sync when these times differ
+ * by the same amount on every track.
  */
-function primedAudio(tracks: Track[]): number[] {
-  const out: number[] = [];
-  for (const t of tracks) {
-    if (t.handler !== "soun" || t.samples.length === 0) continue;
-    let dts = 0;
-    let earliest = Infinity;
-    for (const s of t.samples) {
-      earliest = Math.min(earliest, dts + s.cto);
-      dts += s.dur;
-    }
-    const e = t.edits ?? [];
-    const shows = e.length === 0 || (e.length === 1 && e[0]!.mediaTime === earliest);
-    if (shows) out.push(t.samples[0]!.dur / t.timescale);
+function anchor(t: Track): number | undefined {
+  if (t.samples.length === 0 || t.timescale === 0 || t.movieTimescale === 0) return undefined;
+  const shown: number[] = [];
+  let dts = 0;
+  for (const s of t.samples) {
+    shown.push(dts + s.cto);
+    dts += s.dur;
+  }
+  shown.sort((a, b) => a - b);
+  const at = shown[Math.min(1, shown.length - 1)]!;
+  const e = t.edits ?? [];
+  let empty = 0;
+  let k = 0;
+  for (; k < e.length && e[k]!.mediaTime === -1; k++) empty += e[k]!.duration;
+  const from = k < e.length ? e[k]!.mediaTime : 0;
+  return empty / t.movieTimescale + (at - from) / t.timescale;
+}
+
+/** A whole presentation that starts later than this keeps a lead in its timing (seconds). */
+const LEAD_ALLOWED = 0.25;
+
+const ms = (v: number) => Math.round(v * 10000) / 10;
+
+/**
+ * Each track's start, for TrackSummary.start: other tracks relative to the
+ * first video track (or the first track), and the reference itself by how late
+ * the whole presentation starts, counted only past LEAD_ALLOWED. Audio tracks
+ * also get their first packet's duration, since muxers show or hide it.
+ */
+function starts(tracks: Track[]): Map<Track, Pick<TrackSummary, "start" | "firstSampleMs">> {
+  const out = new Map<Track, Pick<TrackSummary, "start" | "firstSampleMs">>();
+  const av = tracks.filter((t) => t.handler === "vide" || t.handler === "soun");
+  const ref = av.find((t) => t.handler === "vide") ?? av[0];
+  const r = ref && anchor(ref);
+  if (!ref || r === undefined) return out;
+  const first = (t: Track) => (t.handler === "soun" ? { firstSampleMs: ms(t.samples[0]!.dur / t.timescale) } : {});
+  out.set(ref, { start: r > LEAD_ALLOWED ? ms(r) : 0, ...first(ref) });
+  for (const t of av) {
+    if (t === ref) continue;
+    const a = anchor(t);
+    if (a !== undefined) out.set(t, { start: ms(a - r), ...first(t) });
   }
   return out;
 }
@@ -546,7 +578,7 @@ function primedAudio(tracks: Track[]): number[] {
  * durations, and an edit list that hides no more than the first or last frame
  * shown counts as showing everything.
  */
-function timing(t: Track, primed: number[]): string {
+function timing(t: Track): string {
   const n = t.samples.length;
   if (n === 0) return "";
   let dts = 0;
@@ -582,13 +614,9 @@ function timing(t: Track, primed: number[]): string {
   const span = latest - earliest;
   let edit = "all";
   let e = t.edits ?? [];
-  // FFmpeg's HLS init segment shows the audio's priming packet instead of hiding
-  // it, and delays the other tracks by exactly that packet with an empty edit, so
-  // everything stays in sync. Drop such an empty edit; any other delay is kept.
-  if (e.length === 2 && e[0]!.mediaTime === -1 && e[1]!.mediaTime !== -1) {
-    const empty = e[0]!.duration / t.movieTimescale;
-    if (primed.some((p) => Math.abs(empty - p) <= 1 / t.movieTimescale)) e = [e[1]!];
-  }
+  // A leading empty edit delays the track; that is measured against the other
+  // tracks in TrackSummary.start, so it is left out here.
+  while (e.length > 1 && e[0]!.mediaTime === -1) e = e.slice(1);
   const solid = e.filter((x) => x.mediaTime !== -1);
   if (e.length === 1 && solid.length === 1 && solid[0]!.rate === 0x10000) {
     const start = solid[0]!.mediaTime - earliest;
@@ -629,7 +657,7 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
     }
   if (total > 2 * buf.length) return undefined;
 
-  const primed = primedAudio(tracks);
+  const start = starts(tracks);
   return tracks.map((t) => {
     const all = createHash("sha256");
     const keep = t.samples.length <= MAX_SAMPLE_HASHES;
@@ -647,8 +675,9 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
       codec: t.codec,
       samples: t.samples.length,
       sha256: all.digest("hex"),
-      presentation: createHash("sha256").update(`${t.setup}\n${timing(t, t.handler === "soun" ? [] : primed)}`).digest("hex"),
+      presentation: createHash("sha256").update(`${t.setup}\n${timing(t)}`).digest("hex"),
       setup: createHash("sha256").update(t.setup).digest("hex").slice(0, 16),
+      ...start.get(t),
     };
     // Kept out of JSON reports: up to 800 KB per track, and only needed to compare two files.
     if (keep) Object.defineProperty(summary, "sampleHashes", { value: each.join(""), enumerable: false });
@@ -665,7 +694,7 @@ export function mediaTracks<T extends { kind: TrackSummary["kind"] }>(tracks: T[
   return av.length ? av : tracks;
 }
 
-/** A hash of the video and audio tracks' samples and how they are shown, independent of track order and ids. */
+/** A hash of the video and audio tracks' samples and how they are shown, independent of track order and ids. When the tracks start relative to each other is compared separately (TrackSummary.start). */
 export function tracksEssence(tracks: TrackSummary[]): string {
   const h = createHash("sha256");
   for (const line of mediaTracks(tracks).map((t) => `${t.kind}:${t.codec}:${t.sha256}:${t.presentation ?? ""}`).sort()) h.update(line + "\n");

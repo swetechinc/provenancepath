@@ -50,15 +50,22 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   // MP4 and QuickTime share their sample tables, so a remux between them compares track by track.
   const isVideo = isMovie(ca.format) && isMovie(cb.format);
   const read = context.stream?.kinds;
-  let trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks) : undefined;
+  // A track's start is measured against the first video track; when only some renditions were read, that reference may be missing.
+  let trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks, { sync: !read }) : undefined;
   // A stream whose video and audio are separate renditions was read one rendition at a time:
   // a track kind that wasn't read is not missing, so compare only what was.
-  if (read && trackChanges && isVideo) {
+  if (read && trackChanges && isVideo)
     trackChanges = trackChanges.filter((t) => !((t.kind === "video" || t.kind === "audio") && !read.includes(t.kind) && t.change === "removed"));
-    const avRead = trackChanges.filter((t) => t.kind === "video" || t.kind === "audio");
-    if (essenceChanged !== null) essenceChanged = avRead.some((t) => t.change !== "same");
+  // The essence hash covers each track's samples and timing; whether the tracks
+  // still start together is only known from comparing them, so the track
+  // comparison decides for movies.
+  if (trackChanges && isVideo && essenceChanged !== null) {
+    const avTracks = trackChanges.filter((t) => t.kind === "video" || t.kind === "audio");
+    essenceChanged = (avTracks.length ? avTracks : trackChanges).some((t) => t.change !== "same");
   }
   const media = isVideo ? "video and audio" : "image data";
+  // Video or audio that the input has but that sits in a rendition that wasn't read.
+  const unread = read ? (["video", "audio"] as const).filter((k) => !read.includes(k) && ca.tracks?.some((t) => t.kind === k)) : [];
   // A stream put back together from an init segment and media segments.
   const stream = isVideo && (context.stream !== undefined || cb.structure.some((u) => u.id === "styp"));
   // An edit without re-encoding: every track kept as it was, cut to a run of its
@@ -120,7 +127,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" packaged the video for streaming without changing the coded video and audio, but the stream carries no credential.`,
+        `"${next.step}" packaged the video for streaming without changing the coded ${unread.length ? `${read!.join(" and ")} (the ${unread.join(" and ")} is a separate rendition and was not compared)` : "video and audio"}, but the stream carries no credential.`,
         STREAM_FIX,
       );
     }
@@ -259,7 +266,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
  * Match tracks by their sample hashes first (a remux may renumber them), then
  * pair the rest by kind in order and say what changed.
  */
-export function compareTracks(before: TrackSummary[], after: TrackSummary[]): TrackChange[] {
+export function compareTracks(before: TrackSummary[], after: TrackSummary[], options: { sync?: boolean } = {}): TrackChange[] {
+  const sync = options.sync ?? true;
   const found = new Map<TrackSummary, TrackChange>();
   const right = [...after];
   const take = (match: (b: TrackSummary, a: TrackSummary) => boolean, c: (b: TrackSummary, a: TrackSummary) => TrackChange["change"]) => {
@@ -271,7 +279,7 @@ export function compareTracks(before: TrackSummary[], after: TrackSummary[]): Tr
       found.set(b, { kind: b.kind, change: c(b, a!), codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
     }
   };
-  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation, () => "same");
+  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation && (!sync || sameStart(b, a)), () => "same");
   take((b, a) => a.sha256 === b.sha256, () => "presentation");
   take((b, a) => isCut(b, a), () => "cut");
   take(() => true, () => "changed");
@@ -280,6 +288,22 @@ export function compareTracks(before: TrackSummary[], after: TrackSummary[]): Tr
     ...before.map((b) => found.get(b) ?? { kind: b.kind, change: "removed" as const, codec: { from: b.codec }, samples: { from: b.samples } }),
     ...right.map((a) => ({ kind: a.kind, change: "added" as const, codec: { to: a.codec }, samples: { to: a.samples } })),
   ];
+}
+
+/** Starts within this many milliseconds are the same (rounding between timescales). */
+const START_SLACK_MS = 2;
+
+/**
+ * Whether two tracks with the same samples start at the same time relative to
+ * the video: equal, or for audio moved by exactly its first packet, which one
+ * muxer shows as encoder priming and another hides.
+ */
+function sameStart(b: TrackSummary, a: TrackSummary): boolean {
+  if (b.start === undefined || a.start === undefined) return b.start === a.start;
+  const d = Math.abs(a.start - b.start);
+  if (d <= START_SLACK_MS) return true;
+  const p = b.firstSampleMs;
+  return p !== undefined && p === a.firstSampleMs && Math.abs(d - p) <= START_SLACK_MS;
 }
 
 /** Hex characters per sample in TrackSummary.sampleHashes. */

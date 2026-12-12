@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deriveVerdict, diagnose, sniffFormat, type Observation } from "@provenancepath/core";
-import { generateFixtures } from "@provenancepath/fixtures";
+import { createTestCa, generateFixtures, signCreated } from "@provenancepath/fixtures";
 import { inspect, mp4Tracks } from "@provenancepath/forensics";
 import { COMPAT_TOOLS, hasC2paBox, observe, parseConfig, reassemble, run, StreamError } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
@@ -165,6 +165,60 @@ describe("signed MOV and fragmented MP4 fixtures", () => {
       }
     }, 120_000);
   }
+});
+
+describe("video with B-frames, as cameras, phones and x264 write it", () => {
+  // The shipped fixtures have no B-frames. With them, FFmpeg's HLS init segment
+  // delays every track by the reorder delay, and still keeps them in sync.
+  let dir: string;
+  let verifier: C2paVerifier;
+  let input: Observation;
+  const file = (n: string) => join(dir, n);
+  const packaged = async (name: string, args: string[], playlist: string) => {
+    const out = file(name);
+    await mkdir(out, { recursive: true });
+    ffmpeg(["-i", file("in.mp4"), ...args.map((a) => a.replace("{out}", out))]);
+    const r = await reassemble(out, playlist, { maxBytes: 1 << 28 });
+    const kinds = typeof r.details.kinds === "string" ? (r.details.kinds.split("+") as Array<"video" | "audio">) : undefined;
+    return diagnose(input, await observe(name, r.bytes, verifier), [], { stream: kinds ? { kinds } : {} });
+  };
+  const hls = ["-f", "hls", "-hls_segment_type", "fmp4", "-hls_time", "1", "-hls_playlist_type", "vod"];
+
+  beforeAll(async () => {
+    if (!hasFfmpeg) return;
+    dir = await mkdtemp(join(tmpdir(), "pp-r11b-"));
+    ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3", "-c:v", "libx264", "-preset", "veryfast", "-g", "25", "-c:a", "aac", "-shortest", file("raw.mp4")]);
+    const ca = await createTestCa();
+    await writeFile(file("in.mp4"), await signCreated(await readFile(file("raw.mp4")), { signer: await ca.issueSigner("b-frames") }));
+    verifier = new C2paVerifier({ trustAnchors: [ca.certPem] });
+    input = await observe("in", new Uint8Array(await readFile(file("in.mp4"))), verifier);
+    expect(input.carrier.tracks!.length).toBe(2);
+  }, 60_000);
+
+  it.skipIf(!hasFfmpeg)("reads FFmpeg HLS of B-frame video as packaged, not edited", async () => {
+    const d = await packaged("hls", ["-map", "0:v", "-map", "0:a", "-c", "copy", ...hls, "-hls_segment_filename", "{out}/s_%d.m4s", "{out}/index.m3u8"], "index.m3u8");
+    expect(d.cause).toBe("stripped-container-only");
+    expect(d.trackChanges!.map((t) => t.change)).toEqual(["same", "same"]);
+  }, 60_000);
+
+  it.skipIf(!hasFfmpeg)("reads the video of HLS with separate audio, and says the audio was not compared", async () => {
+    const d = await packaged("split", ["-map", "0:v", "-map", "0:a", "-c", "copy", ...hls, "-master_pl_name", "master.m3u8", "-var_stream_map", "v:0,agroup:aud a:0,agroup:aud", "{out}/s_%v.m3u8"], "master.m3u8");
+    expect(d.cause).toBe("stripped-container-only");
+    expect(d.summary).toMatch(/coded video \(the audio is a separate rendition and was not compared\)/);
+  }, 60_000);
+
+  it.skipIf(!hasFfmpeg)("does not call audio unchanged when it re-encoded the audio into a rendition it did not read", async () => {
+    const d = await packaged("dash", ["-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "32k", "-ar", "22050", "-f", "dash", "-seg_duration", "1", "{out}/m.mpd"], "m.mpd");
+    expect(d.summary).not.toMatch(/video and audio/);
+    expect(d.summary).toMatch(/audio is a separate rendition and was not compared/);
+  }, 60_000);
+
+  it.skipIf(!hasFfmpeg)("accepts CMAF showing the audio priming, and still sees a 40 ms video delay", async () => {
+    ffmpeg(["-i", file("in.mp4"), "-map", "0", "-c", "copy", "-movflags", "cmaf+frag_keyframe", file("cmaf.mp4")]);
+    expect(diagnose(input, await observe("cmaf", new Uint8Array(await readFile(file("cmaf.mp4"))), verifier)).cause).toBe("stripped-container-only");
+    ffmpeg(["-itsoffset", "0.04", "-i", file("in.mp4"), "-i", file("in.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy", file("late.mp4")]);
+    expect(diagnose(input, await observe("late", new Uint8Array(await readFile(file("late.mp4"))), verifier)).cause).toBe("stripped-and-edited");
+  }, 60_000);
 });
 
 describe("QuickTime sound entries", () => {
@@ -337,6 +391,20 @@ describe("reading a stream back", () => {
     });
     const r = await read(d, "m.mpd");
     expect(Buffer.from(r.bytes).equals(Buffer.from(cat(init, seg(0), seg(1), seg(2))))).toBe(true);
+  });
+
+  it("merges a SegmentTemplate given partly on the AdaptationSet and partly on the Representation", async () => {
+    // MP4Box -segment-timeline writes it this way.
+    const timeline = await stream({
+      "m.mpd": mpd(`<AdaptationSet><SegmentTemplate timescale="10" initialization="i.mp4"><SegmentTimeline><S t="0" d="10" r="1"/></SegmentTimeline></SegmentTemplate><Representation id="a" bandwidth="1"><SegmentTemplate media="t$Time$.m4s"/></Representation></AdaptationSet>`),
+      "i.mp4": init, "t0.m4s": seg(0), "t10.m4s": seg(1),
+    });
+    expect(Buffer.from((await read(timeline, "m.mpd")).bytes).equals(Buffer.from(cat(init, seg(0), seg(1))))).toBe(true);
+    const numbered = await stream({
+      "m.mpd": mpd(`<AdaptationSet><SegmentTemplate startNumber="0" initialization="i.mp4"/><Representation id="a" bandwidth="1"><SegmentTemplate media="n$Number$.m4s"/></Representation></AdaptationSet>`),
+      "i.mp4": init, "n0.m4s": seg(0), "n1.m4s": seg(1),
+    });
+    expect(Buffer.from((await read(numbered, "m.mpd")).bytes).equals(Buffer.from(cat(init, seg(0), seg(1))))).toBe(true);
   });
 
   it("reads a SegmentList and a SegmentBase with BaseURL", async () => {
