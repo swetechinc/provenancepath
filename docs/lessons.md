@@ -192,3 +192,10 @@ A second review, before merging, found 1 important issue and 4 small ones, all f
 - Dropping an EXIF orientation tag rotates the picture on screen, so it is now part of the hash. Animated PNGs and colour spaces sharp converts (such as Lab) are not fingerprinted, because sharp decodes only the first APNG frame and converts the others.
 - The colour profile note now shows on container-only causes too.
 - Splitting `carried-lossless` out of `carried-reencoded` would have silently weakened any existing config that listed only `carried-reencoded` in `causeNot`. Ruling out a re-encode cause now also rules out its lossless kind.
+
+## Round 8: time-stamp trust
+
+- In Round 7 I passed the C2PA TSA trust list as signer anchors, saw no change, and wrote that the engine could not take it. The engine has a separate `tsaTrust` setting; I had not looked for it. With it, both of Google's expired samples verify. The lesson: "the library can't" needs the library's own settings reference behind it, not one failed attempt.
+- A credential can verify today and fail on a date nobody chose. That date is in the file (the signing certificate's expiry) and is only lifted by a trusted timestamp, so ProvenancePath now reports the timestamp on every result and warns on `inspect` when a verified credential depends on its certificate staying valid. For a platform that re-signs, the `timestamp` expectation turns this into a CI check.
+- Adobe's, Microsoft's (Bing, ChatGPT) and Firefly's timestamps were already trusted through the signer lists; only Google's needed the TSA list. The corpus keeps both answers: each Google file records what it reads as with and without the list.
+

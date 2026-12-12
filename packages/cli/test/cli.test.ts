@@ -96,6 +96,12 @@ describe("cli", () => {
     const aiJson = JSON.parse(ai.out())[0];
     expect(aiJson.disclosure).toMatchObject({ class: "ai-generated", basis: "active-manifest" });
     expect(aiJson.pixels).toMatchObject({ frames: 1, depth: 8, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const tsaOnly = io(dir);
+    expect(await main(["inspect", "fx/png/captured.png", "--tsa", "fx/trust/anchors.pem"], tsaOnly.io)).toBe(2);
+    expect(tsaOnly.err()).toMatch(/--tsa needs --trust or --allowed/);
+    const noStamp = io(dir);
+    expect(await main(["inspect", "fx/png/captured.png", "--trust", "fx/trust/anchors.pem", "--tsa", "fx/trust/anchors.pem"], noStamp.io)).toBe(0);
+    expect(noStamp.out()).toMatch(/there is no timestamp, so this credential will read as untrusted once the signing certificate expires/);
     const d = io(dir);
     expect(await main(["diff", "fx/jpeg/captured.jpg", "fx/jpeg/unsigned.jpg"], d.io)).toBe(1);
     expect(d.out()).toMatch(/cause {6}stripped-container-only/);

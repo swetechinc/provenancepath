@@ -147,13 +147,15 @@ const list = (v: string | string[] | undefined): string[] => (v === undefined ? 
  * when both exist, so one run can check real files against the C2PA trust list
  * and generated fixtures against their throwaway test CA.
  */
-export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; source: TrustSource }> {
+export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; timestampAnchors?: string; source: TrustSource }> {
   const t = loaded.config.trust;
   const read = async (paths: string[]) => Promise.all(paths.map((p) => readFile(resolve(loaded.baseDir, p), "utf8")));
   const anchorPaths = list(t?.anchors);
   const allowedPaths = list(t?.allowedList);
+  const tsaPaths = list(t?.timestampAnchors);
   const anchors = await read(anchorPaths);
   const allowed = await read(allowedPaths);
+  const tsa = await read(tsaPaths);
   let fixtureAnchors: string | undefined;
   const fx = loaded.config.inputs.find((i): i is Extract<typeof i, { fixtures: string }> => "fixtures" in i);
   if (fx) {
@@ -167,6 +169,7 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
   const joined = {
     ...(anchors.length ? { anchors: anchors.join("\n") } : {}),
     ...(allowed.length ? { allowedList: allowed.join("\n") } : {}),
+    ...(tsa.length ? { timestampAnchors: tsa.join("\n") } : {}),
   };
   if (anchorPaths.length || allowedPaths.length) {
     return {
@@ -175,6 +178,7 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
         kind: "config",
         ...(anchorPaths.length ? { anchors: anchorPaths } : {}),
         ...(allowedPaths.length ? { allowedList: allowedPaths } : {}),
+        ...(tsaPaths.length ? { timestampAnchors: tsaPaths } : {}),
         ...(fixtureAnchors ? { fixtureAnchors } : {}),
       },
     };
@@ -327,6 +331,7 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
     new C2paVerifier({
       ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
       ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
+      ...(trust.timestampAnchors ? { timestampAnchors: trust.timestampAnchors } : {}),
     });
   let pipelines = loaded.config.pipelines;
   if (options.pipelines?.length) {

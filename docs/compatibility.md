@@ -68,8 +68,21 @@ Real signed JPEGs from the [corpus](../corpus/corpus.json): Adobe Firefly, the G
 
 The first row is the one to watch: a lossless optimizer, the kind that runs in many build and CDN pipelines, makes a genuine Firefly or Gemini image read as tampered. ProvenancePath's corpus test checks this on every pull request.
 
+## Timestamps on real AI images, 2026-12-12
+
+Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A credential outlives its signing certificate only when its timestamp is trusted.
+
+| File | Timestamp without the TSA list | With the TSA list | Verdict without → with |
+|---|---|---|---|
+| Adobe Firefly (both samples) | trusted | trusted | verified → verified |
+| Bing Image Creator, ChatGPT (DALL-E) | trusted | trusted | verified → verified |
+| Gemini app (October 2026) | untrusted | trusted | verified → verified; without the list, untrusted from 2027-02-20 |
+| Google C2PA 2.2 samples (certificates expired) | untrusted | trusted | untrusted (expired) → verified |
+| Nikon camera (2022) | none | none | untrusted → untrusted |
+
 ## What this means for a platform
 
+- **Load the TSA trust list as well as the signer lists.** Without it, Google's credentials stop verifying when their short-lived certificates expire. If your platform re-signs, use a time-stamp authority on that list, and check it with a `timestamp: [trusted]` expectation.
 - **Removing is the common case.** sharp (even with `keepMetadata()`), libvips, Pillow, FFmpeg, ImageMagick 7 and cwebp drop the credential. The output is unlabeled, not mislabeled. Fix: re-sign derivatives with the upload as a parent ingredient (the `resign` step tests this end to end).
 - **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. ProvenancePath compares decoded pixels to show that nothing in the picture changed. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.

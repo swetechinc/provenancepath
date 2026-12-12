@@ -98,6 +98,14 @@ export interface EngineInfo {
   version: string;
 }
 
+/**
+ * Whether the active manifest's timestamp comes from a trusted time-stamp
+ * authority. A trusted timestamp keeps a credential valid after its signing
+ * certificate expires; an untrusted one does not. "unchecked" means the
+ * manifest has a timestamp but no trust policy was given.
+ */
+export type TimestampTrust = "trusted" | "untrusted" | "unchecked";
+
 /** What a verifier reports about one asset. */
 export interface VerificationResult {
   engine: EngineInfo;
@@ -121,6 +129,8 @@ export interface VerificationResult {
    * the credential is not acceptable, so trust is reported as untrusted.
    */
   credentialProblems?: string[];
+  /** The active manifest's timestamp, when it has one. */
+  timestamp?: TimestampTrust;
   /** Ingredients whose own manifests failed validation. The active manifest can still be valid. */
   ingredientProblems?: Array<{ title?: string; manifest?: string; failures: string[] }>;
   /** Set when the engine could not evaluate the asset. */

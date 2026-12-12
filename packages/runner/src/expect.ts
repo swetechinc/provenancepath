@@ -28,6 +28,7 @@ export function describeExpectation(e: Expectation): string {
   if (e.digitalSourceTypeKept === false) parts.push("digital source type may be dropped");
   if (e.disclosureKept) parts.push("disclosure is kept");
   if (e.disclosure) parts.push(`disclosure is ${e.disclosure.join(" or ")}`);
+  if (e.timestamp) parts.push(`timestamp is ${e.timestamp.join(" or ")}`);
   if (e.lineage) parts.push(`lineage is ${e.lineage.join(" or ")}`);
   const at = e.at === "final" ? "after the last step" : e.at === "each" ? "after every step" : `after "${e.at}"`;
   return `${parts.join(", ")} ${at}`;
@@ -117,6 +118,20 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
         message: `"${rec.step}" still discloses ${d}${rec.disclosure?.basis === "ingredient-chain" ? ", but only through its ingredient chain" : ""}`,
       });
     } else checks.push({ status: "fail", message: `"${rec.step}" discloses ${d} where the input disclosed ${was}: ${rec.disclosure?.reason ?? "no credential"}` });
+  }
+  if (e.timestamp) {
+    const ts = rec.observation?.verification.timestamp ?? "none";
+    const why: Record<string, string> = {
+      trusted: "a trusted time-stamp authority",
+      untrusted: "an untrusted time-stamp authority, so it will read as untrusted once the signing certificate expires",
+      unchecked: "an unchecked time-stamp authority (no trust policy)",
+      none: "no timestamp, so it will read as untrusted once the signing certificate expires",
+    };
+    checks.push(
+      e.timestamp.includes(ts)
+        ? { status: "pass", message: `"${rec.step}" has a timestamp from ${why[ts]}` }
+        : { status: "fail", message: `"${rec.step}" has ${ts === "none" ? why.none : `a timestamp from ${why[ts]}`}; expected ${e.timestamp.join(" or ")}` },
+    );
   }
   if (e.lineage) {
     const l = rec.lineage?.lineage ?? "none";

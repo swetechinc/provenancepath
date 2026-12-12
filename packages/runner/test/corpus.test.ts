@@ -13,7 +13,7 @@ import { observe } from "@provenancepath/runner";
  */
 const root = join(__dirname, "..", "..", "..");
 const corpus = JSON.parse(readFileSync(join(root, "corpus", "corpus.json"), "utf8")) as {
-  trust: Array<{ file: string; kind: "anchors" | "allowed" }>;
+  trust: Array<{ file: string; kind: "anchors" | "allowed" | "tsa" }>;
   files: Array<{
     id: string;
     file: string;
@@ -21,6 +21,8 @@ const corpus = JSON.parse(readFileSync(join(root, "corpus", "corpus.json"), "utf
     /** When the signing certificate expires (its notAfter, as an ISO time); from then on afterExpiry applies on top of expect. */
     expires?: string;
     afterExpiry?: Partial<Expected>;
+    /** What changes when the time-stamp authority list is left out. */
+    withoutTimestampAnchors?: Partial<Expected>;
     expect: Expected;
   }>;
 };
@@ -29,6 +31,7 @@ interface Expected {
   presence?: string;
   integrity?: string;
   trust?: string;
+  timestamp?: string;
   format?: string;
   disclosure?: string;
   disclosureBasis?: string;
@@ -42,18 +45,33 @@ const present = corpus.files.filter((f) => existsSync(join(dir, f.file)));
 const expectedFor = (f: (typeof corpus.files)[number], now = new Date()): Expected =>
   f.expires && now >= new Date(f.expires) ? { ...f.expect, ...f.afterExpiry } : f.expect;
 
+const pem = (kind: string) => corpus.trust.filter((t) => t.kind === kind && existsSync(join(dir, t.file))).map((t) => readFileSync(join(dir, t.file), "utf8"));
+
 describe.skipIf(!ready)("real-world corpus", () => {
-  const pem = (kind: string) => corpus.trust.filter((t) => t.kind === kind).map((t) => readFileSync(join(dir, t.file), "utf8"));
-  const verifier = new C2paVerifier({ trustAnchors: pem("anchors"), allowedList: pem("allowed") });
+  const verifier = new C2paVerifier({ trustAnchors: pem("anchors"), allowedList: pem("allowed"), timestampAnchors: pem("tsa") });
+  const withoutTsa = new C2paVerifier({ trustAnchors: pem("anchors"), allowedList: pem("allowed") });
+
+  const check = async (f: (typeof corpus.files)[number], e: Expected, v: C2paVerifier) => {
+    const obs = await observe(f.file, new Uint8Array(readFileSync(join(dir, f.file))), v);
+    return { obs, v: obs.verification, e };
+  };
+
+  it.each(present.filter((f) => f.withoutTimestampAnchors).map((f) => [f.id, f] as const))("%s without the time-stamp authority list", async (_id, f) => {
+    const { v, e } = await check(f, { ...expectedFor(f), ...f.withoutTimestampAnchors }, withoutTsa);
+    expect(deriveVerdict(v)).toBe(e.verdict);
+    if (e.trust) expect(v.trust).toBe(e.trust);
+    if (e.timestamp) expect(v.timestamp).toBe(e.timestamp);
+    if (e.failures) expect(v.codes.failure).toEqual(expect.arrayContaining(e.failures));
+    if (e.credentialProblems) expect(v.credentialProblems).toEqual(e.credentialProblems);
+  });
 
   it.each(present.map((f) => [f.id, f] as const))("%s", async (_id, f) => {
-    const obs = await observe(f.file, new Uint8Array(readFileSync(join(dir, f.file))), verifier);
-    const v = obs.verification;
-    const e = expectedFor(f);
+    const { obs, v, e } = await check(f, expectedFor(f), verifier);
     expect(deriveVerdict(v)).toBe(e.verdict);
     if (e.presence) expect(v.presence).toBe(e.presence);
     if (e.integrity) expect(v.integrity).toBe(e.integrity);
     if (e.trust) expect(v.trust).toBe(e.trust);
+    if (e.timestamp) expect(v.timestamp).toBe(e.timestamp);
     if (e.format) expect(v.format).toBe(e.format);
     if (e.failures) expect(v.codes.failure).toEqual(expect.arrayContaining(e.failures));
     if (e.credentialProblems) expect(v.credentialProblems).toEqual(e.credentialProblems);
@@ -78,8 +96,7 @@ describe("corpus expiry", () => {
 const hasJpegtran = spawnSync("jpegtran", ["-version"]).error === undefined;
 
 describe.skipIf(!ready || !hasJpegtran)("real-world corpus through a lossless optimizer", () => {
-  const pem = (kind: string) => corpus.trust.filter((t) => t.kind === kind).map((t) => readFileSync(join(dir, t.file), "utf8"));
-  const verifier = new C2paVerifier({ trustAnchors: pem("anchors"), allowedList: pem("allowed") });
+  const verifier = new C2paVerifier({ trustAnchors: pem("anchors"), allowedList: pem("allowed"), timestampAnchors: pem("tsa") });
   const aiJpegs = present.filter((f) => f.file.endsWith(".jpg") && expectedFor(f).disclosure?.startsWith("ai-"));
 
   it.each(aiJpegs.map((f) => [f.id, f] as const))("jpegtran -copy all -optimize keeps every pixel of %s but breaks its credential", async (_id, f) => {

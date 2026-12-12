@@ -24,7 +24,10 @@ export function render(name: ReporterName, report: RunReport, opts: { color?: bo
 
 export function trustLabel(report: RunReport): string {
   const t = report.trust;
-  if (t.kind === "config") return `trust anchors from ${t.anchors ?? t.allowedList}`;
+  if (t.kind === "config") {
+    const from = [...(t.anchors ?? []), ...(t.allowedList ?? [])].join(", ");
+    return `trust anchors from ${from}${t.timestampAnchors ? `; time-stamp authorities from ${t.timestampAnchors.join(", ")}` : "; no time-stamp authority list (timestampAnchors)"}`;
+  }
   if (t.kind === "fixtures-test-ca") return `TEST trust anchors from ${t.anchors} (fixtures only)`;
   return "no trust policy: signers read as unknown, so nothing can be fully verified";
 }

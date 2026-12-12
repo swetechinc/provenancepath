@@ -25,6 +25,13 @@ export interface C2paVerifierOptions {
   /** PEM end-entity certificates to accept directly (C2PA "allowed list"). */
   allowedList?: string | string[];
   /**
+   * PEM trust anchors for time-stamp authorities, such as the C2PA TSA trust
+   * list. A credential whose timestamp chains to one of these stays valid
+   * after its signing certificate expires. Used only together with
+   * trustAnchors or allowedList.
+   */
+  timestampAnchors?: string | string[];
+  /**
    * Fetch remote manifests referenced by XMP. Off by default: following URLs
    * found inside untrusted media is a server-side request forgery risk.
    */
@@ -194,6 +201,7 @@ export class C2paVerifier implements Verifier {
               ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors) } : {}),
               ...(options.allowedList ? { allowedList: pemText(options.allowedList) } : {}),
             },
+            ...(options.timestampAnchors ? { tsaTrust: { trustAnchors: pemText(options.timestampAnchors) } } : {}),
           }
         : {}),
     });
@@ -263,6 +271,14 @@ export class C2paVerifier implements Verifier {
     else if (credentialFailures.length > 0) trust = "untrusted";
     else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
     const credentialProblems = [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))];
+    const allCodes = [...codes.success, ...codes.informational, ...codes.failure];
+    const timestamp: VerificationResult["timestamp"] = codes.success.includes("timeStamp.trusted")
+      ? "trusted"
+      : allCodes.includes("timeStamp.untrusted")
+        ? "untrusted"
+        : allCodes.some((c) => c.startsWith("timeStamp."))
+          ? "unchecked"
+          : undefined;
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
     const embedded = reader.isEmbedded();
@@ -292,6 +308,7 @@ export class C2paVerifier implements Verifier {
       codes,
       ...(remoteUrl ? { remoteUrl } : {}),
       ...(credentialProblems.length ? { credentialProblems } : {}),
+      ...(timestamp ? { timestamp } : {}),
       ...(ingredientProblems.length ? { ingredientProblems } : {}),
     };
   }
