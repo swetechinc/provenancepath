@@ -37,7 +37,12 @@ interface Piece {
 }
 
 export interface Reassembled {
+  /** The init segment and every media segment, joined as the file a player decodes. */
   bytes: Uint8Array;
+  /** The init segment, a view into `bytes`. */
+  init: Uint8Array;
+  /** The media segments in playlist order, views into `bytes`. */
+  segments: Uint8Array[];
   details: Record<string, string | number>;
 }
 
@@ -143,13 +148,17 @@ export async function reassemble(dir: string, playlist: string, options: Reassem
   }
 
   const out = new Uint8Array(total);
+  const views: Uint8Array[] = [];
   let at = 0;
   for (const p of parts) {
     out.set(p, at);
+    views.push(out.subarray(at, at + p.length));
     at += p.length;
   }
   return {
     bytes: out,
+    init: views[0]!,
+    segments: views.slice(1),
     details: {
       stream: isDash ? "dash" : "hls",
       renditions: plan.renditions,

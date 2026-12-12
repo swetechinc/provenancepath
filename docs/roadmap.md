@@ -86,6 +86,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - MOV and both packagers in the tool matrix: both packagers drop the credential; MP4Box interleaving a MOV drops its AAC configuration.
 - Not done: checking stream reading against a stream signed with per-segment Merkle proofs. The C2PA engine used here cannot sign one, and the reference command-line tool that can (`c2patool`) was not installed for this round. Next: that, audio-only files, and publishing when you say so.
 
+## Round 12: signed streams
+
+- Streams signed segment by segment are verified segment by segment: the BMFF exclusion hash and Merkle proof algorithms of the C2PA library (`c2pa-rs` 0.92), ported to TypeScript with a bounded CBOR reader, check the init segment's hash and each segment's proof, which the engine binding (`c2pa-node`) cannot do. On top, every signed segment must be there once and in order.
+- HLS and DASH streams signed by `c2patool` 0.29.1 are committed as test fixtures, made by `scripts/make-signed-streams.sh`, so the tests need neither `c2patool` nor a key.
+- Playlists as inputs and as `inspect` and `diff` arguments. New diagnoses for joining a signed stream into one file, remuxing it and re-packaging it.
+- [examples/signed-stream](../examples/signed-stream): a packager that signs with `c2patool -p`, read as `re-signed` with verified lineage.
+- Not done: audio-only files, live playlists, and a signer of its own (ProvenancePath tests signers; it does not replace them). Next: publishing when you say so.
+
 ## Later
 
 Audio formats, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

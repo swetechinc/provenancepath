@@ -1,0 +1,31 @@
+# A streaming packager that re-signs each HLS stream segment by segment, with
+# the upload as its parent ingredient: the fix ProvenancePath recommends when
+# a packager drops the credential. Needs ffmpeg and c2patool on PATH.
+#   npx provenancepath fixtures fixtures --formats mp4
+#   npx provenancepath test
+version: 1
+inputs:
+  - fixtures: ./fixtures
+    formats: [mp4]
+pipelines:
+  # What most packagers do today: the credential is dropped.
+  - name: package-only
+    steps:
+      - name: hls
+        use: package
+        with: { packager: ffmpeg-hls, segmentSeconds: 0.5 }
+    expect:
+      - id: credential-dropped
+        verdict: [stripped]
+  - name: package-and-sign
+    steps:
+      - name: hls
+        use: package
+        with: { packager: command, run: [bash, ./package-and-sign.sh, "{input}", "{outdir}"], playlist: index.m3u8 }
+    expect:
+      - id: credential-survives
+        verdict: [verified, untrusted, re-signed]
+      - id: lineage-verified
+        lineage: [verified]
+      - id: disclosure-kept
+        disclosureKept: true

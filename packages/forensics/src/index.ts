@@ -8,6 +8,8 @@ import { extractBmffStore, inspectBmff, stripBmff, tamperBmff } from "./bmff.js"
 export * from "./jumbf.js";
 import { inspectStore } from "./jumbf.js";
 export * from "./xmp.js";
+export * from "./cbor.js";
+export { verifySegmentProofs, checkMerkleProof, bmffExclusionHash, type SegmentProofReport, type SegmentProblem, type SegmentProblemCode } from "./segments.js";
 export { mp4Tracks, tracksEssence, mediaTracks, shiftMp4Offsets, MAX_SAMPLE_HASHES } from "./mp4.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";

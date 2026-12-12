@@ -102,6 +102,8 @@ pipelines:
       - verdict: [verified, re-signed]
 ```
 
+A stream that is signed segment by segment (C2PA's stream model: a Merkle tree in the init segment and a proof in each media segment, as `c2patool` writes it) is checked segment by segment: the init segment against its hash, every media segment against its proof, and every signed segment once and in order. The last check is ProvenancePath's own: `c2patool` and the C2PA library accept a stream with a segment missing, repeated or moved. A playlist (`.m3u8`) or DASH manifest (`.mpd`) can be an input, or the argument to `inspect` and `diff`. [examples/signed-stream](examples/signed-stream) packages each fixture with FFmpeg and signs the stream with `c2patool`, with the upload as its parent ingredient; every check passes.
+
 Steps:
 
 | `use` | What it runs |
@@ -256,7 +258,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 ## Scope and limits
 
 - Formats: JPEG, PNG, WebP, AVIF, MP4 and QuickTime MOV are tested end to end, with fixtures (`fixtures --formats mp4,mov` for a signed 2-second clip, and a signed fragmented MP4); the tool matrix includes AVIF and HEIC encoders, FFmpeg, qt-faststart, MP4Box and HLS and DASH packaging. HEIC is verified and inspected, and its C2PA box can be stripped or tampered when the file keeps its offsets in `iloc`. GIF, TIFF and SVG are verified by the engine but not taken apart.
-- Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams, and has not yet checked its stream reading against a stream signed with per-segment C2PA proofs.
+- Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams. Streams signed segment by segment are checked against their Merkle tree (`c2pa.hash.bmff` v2 and v3 with `merkle` maps, tested with `c2patool` 0.29.1 for HLS and DASH); fixed and variable block sizes inside one segment are refused with a reason.
 - A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.

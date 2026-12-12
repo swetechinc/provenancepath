@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -25,4 +25,25 @@ describe.skipIf(!hasFfmpeg)("cli on MP4", () => {
     expect(out).toMatch(/video and audio changed/);
     expect(out).toMatch(/tracks: video cut 30 → 15/);
   }, 60_000);
+});
+
+describe("cli on a signed stream", () => {
+  const streams = join(__dirname, "..", "..", "runner", "test", "fixtures", "signed-streams");
+  it("inspects a playlist segment by segment and diffs a dropped segment", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pp-cli-stream-"));
+    await cp(streams, join(dir, "s"), { recursive: true });
+    const playlist = await readFile(join(dir, "s/hls/index.m3u8"), "utf8");
+    await writeFile(join(dir, "s/hls/dropped.m3u8"), playlist.replace(/#EXTINF:[^\n]*\nseg_1\.m4s\n/, ""));
+    const lines: string[] = [];
+    const io = { stdout: (s: string) => lines.push(s), stderr: (s: string) => lines.push(s), cwd: dir, color: false };
+    expect(await main(["inspect", "s/hls/index.m3u8", "--trust", "s/anchors.pem"], io)).toBe(0);
+    let out = lines.join("");
+    expect(out).toMatch(/verdict\s+verified/);
+    expect(out).toMatch(/segments\s+4 media segments, 4 with a proof; each matches the signed Merkle tree/);
+    lines.length = 0;
+    await main(["diff", "s/hls/index.m3u8", "s/hls/dropped.m3u8", "--trust", "s/anchors.pem"], io);
+    out = lines.join("");
+    expect(out).toMatch(/\(verified\) → .*\(broken\)/);
+    expect(out).toMatch(/signed segment 2 of 4 is not in the playlist/);
+  });
 });

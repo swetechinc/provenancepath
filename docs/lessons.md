@@ -271,3 +271,11 @@ Second review, before merging: 3 important and 2 minor findings, all fixed.
 - When only the video rendition was read, the summary still said the audio was unchanged. It now says which kind was not compared.
 - Smaller: DASH lets the Period, AdaptationSet and Representation each give part of a SegmentTemplate, and MP4Box splits it that way; the reader now merges them. The compatibility table said MP4Box remuxing a MOV was container only, when the tool itself reports the lost AAC configuration.
 
+
+## Round 12: signed streams
+
+- I built `c2patool` and signed real HLS and DASH streams before writing any verifier code, then read the C2PA library's source for how it hashes a segment. The format leaves room for guesses (which boxes the exclusions reach, where the flag bytes sit, whether the offset is hashed), and each guess I would have made was wrong in at least one place. Porting the algorithm from the source and checking it against `c2patool` on the same bytes was faster than reasoning from the specification.
+- The useful finding was not the port but its gap: `c2patool` reports a stream with a segment missing, repeated or swapped as valid. A Merkle proof says a segment belongs to the tree; it says nothing about whether the playlist serves all of them in order. That is exactly what a CDN or a manifest rewriter can get wrong, so ProvenancePath checks it.
+- Checking a stream made the old fixture blind spot show again. My first test clip had no B-frames; the signed one has them at 10 fps, and FFmpeg's leading empty edit (200 ms there) read as a delayed presentation. The allowed lead now adds the video's own reorder delay instead of a fixed figure that only fit 25 to 30 fps.
+- A copy step turned a valid stream into "broken", because the step's output went on as one file and lost its segments. A step that passes bytes through unchanged now passes the stream through too; any other step's output is a file unless the step itself returns a stream.
+- The first attempt at the recommended fix (package, then sign with the source as parent) produced an invalid manifest: I wrote a `c2pa.opened` action by hand, which `c2patool` does not link to the parent. The example now leaves that action to `c2patool`. Testing the fix you recommend is part of recommending it.

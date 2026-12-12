@@ -9,11 +9,13 @@ import type {
   IngredientSummary,
   ManifestSummary,
   MediaFormat,
+  StreamParts,
   ValidationCodes,
   VerificationResult,
   Verifier,
 } from "@provenancepath/core";
 import { mimeTypeOf, sha256Hex, sniffFormat } from "@provenancepath/core";
+import { extractBmffStore, verifySegmentProofs } from "@provenancepath/forensics";
 
 export interface C2paVerifierOptions {
   /**
@@ -238,6 +240,65 @@ export class C2paVerifier implements Verifier {
     });
   }
 
+  /** Integrity and trust from the validation codes. */
+  private judge(codes: ValidationCodes, engineState: string | undefined): Pick<VerificationResult, "integrity" | "trust"> & { credentialProblems: string[] } {
+    const integrityFailures = codes.failure.filter((c) => !CREDENTIAL_CODES.has(c));
+    const credentialFailures = codes.failure.filter((c) => CREDENTIAL_CODES.has(c) && c !== "signingCredential.untrusted" && c !== "signingCredential.trusted");
+    // "Invalid" with only certificate problems is not a broken binding; with no codes at all, trust the engine.
+    const integrity: VerificationResult["integrity"] =
+      integrityFailures.length > 0 || (engineState === "Invalid" && codes.failure.length === 0) ? "invalid" : "valid";
+    let trust: VerificationResult["trust"] = "unknown";
+    if (integrity === "invalid") trust = "not-applicable";
+    else if (credentialFailures.length > 0) trust = "untrusted";
+    else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
+    return { integrity, trust, credentialProblems: [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))] };
+  }
+
+  /**
+   * Verify a stream signed segment by segment. The engine verifies files, not
+   * streams: given the init segment it checks the signature, the certificate
+   * and every assertion's hash, but it can only report the BMFF hash as a
+   * mismatch, because the media the hash covers is in the segments.
+   * ProvenancePath then checks the init segment's hash and each segment's
+   * proof against the signed Merkle tree, and that the playlist holds every
+   * signed segment once, in order. A stream whose manifest binds it in another
+   * way (one hash over a whole file) is verified as the joined file.
+   */
+  async verifyStream(stream: StreamParts): Promise<VerificationResult> {
+    const proofs = verifySegmentProofs(extractBmffStore(stream.init), stream.init, stream.segments);
+    if (proofs.status === "no-manifest" || proofs.status === "not-segmented") return this.verify(stream.bytes, sniffFormat(stream.bytes));
+    const r = await this.verify(stream.init, sniffFormat(stream.init));
+    // The engine's verdict on the init segment alone: everything but the BMFF hash, which only the segments can settle.
+    if (r.presence !== "embedded" || r.error || r.unsupported) return { ...r, assetSha256: sha256Hex(stream.bytes) };
+    const codes: ValidationCodes = {
+      success: [...r.codes.success],
+      informational: [...r.codes.informational],
+      failure: r.codes.failure.filter((c) => c !== "assertion.bmffHash.mismatch"),
+    };
+    if (proofs.status === "valid") codes.success.push("assertion.bmffHash.match");
+    else for (const p of proofs.problems) if (!codes.failure.includes(p.code)) codes.failure.push(p.code);
+    // The engine called the init segment Invalid for want of its media; the codes now hold both checks.
+    const judged = this.judge(codes, undefined);
+    const engineState = judged.integrity === "invalid" ? "Invalid" : judged.trust === "trusted" ? "Trusted" : "Valid";
+    return {
+      ...r,
+      engineState,
+      format: sniffFormat(stream.bytes),
+      assetSha256: sha256Hex(stream.bytes),
+      codes,
+      integrity: judged.integrity,
+      trust: judged.trust,
+      ...(judged.credentialProblems.length ? { credentialProblems: judged.credentialProblems } : {}),
+      segmentProofs: {
+        status: proofs.status,
+        ...(proofs.assertion ? { assertion: proofs.assertion } : {}),
+        segments: proofs.segments,
+        withProof: proofs.withProof,
+        problems: proofs.problems,
+      },
+    };
+  }
+
   async verify(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes)): Promise<VerificationResult> {
     const base = {
       engine: this.engine,
@@ -292,16 +353,7 @@ export class C2paVerifier implements Verifier {
     if (codes.failure.length === 0 && legacy.length > 0) codes.failure.push(...legacy);
 
     const engineState = str(store.validation_state);
-    const integrityFailures = codes.failure.filter((c) => !CREDENTIAL_CODES.has(c));
-    const credentialFailures = codes.failure.filter((c) => CREDENTIAL_CODES.has(c) && c !== "signingCredential.untrusted" && c !== "signingCredential.trusted");
-    // "Invalid" with only certificate problems is not a broken binding; with no codes at all, trust the engine.
-    const integrity: VerificationResult["integrity"] =
-      integrityFailures.length > 0 || (engineState === "Invalid" && codes.failure.length === 0) ? "invalid" : "valid";
-    let trust: VerificationResult["trust"] = "unknown";
-    if (integrity === "invalid") trust = "not-applicable";
-    else if (credentialFailures.length > 0) trust = "untrusted";
-    else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
-    const credentialProblems = [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))];
+    const { integrity, trust, credentialProblems } = this.judge(codes, engineState);
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
     const timestamp = classifyTimestamp(codes, this.hasTrustPolicy, active?.claim_version);

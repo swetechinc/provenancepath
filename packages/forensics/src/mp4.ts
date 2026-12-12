@@ -523,7 +523,7 @@ const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
  * with the same samples keep video and audio in sync when these times differ
  * by the same amount on every track.
  */
-function anchor(t: Track): number | undefined {
+function anchor(t: Track): { at: number; delay: number } | undefined {
   if (t.samples.length === 0 || t.timescale === 0 || t.movieTimescale === 0) return undefined;
   const shown: number[] = [];
   let dts = 0;
@@ -538,10 +538,18 @@ function anchor(t: Track): number | undefined {
   let k = 0;
   for (; k < e.length && e[k]!.mediaTime === -1; k++) empty += e[k]!.duration;
   const from = k < e.length ? e[k]!.mediaTime : 0;
-  return empty / t.movieTimescale + (at - from) / t.timescale;
+  // How long the first frame waits for B-frames. Muxers hide the wait with an edit list, keep it, or
+  // (FFmpeg's HLS) start every track that much later with an empty edit.
+  const delay = Math.max(0, shown[0]!) / t.timescale;
+  return { at: empty / t.movieTimescale + (at - from) / t.timescale, delay };
 }
 
-/** A whole presentation that starts later than this keeps a lead in its timing (seconds). */
+/**
+ * A whole presentation that starts later than this keeps a lead in its timing
+ * (seconds), on top of the video's own wait for B-frames: FFmpeg's HLS muxer
+ * starts every track that much later, which at a low frame rate is a few
+ * hundred milliseconds.
+ */
 const LEAD_ALLOWED = 0.25;
 
 const ms = (v: number) => Math.round(v * 10000) / 10;
@@ -556,14 +564,15 @@ function starts(tracks: Track[]): Map<Track, Pick<TrackSummary, "start" | "first
   const out = new Map<Track, Pick<TrackSummary, "start" | "firstSampleMs">>();
   const av = tracks.filter((t) => t.handler === "vide" || t.handler === "soun");
   const ref = av.find((t) => t.handler === "vide") ?? av[0];
-  const r = ref && anchor(ref);
-  if (!ref || r === undefined) return out;
+  const anchored = ref && anchor(ref);
+  if (!ref || anchored === undefined) return out;
+  const r = anchored.at;
   const first = (t: Track) => (t.handler === "soun" ? { firstSampleMs: ms(t.samples[0]!.dur / t.timescale) } : {});
-  out.set(ref, { start: r > LEAD_ALLOWED ? ms(r) : 0, ...first(ref) });
+  out.set(ref, { start: r > LEAD_ALLOWED + anchored.delay ? ms(r) : 0, ...first(ref) });
   for (const t of av) {
     if (t === ref) continue;
     const a = anchor(t);
-    if (a !== undefined) out.set(t, { start: ms(a - r), ...first(t) });
+    if (a !== undefined) out.set(t, { start: ms(a.at - r), ...first(t) });
   }
   return out;
 }
