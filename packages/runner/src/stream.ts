@@ -4,8 +4,13 @@
  * playlist order, and decodes them as one fragmented MP4. This module reads the
  * playlist a packager wrote and puts that file back together, so the rest of
  * ProvenancePath can verify and compare it like any other video.
+ *
+ * The playlist comes from a packager, which may be any command the user runs,
+ * so it is read as untrusted input: every file must resolve (symlinks included)
+ * to a regular file inside the packager's output directory, and every count and
+ * size is bounded before anything is read.
  */
-import { readFile, stat } from "node:fs/promises";
+import { lstat, open, readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** The C2PA box's extended type (a uuid box), as bytes. Also used for the per-segment Merkle proofs. */
@@ -13,6 +18,12 @@ const C2PA_UUID = Uint8Array.from([0xd8, 0xfe, 0xc3, 0xd6, 0x1b, 0x0e, 0x48, 0x3
 
 /** At most this many segments are read from one playlist. */
 export const MAX_SEGMENTS = 20_000;
+/** At most this many variants or representations are considered. */
+const MAX_RENDITIONS = 1_000;
+/** A playlist or manifest larger than this is refused. */
+const MAX_PLAYLIST_BYTES = 4 * 1024 * 1024;
+/** The widest `%0Nd` padding a DASH template may ask for. */
+const MAX_PAD = 32;
 
 export class StreamError extends Error {
   override name = "StreamError";
@@ -30,55 +41,106 @@ export interface Reassembled {
   details: Record<string, string | number>;
 }
 
+export interface ReassembleOptions {
+  rendition?: string | number;
+  maxBytes: number;
+  signal?: AbortSignal;
+}
+
+/** Reads files only when they resolve, through any symlinks, to regular files inside the output directory. */
+class Files {
+  private constructor(
+    readonly dir: string,
+    private readonly root: string,
+  ) {}
+
+  static async at(dir: string): Promise<Files> {
+    return new Files(resolve(dir), await realpath(dir));
+  }
+
+  /** The real path and size of a file the playlist names, or undefined when it doesn't exist. */
+  async find(file: string): Promise<{ real: string; size: number } | undefined> {
+    let real: string;
+    try {
+      real = await realpath(file);
+    } catch {
+      return undefined;
+    }
+    const rel = relative(this.root, real);
+    if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+      throw new StreamError(`${relative(this.dir, file)} leads outside the packager's output`);
+    const st = await lstat(real);
+    if (!st.isFile()) throw new StreamError(`${relative(this.dir, file)} is not a regular file`);
+    return { real, size: st.size };
+  }
+
+  async text(file: string, missing: string): Promise<string> {
+    const f = await this.find(file);
+    if (!f) throw new StreamError(missing);
+    if (f.size > MAX_PLAYLIST_BYTES) throw new StreamError(`${relative(this.dir, file)} is larger than ${MAX_PLAYLIST_BYTES} bytes`);
+    return readFile(f.real, "utf8");
+  }
+
+  /** The bytes of a piece; `budget` is checked against the piece's length before anything is read. */
+  async piece(p: Piece, playlist: string, budget: (n: number) => void): Promise<Uint8Array> {
+    const f = await this.find(p.file);
+    if (!f) throw new StreamError(`${relative(this.dir, p.file)} is listed in ${playlist} but was not written`);
+    const offset = p.offset ?? 0;
+    const length = p.length ?? f.size - offset;
+    if (offset + length > f.size) throw new StreamError(`a byte range in ${playlist} runs past the end of ${relative(this.dir, p.file)}`);
+    budget(length);
+    const out = new Uint8Array(length);
+    const h = await open(f.real, "r");
+    try {
+      let at = 0;
+      while (at < length) {
+        const { bytesRead } = await h.read(out, at, length - at, offset + at);
+        if (bytesRead === 0) throw new StreamError(`${relative(this.dir, p.file)} changed while it was read`);
+        at += bytesRead;
+      }
+    } finally {
+      await h.close();
+    }
+    return out;
+  }
+}
+
 /** Read a packager's output directory back into the file a player would decode. */
-export async function reassemble(dir: string, playlist: string, options: { rendition?: string | number; maxBytes: number }): Promise<Reassembled> {
-  const path = inside(dir, playlist);
-  const text = await readFile(path, "utf8").catch(() => {
-    throw new StreamError(`the packager did not write ${playlist}`);
+export async function reassemble(dir: string, playlist: string, options: ReassembleOptions): Promise<Reassembled> {
+  const files = await Files.at(dir).catch(() => {
+    throw new StreamError("the packager's output directory is missing");
   });
+  const path = inside(dir, playlist);
+  const text = await files.text(path, `the packager did not write ${playlist}`);
   const isDash = /<MPD[\s>]/.test(text);
   const isHls = /^#EXTM3U/m.test(text);
   if (!isDash && !isHls) throw new StreamError(`${playlist} is neither an HLS playlist nor a DASH manifest`);
-  const plan = isDash ? await dashPlan(dir, path, text, options.rendition) : await hlsPlan(dir, path, text, options.rendition);
+  const plan = isDash ? await dashPlan(files, path, text, options.rendition) : await hlsPlan(files, path, text, options.rendition, false);
   const { init, segments } = plan;
   if (segments.length === 0) throw new StreamError(`${playlist} lists no media segments`);
+  if (!init) {
+    const first = await files.piece({ ...segments[0]!, length: Math.min(segments[0]!.length ?? 189, 189) }, playlist, () => {}).catch(() => new Uint8Array());
+    // MPEG-TS packets are 188 bytes, each starting with the sync byte 0x47.
+    if (first[0] === 0x47 && (first.length <= 188 || first[188] === 0x47))
+      throw new StreamError("the packager wrote MPEG-TS segments, which cannot carry a C2PA manifest; package as fragmented MP4 (CMAF) to keep a credential");
+    throw new StreamError(`${playlist} names no init segment; ProvenancePath reads fragmented MP4 (CMAF) streams`);
+  }
 
   const parts: Uint8Array[] = [];
   let total = 0;
-  const read = async (p: Piece): Promise<Uint8Array> => {
-    const whole = await readFile(p.file).catch(() => {
-      throw new StreamError(`${relative(dir, p.file)} is listed in ${playlist} but was not written`);
-    });
-    if (p.offset === undefined) return new Uint8Array(whole);
-    const end = p.offset + (p.length ?? whole.length - p.offset);
-    if (end > whole.length) throw new StreamError(`a byte range in ${playlist} runs past the end of ${relative(dir, p.file)}`);
-    return new Uint8Array(whole.subarray(p.offset, end));
+  const budget = (n: number) => {
+    options.signal?.throwIfAborted();
+    if (total + n > options.maxBytes) throw new StreamError(`the stream is larger than ${options.maxBytes} bytes`);
+    total += n;
   };
-  const add = (b: Uint8Array) => {
-    total += b.length;
-    if (total > options.maxBytes) throw new StreamError(`the stream is larger than ${options.maxBytes} bytes`);
-    parts.push(b);
-  };
-
-  let initBytes: Uint8Array | undefined;
-  if (init) {
-    initBytes = await read(init);
-    add(initBytes);
-  }
+  const initBytes = await files.piece(init, playlist, budget);
+  parts.push(initBytes);
   let withProof = 0;
-  let first: Uint8Array | undefined;
   for (const s of segments) {
-    const b = await read(s);
-    first ??= b;
+    const b = await files.piece(s, playlist, budget);
     if (hasC2paBox(b)) withProof++;
-    add(b);
+    parts.push(b);
   }
-  // MPEG-TS packets are 188 bytes, each starting with the sync byte 0x47.
-  if (first && first[0] === 0x47 && (first.length <= 188 || first[188] === 0x47))
-    throw new StreamError(
-      "the packager wrote MPEG-TS segments, which cannot carry a C2PA manifest; package as fragmented MP4 (CMAF) to keep a credential",
-    );
-  if (!init) throw new StreamError(`${playlist} names no init segment; ProvenancePath reads fragmented MP4 (CMAF) streams`);
 
   const out = new Uint8Array(total);
   let at = 0;
@@ -92,8 +154,9 @@ export async function reassemble(dir: string, playlist: string, options: { rendi
       stream: isDash ? "dash" : "hls",
       renditions: plan.renditions,
       ...(plan.chosen ? { rendition: plan.chosen } : {}),
+      ...(plan.kinds ? { kinds: plan.kinds } : {}),
       segments: segments.length,
-      initCredential: initBytes && hasC2paBox(initBytes) ? "yes" : "no",
+      initCredential: hasC2paBox(initBytes) ? "yes" : "no",
       segmentsWithC2paBox: withProof,
       ...(plan.note ? { note: plan.note } : {}),
     },
@@ -105,6 +168,8 @@ interface Plan {
   segments: Piece[];
   renditions: number;
   chosen?: string;
+  /** Set when video and audio are separate renditions and only one was read: "video" or "audio". */
+  kinds?: string;
   note?: string;
 }
 
@@ -131,6 +196,14 @@ function pickRendition<T extends { id: string }>(all: T[], want: string | number
   return found;
 }
 
+/** A byte count or offset: a non-negative whole number. */
+function count(s: string | undefined, what: string): number {
+  if (s === undefined || !/^\s*\d+\s*$/.test(s)) throw new StreamError(`bad ${what} ${JSON.stringify(s)}`);
+  const n = Number(s);
+  if (!Number.isSafeInteger(n)) throw new StreamError(`bad ${what} ${JSON.stringify(s)}`);
+  return n;
+}
+
 // ---------------------------------------------------------------- HLS
 
 function hlsAttrs(s: string): Record<string, string> {
@@ -145,30 +218,35 @@ const lines = (text: string) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-async function hlsPlan(dir: string, path: string, text: string, rendition: string | number | undefined): Promise<Plan> {
+async function hlsPlan(files: Files, path: string, text: string, rendition: string | number | undefined, nested: boolean): Promise<Plan> {
+  const dir = files.dir;
   if (/^#EXT-X-STREAM-INF/m.test(text)) {
-    const ls = lines(text);
-    const variants: Array<{ id: string; uri: string }> = [];
-    ls.forEach((l, i) => {
-      if (l.startsWith("#EXT-X-STREAM-INF")) {
-        const uri = ls.slice(i + 1).find((x) => !x.startsWith("#"));
-        if (uri) variants.push({ id: String(variants.length), uri });
+    if (nested) throw new StreamError("a variant playlist is itself a master playlist");
+    const variants: Array<{ id: string; uri: string; audioOnly: boolean }> = [];
+    let pending: string | undefined;
+    for (const l of lines(text)) {
+      if (l.startsWith("#EXT-X-STREAM-INF")) pending = l;
+      else if (!l.startsWith("#") && pending !== undefined) {
+        const codecs = hlsAttrs(pending.slice(pending.indexOf(":") + 1)).CODECS ?? "";
+        variants.push({ id: String(variants.length), uri: l, audioOnly: /^\s*mp4a[^,]*$/.test(codecs) });
+        pending = undefined;
+        if (variants.length > MAX_RENDITIONS) throw new StreamError(`more than ${MAX_RENDITIONS} variant streams`);
       }
-    });
+    }
     if (variants.length === 0) throw new StreamError("the master playlist lists no variant streams");
     const v = pickRendition(variants, rendition, "variant");
     const media = inside(dir, v.uri, join(path, ".."));
-    const plan = await hlsPlan(dir, media, await readFile(media, "utf8").catch(() => {
-      throw new StreamError(`the variant playlist ${v.uri} was not written`);
-    }), undefined);
+    const plan = await hlsPlan(files, media, await files.text(media, `the variant playlist ${v.uri} was not written`), undefined, true);
     const separateAudio = /^#EXT-X-MEDIA:.*TYPE=AUDIO.*URI=/m.test(text);
     return {
       ...plan,
       renditions: variants.length,
       chosen: v.uri,
-      ...(separateAudio ? { note: "audio is a separate rendition; only the variant stream was read" } : {}),
+      ...(separateAudio ? { kinds: v.audioOnly ? "audio" : "video", note: "audio is a separate rendition; only the variant stream was read" } : {}),
     };
   }
+  if (rendition !== undefined && rendition !== 0 && rendition !== "0") throw new StreamError("a rendition was chosen, but the playlist is not a master playlist");
+  if (!/^#EXT-X-ENDLIST\b/m.test(text)) throw new StreamError("the playlist has no EXT-X-ENDLIST, so it is live or still being written; ProvenancePath reads complete (VOD) playlists");
   const base = join(path, "..");
   let init: Piece | undefined;
   const segments: Piece[] = [];
@@ -179,17 +257,16 @@ async function hlsPlan(dir: string, path: string, text: string, rendition: strin
       const method = hlsAttrs(l.slice(l.indexOf(":") + 1)).METHOD;
       if (method && method !== "NONE") throw new StreamError("the segments are encrypted; ProvenancePath reads clear streams only");
     } else if (l.startsWith("#EXT-X-MAP")) {
+      if (segments.length > 0) throw new StreamError("the playlist changes its init segment part way through, which ProvenancePath does not follow yet");
       const a = hlsAttrs(l.slice(l.indexOf(":") + 1));
       if (!a.URI) throw new StreamError("EXT-X-MAP has no URI");
-      init = { file: inside(dir, a.URI, base), ...(a.BYTERANGE ? range(a.BYTERANGE, 0) : {}) };
+      init = { file: inside(dir, a.URI, base), ...(a.BYTERANGE ? range(a.BYTERANGE) : {}) };
     } else if (l.startsWith("#EXT-X-BYTERANGE")) {
-      const [n, o] = l.slice(l.indexOf(":") + 1).split("@");
-      pendingRange = { length: Number(n), ...(o !== undefined ? { offset: Number(o) } : {}) };
+      pendingRange = range(l.slice(l.indexOf(":") + 1), true);
     } else if (!l.startsWith("#")) {
       const file = inside(dir, l, base);
       if (pendingRange) {
         const offset = pendingRange.offset ?? nextOffset;
-        if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(pendingRange.length)) throw new StreamError("bad EXT-X-BYTERANGE");
         segments.push({ file, offset, length: pendingRange.length });
         nextOffset = offset + pendingRange.length;
         pendingRange = undefined;
@@ -200,12 +277,16 @@ async function hlsPlan(dir: string, path: string, text: string, rendition: strin
   return { ...(init ? { init } : {}), segments, renditions: 1 };
 }
 
-function range(spec: string, fallback: number): { offset: number; length: number } {
+/** An HLS byte range, "length[@offset]"; the offset may be left out only where the previous range continues. */
+function range(spec: string, followOn = false): { length: number; offset?: number } {
   const [n, o] = spec.split("@");
-  const length = Number(n);
-  const offset = o === undefined ? fallback : Number(o);
-  if (!Number.isSafeInteger(length) || !Number.isSafeInteger(offset)) throw new StreamError(`bad byte range ${spec}`);
-  return { offset, length };
+  const length = count(n, "byte range length");
+  if (length === 0) throw new StreamError(`empty byte range ${spec}`);
+  if (o === undefined) {
+    if (!followOn) throw new StreamError(`byte range ${spec} has no offset`);
+    return { length };
+  }
+  return { length, offset: count(o, "byte range offset") };
 }
 
 // ---------------------------------------------------------------- DASH
@@ -279,29 +360,46 @@ function fill(template: string, vars: { RepresentationID: string; Bandwidth: str
     if (key === "") return "$";
     const v = vars[key as keyof typeof vars];
     if (v === undefined) throw new StreamError(`the segment template uses $${key}$, which this manifest gives no value for`);
-    return width ? String(v).padStart(Number(width), "0") : String(v);
+    if (!width) return String(v);
+    if (Number(width) > MAX_PAD) throw new StreamError(`the segment template pads to ${width} digits; at most ${MAX_PAD} are allowed`);
+    return String(v).padStart(Number(width), "0");
   });
 }
 
-async function exists(path: string): Promise<boolean> {
-  return stat(path).then(
-    (s) => s.isFile(),
-    () => false,
-  );
+/** What a Representation carries, from its codecs or MIME type (its own or its AdaptationSet's). */
+function kindOf(rep: Node): "muxed" | "video" | "audio" | "other" {
+  const codecs = rep.attrs.codecs ?? rep.parent?.attrs.codecs ?? "";
+  if (codecs.includes(",")) return "muxed";
+  const mime = rep.attrs.mimeType ?? rep.parent?.attrs.mimeType ?? rep.parent?.attrs.contentType ?? "";
+  if (/^(avc|hvc|hev|av01|vp0?9|vp08|mp4v|dvh|dva)/.test(codecs) || mime.startsWith("video")) return "video";
+  if (/^(mp4a|ac-3|ec-3|opus|flac|alac)/.test(codecs) || mime.startsWith("audio")) return "audio";
+  return "other";
 }
 
-async function dashPlan(dir: string, path: string, text: string, rendition: string | number | undefined): Promise<Plan> {
+async function dashPlan(files: Files, path: string, text: string, rendition: string | number | undefined): Promise<Plan> {
+  const dir = files.dir;
   const mpd = kid(parseXml(text), "MPD");
+  if (mpd?.attrs.type === "dynamic") throw new StreamError('the manifest is live (type="dynamic"); ProvenancePath reads complete (static) manifests');
   const periods = mpd ? kids(mpd, "Period") : [];
   if (periods.length === 0) throw new StreamError("the DASH manifest has no Period");
   const period = periods[0]!;
   const reps: Array<{ id: string; node: Node }> = [];
-  for (const as of kids(period, "AdaptationSet")) for (const r of kids(as, "Representation")) reps.push({ id: r.attrs.id ?? String(reps.length), node: r });
+  for (const as of kids(period, "AdaptationSet"))
+    for (const r of kids(as, "Representation")) {
+      reps.push({ id: r.attrs.id ?? String(reps.length), node: r });
+      if (reps.length > MAX_RENDITIONS) throw new StreamError(`more than ${MAX_RENDITIONS} representations`);
+    }
   if (reps.length === 0) throw new StreamError("the DASH manifest has no Representation");
-  // A Representation that carries both video and audio is what a player decodes on its own.
-  const muxed = reps.find((r) => (r.node.attrs.codecs ?? r.node.parent?.attrs.codecs ?? "").includes(","));
-  const chosen = rendition === undefined ? (muxed ?? reps[0]!) : pickRendition(reps, rendition, "Representation");
+  // A Representation that carries both video and audio is what a player decodes on its own; otherwise read the video.
+  const muxed = reps.find((r) => kindOf(r.node) === "muxed");
+  const video = reps.find((r) => kindOf(r.node) === "video");
+  const chosen = rendition === undefined ? (muxed ?? video ?? reps[0]!) : pickRendition(reps, rendition, "Representation");
   const rep = chosen.node;
+  if (kid(rep, "ContentProtection") || kid(rep.parent, "ContentProtection"))
+    throw new StreamError("the representation is encrypted (ContentProtection); ProvenancePath reads clear streams only");
+  const kind = kindOf(rep);
+  const hasOther = reps.some((r) => r !== chosen && kindOf(r.node) !== kind && kindOf(r.node) !== "other");
+  const kinds = (kind === "video" || kind === "audio") && hasOther ? kind : undefined;
   const base = join(path, "..");
   const prefix = baseUrl(rep);
   const at = (ref: string) => inside(dir, resolveRef(prefix, ref), base);
@@ -309,7 +407,11 @@ async function dashPlan(dir: string, path: string, text: string, rendition: stri
   const notes: string[] = [];
   if (periods.length > 1) notes.push(`only the first of ${periods.length} periods was read`);
   if (reps.length > 1 && !(chosen === muxed && rendition === undefined)) notes.push(`${reps.length} representations; only "${chosen.id}" was read`);
-  const note = notes.length ? notes.join("; ") : undefined;
+  const extra = { renditions: reps.length, chosen: chosen.id, ...(kinds ? { kinds } : {}) };
+  const withNote = (more: string[] = []) => {
+    const all = [...more, ...notes];
+    return all.length ? { note: all.join("; ") } : {};
+  };
 
   const template = inherited(rep, "SegmentTemplate");
   if (template) {
@@ -317,20 +419,24 @@ async function dashPlan(dir: string, path: string, text: string, rendition: stri
     if (!t.media) throw new StreamError("the SegmentTemplate has no media attribute");
     const init = t.initialization ? { file: at(fill(t.initialization, vars)) } : undefined;
     const segments: Piece[] = [];
-    const start = Number(t.startNumber ?? "1");
+    const start = t.startNumber === undefined ? 1 : count(t.startNumber, "startNumber");
     const timeline = kid(template, "SegmentTimeline");
+    const add = (file: string) => {
+      segments.push({ file });
+      if (segments.length > MAX_SEGMENTS) throw new StreamError(`more than ${MAX_SEGMENTS} segments`);
+    };
     if (timeline) {
       let time = 0;
       let n = start;
       for (const s of kids(timeline, "S")) {
-        if (s.attrs.t !== undefined) time = Number(s.attrs.t);
-        const d = Number(s.attrs.d);
-        const r = Number(s.attrs.r ?? "0");
-        if (!Number.isFinite(d) || r < 0) throw new StreamError("SegmentTimeline repeats to the end of the period, which ProvenancePath does not follow yet");
+        if (s.attrs.t !== undefined) time = count(s.attrs.t, "SegmentTimeline t");
+        const d = count(s.attrs.d, "SegmentTimeline d");
+        if (s.attrs.r !== undefined && /^\s*-/.test(s.attrs.r)) throw new StreamError("SegmentTimeline repeats to the end of the period, which ProvenancePath does not follow yet");
+        const r = s.attrs.r === undefined ? 0 : count(s.attrs.r, "SegmentTimeline r");
+        if (r >= MAX_SEGMENTS) throw new StreamError(`more than ${MAX_SEGMENTS} segments`);
         for (let k = 0; k <= r; k++) {
-          segments.push({ file: at(fill(t.media, { ...vars, Number: n++, Time: time })) });
+          add(at(fill(t.media, { ...vars, Number: n++, Time: time })));
           time += d;
-          if (segments.length > MAX_SEGMENTS) throw new StreamError(`more than ${MAX_SEGMENTS} segments`);
         }
       }
     } else {
@@ -338,43 +444,48 @@ async function dashPlan(dir: string, path: string, text: string, rendition: stri
       // A static manifest's length decides how many numbered segments there are; on local output, read until the next number is missing.
       for (let n = start; ; n++) {
         const file = at(fill(t.media, { ...vars, Number: n }));
-        if (!(await exists(file))) break;
-        segments.push({ file });
-        if (segments.length > MAX_SEGMENTS) throw new StreamError(`more than ${MAX_SEGMENTS} segments`);
+        if (!(await files.find(file))) break;
+        add(file);
       }
     }
-    return { ...(init ? { init } : {}), segments, renditions: reps.length, chosen: chosen.id, ...(note ? { note } : {}) };
+    return { ...(init ? { init } : {}), segments, ...extra, ...withNote() };
   }
 
   const list = inherited(rep, "SegmentList");
   if (list) {
     const initNode = kid(list, "Initialization");
     const init = initNode ? piece(at(initNode.attrs.sourceURL ?? ""), initNode.attrs.range) : undefined;
-    const segments = kids(list, "SegmentURL").map((s) => piece(at(s.attrs.media ?? ""), s.attrs.mediaRange));
-    return { ...(init ? { init } : {}), segments, renditions: reps.length, chosen: chosen.id, ...(note ? { note } : {}) };
+    const urls = kids(list, "SegmentURL");
+    if (urls.length > MAX_SEGMENTS) throw new StreamError(`more than ${MAX_SEGMENTS} segments`);
+    const segments = urls.map((s) => piece(at(s.attrs.media ?? ""), s.attrs.mediaRange));
+    return { ...(init ? { init } : {}), segments, ...extra, ...withNote() };
   }
 
   // SegmentBase: one file holds the whole rendition (init, sidx and fragments), which is the stream as-is.
   const file = at("");
-  if (relative(resolve(dir), file) === "" || !(await exists(file))) throw new StreamError("the manifest gives neither segments nor a media file");
-  const whole = new Uint8Array(await readFile(file));
+  const found = relative(resolve(dir), file) === "" ? undefined : await files.find(file);
+  if (!found) throw new StreamError("the manifest gives neither segments nor a media file");
   const initRange = kid(inherited(rep, "SegmentBase"), "Initialization")?.attrs.range;
-  const initEnd = initRange ? Number(initRange.split("-")[1]) + 1 : 0;
+  const initPiece = initRange ? piece(file, initRange) : undefined;
+  if (initPiece && initPiece.offset !== 0) throw new StreamError("the SegmentBase init range does not start the file");
+  const initEnd = initPiece?.length ?? 0;
+  if (initEnd >= found.size) throw new StreamError("the SegmentBase init range covers the whole file");
   return {
     init: { file, offset: 0, length: initEnd },
-    segments: [{ file, offset: initEnd, length: whole.length - initEnd }],
-    renditions: reps.length,
-    chosen: chosen.id,
-    note: ["one file per rendition (SegmentBase)", ...notes].join("; "),
+    segments: [{ file, offset: initEnd, length: found.size - initEnd }],
+    ...extra,
+    ...withNote(["one file per rendition (SegmentBase)"]),
   };
 }
 
 /** A DASH byte range is "first-last", inclusive. */
 function piece(file: string, spec: string | undefined): Piece {
   if (!spec) return { file };
-  const [a, b] = spec.split("-").map(Number);
-  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || b! < a!) throw new StreamError(`bad byte range ${spec}`);
-  return { file, offset: a!, length: b! - a! + 1 };
+  const m = /^\s*(\d+)-(\d+)\s*$/.exec(spec);
+  const a = m ? Number(m[1]) : NaN;
+  const b = m ? Number(m[2]) : NaN;
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || b < a) throw new StreamError(`bad byte range ${spec}`);
+  return { file, offset: a, length: b - a + 1 };
 }
 
 /** Whether a piece of a stream has a top-level C2PA uuid box (a manifest in the init segment, or a Merkle proof in a media segment). */

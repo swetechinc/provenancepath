@@ -12,15 +12,22 @@ import { isMovie } from "./types.js";
  * bytes survived but an APP0 segment was inserted before them" leads to a very
  * different fix than "the image was re-encoded and the manifest copied over".
  */
+const STREAM_FIX =
+  "A segmented stream needs a C2PA-aware packager or signer: C2PA puts the manifest in the init segment, with a Merkle tree over the media segments, and a proof in each segment. Sign while packaging, or sign the init segment and segments after packaging. Signing the file before packaging does not carry over.";
+
+/** What the step said about its output that the file itself can't. */
+export interface DiagnoseContext {
+  /** The output is a stream read back from a packager. `kinds` lists the track kinds read, when video and audio were separate renditions and only some were read. */
+  stream?: { kinds?: Array<"video" | "audio"> };
+}
+
 /**
  * Why the credential changed between `prev` and `next`. `earlier` holds the
  * observations before `prev`, so a re-sign whose parent is an older asset
  * (for example `parent: original` after a resize) is recognised as such.
  */
-const STREAM_FIX =
-  "A segmented stream needs a C2PA-aware packager or signer: C2PA puts the manifest in the init segment, with a Merkle tree over the media segments, and a proof in each segment. Sign while packaging, or sign the init segment and segments after packaging. Signing the file before packaging does not carry over.";
 
-export function diagnose(prev: Observation, next: Observation, earlier: Observation[] = []): Diagnosis {
+export function diagnose(prev: Observation, next: Observation, earlier: Observation[] = [], context: DiagnoseContext = {}): Diagnosis {
   const a = prev.verification;
   const b = next.verification;
   const ca = prev.carrier;
@@ -31,7 +38,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const sameKind = !!ca.tracks === !!cb.tracks;
   // MP4 and QuickTime hash the same samples the same way, so a remux between them compares too.
   const comparable = ca.format === cb.format || (isMovie(ca.format) && isMovie(cb.format) && !!ca.tracks && !!cb.tracks);
-  const essenceChanged =
+  let essenceChanged =
     ca.essenceSha256 && cb.essenceSha256 && comparable && sameKind ? ca.essenceSha256 !== cb.essenceSha256 : null;
   const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
@@ -42,10 +49,18 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const structuralChanges = diffStructure(ca.structure, cb.structure);
   // MP4 and QuickTime share their sample tables, so a remux between them compares track by track.
   const isVideo = isMovie(ca.format) && isMovie(cb.format);
-  const trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks) : undefined;
+  const read = context.stream?.kinds;
+  let trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks) : undefined;
+  // A stream whose video and audio are separate renditions was read one rendition at a time:
+  // a track kind that wasn't read is not missing, so compare only what was.
+  if (read && trackChanges && isVideo) {
+    trackChanges = trackChanges.filter((t) => !((t.kind === "video" || t.kind === "audio") && !read.includes(t.kind) && t.change === "removed"));
+    const avRead = trackChanges.filter((t) => t.kind === "video" || t.kind === "audio");
+    if (essenceChanged !== null) essenceChanged = avRead.some((t) => t.change !== "same");
+  }
   const media = isVideo ? "video and audio" : "image data";
-  // A stream put back together from an init segment and media segments (each starts with styp).
-  const stream = isVideo && cb.structure.some((u) => u.id === "styp");
+  // A stream put back together from an init segment and media segments.
+  const stream = isVideo && (context.stream !== undefined || cb.structure.some((u) => u.id === "styp"));
   // An edit without re-encoding: every track kept as it was, cut to a run of its
   // own samples, shown differently, dropped or added, and at least one kept.
   // Only video and audio count where there are any: muxers add and drop chapter,

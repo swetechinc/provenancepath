@@ -344,7 +344,11 @@ function soundKey(type: string, dv: DataView, at: number): string {
   const v = dv.getUint16(at + 8);
   const [channels, rate, bits] =
     v === 2 ? [dv.getUint32(at + 40), dv.getFloat64(at + 32), dv.getUint32(at + 48)] : [dv.getUint16(at + 16), dv.getUint32(at + 24) / 65536, dv.getUint16(at + 18)];
-  return `ch${channels}:hz${rate}${PCM.has(type) ? `:bits${bits}` : ""}`;
+  if (!PCM.has(type)) return `ch${channels}:hz${rate}`;
+  // How PCM decodes: version 2 says float or integer, endianness, signedness and packing in its flags;
+  // version 1 adds bytes per packet and frame. Each is compared as written.
+  const extra = v === 2 ? [52, 56, 60] : v === 1 ? [28, 32, 36, 40] : [];
+  return `ch${channels}:hz${rate}:bits${bits}:${extra.map((o) => dv.getUint32(at + o)).join(".")}`;
 }
 
 /** Child boxes of a QuickTime `wave` box that only restate the entry: the original format, a placeholder atom and the terminator. */
@@ -511,6 +515,28 @@ const KIND: Record<string, TrackSummary["kind"]> = { vide: "video", soun: "audio
 const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
 
 /**
+ * The first packet's duration, in seconds, of each audio track that shows its
+ * first packet (no edit list, or one that starts at the earliest media time):
+ * the priming that an empty edit on another track may be making room for.
+ */
+function primedAudio(tracks: Track[]): number[] {
+  const out: number[] = [];
+  for (const t of tracks) {
+    if (t.handler !== "soun" || t.samples.length === 0) continue;
+    let dts = 0;
+    let earliest = Infinity;
+    for (const s of t.samples) {
+      earliest = Math.min(earliest, dts + s.cto);
+      dts += s.dur;
+    }
+    const e = t.edits ?? [];
+    const shows = e.length === 0 || (e.length === 1 && e[0]!.mediaTime === earliest);
+    if (shows) out.push(t.samples[0]!.dur / t.timescale);
+  }
+  return out;
+}
+
+/**
  * When and how fast each sample is shown, independent of the timescale: each
  * sample's duration and composition offset, in microseconds, and the part of
  * the track the edit list shows. Muxers write the ends of the same stream
@@ -520,7 +546,7 @@ const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
  * durations, and an edit list that hides no more than the first or last frame
  * shown counts as showing everything.
  */
-function timing(t: Track): string {
+function timing(t: Track, primed: number[]): string {
   const n = t.samples.length;
   if (n === 0) return "";
   let dts = 0;
@@ -556,12 +582,12 @@ function timing(t: Track): string {
   const span = latest - earliest;
   let edit = "all";
   let e = t.edits ?? [];
-  // An empty edit followed by the media, where the empty edit lasts as long as
-  // the first shown frame's composition time, puts that frame exactly where it
-  // would be with no edit list at all. FFmpeg's HLS init segments write this.
+  // FFmpeg's HLS init segment shows the audio's priming packet instead of hiding
+  // it, and delays the other tracks by exactly that packet with an empty edit, so
+  // everything stays in sync. Drop such an empty edit; any other delay is kept.
   if (e.length === 2 && e[0]!.mediaTime === -1 && e[1]!.mediaTime !== -1) {
-    const empty = (e[0]!.duration * t.timescale) / t.movieTimescale;
-    if (Math.abs(empty - earliest) <= Math.max(1, firstShown)) e = [e[1]!];
+    const empty = e[0]!.duration / t.movieTimescale;
+    if (primed.some((p) => Math.abs(empty - p) <= 1 / t.movieTimescale)) e = [e[1]!];
   }
   const solid = e.filter((x) => x.mediaTime !== -1);
   if (e.length === 1 && solid.length === 1 && solid[0]!.rate === 0x10000) {
@@ -603,6 +629,7 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
     }
   if (total > 2 * buf.length) return undefined;
 
+  const primed = primedAudio(tracks);
   return tracks.map((t) => {
     const all = createHash("sha256");
     const keep = t.samples.length <= MAX_SAMPLE_HASHES;
@@ -620,7 +647,7 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
       codec: t.codec,
       samples: t.samples.length,
       sha256: all.digest("hex"),
-      presentation: createHash("sha256").update(`${t.setup}\n${timing(t)}`).digest("hex"),
+      presentation: createHash("sha256").update(`${t.setup}\n${timing(t, t.handler === "soun" ? [] : primed)}`).digest("hex"),
       setup: createHash("sha256").update(t.setup).digest("hex").slice(0, 16),
     };
     // Kept out of JSON reports: up to 800 KB per track, and only needed to compare two files.

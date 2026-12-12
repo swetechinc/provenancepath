@@ -3,9 +3,9 @@
 ## Unreleased
 
 - **QuickTime MOV**: read, stripped, tampered and diagnosed like MP4, with signed MOV fixtures (`fixtures --formats mov`). MOV to MP4 with `-c copy` reads as unchanged media.
-- **Streaming**: a `package` step runs FFmpeg HLS, MP4Box DASH or your own packager and verifies the stream it writes (init segment plus segments), with the number of segments that carry a C2PA box. A signed fragmented MP4 fixture (`--cases fragmented`).
+- **Streaming**: a `package` step runs FFmpeg HLS, MP4Box DASH or your own packager and verifies the stream it writes (init segment plus segments), with the number of segments that carry a C2PA box. It reads only inside the packager's output directory and refuses live, encrypted and MPEG-TS streams. A signed fragmented MP4 fixture (`--cases fragmented`).
 - **Tool matrix**: MOV, MOV to MP4, HLS and DASH packaging. Both packagers drop the credential.
-- **Fixes**: an unspecified colour box no longer counts as a change in how video is shown; output piped into a command that stops reading early (`| head`) no longer crashes the CLI.
+- **Fixes**: QuickTime version 2 PCM entries are compared by their format flags too; an unspecified colour box no longer counts as a change in how video is shown; output piped into a command that stops reading early (`| head`) no longer crashes the CLI.
 
 ## 0.1.0-rc.1 (release candidate, not yet published)
 

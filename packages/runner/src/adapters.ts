@@ -112,7 +112,7 @@ function packageAdapter(opts: Extract<StepConfig, { use: "package" }>["with"]): 
   const [argv, playlist] =
     opts.packager === "ffmpeg-hls"
       ? [
-          ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}", "-map", "0", "-c", "copy", "-f", "hls", "-hls_segment_type", "fmp4",
+          ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}", "-map", "0:v", "-map", "0:a?", "-c", "copy", "-f", "hls", "-hls_segment_type", "fmp4",
             "-hls_time", seconds, "-hls_playlist_type", "vod", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "{outdir}/seg_%d.m4s", "{outdir}/index.m3u8"],
           "index.m3u8",
         ]
@@ -131,7 +131,7 @@ function packageAdapter(opts: Extract<StepConfig, { use: "package" }>["with"]): 
         const args = argv.map((a) => a.replaceAll("{input}", inPath).replaceAll("{outdir}", outDir));
         await execTool(args, opts.timeoutMs ?? 120_000, signal);
         try {
-          const { bytes, details } = await reassemble(outDir, playlist, { maxBytes: MAX_OUTPUT_BYTES, ...(opts.rendition !== undefined ? { rendition: opts.rendition } : {}) });
+          const { bytes, details } = await reassemble(outDir, playlist, { maxBytes: MAX_OUTPUT_BYTES, ...(signal ? { signal } : {}), ...(opts.rendition !== undefined ? { rendition: opts.rendition } : {}) });
           return { bytes, details: { packager: opts.packager === "command" ? argv[0]! : opts.packager, ...details } };
         } catch (e) {
           if (e instanceof StreamError) throw new StepError(e.message, { packager: opts.packager });

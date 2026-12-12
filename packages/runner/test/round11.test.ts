@@ -1,12 +1,12 @@
 /** Round 11: QuickTime MOV, and video packaged for HLS and DASH streaming. */
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { deriveVerdict, diagnose, sniffFormat, type Observation } from "@provenancepath/core";
 import { generateFixtures } from "@provenancepath/fixtures";
-import { inspect } from "@provenancepath/forensics";
+import { inspect, mp4Tracks } from "@provenancepath/forensics";
 import { COMPAT_TOOLS, hasC2paBox, observe, parseConfig, reassemble, run, StreamError } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
@@ -98,6 +98,49 @@ describe("signed MOV and fragmented MP4 fixtures", () => {
     expect(d.summary).toMatch(/shown differently/);
   });
 
+  it.skipIf(!hasFfmpeg)("sees one track moved against the other, however little", async () => {
+    const cases: Array<[string, string[]]> = [
+      ["late-audio.mov", ["-i", file("in.mov"), "-itsoffset", "0.1", "-i", file("in.mov"), "-map", "0:v", "-map", "1:a", "-c", "copy", "-f", "mov"]],
+      ["late-audio.mp4", ["-i", file("in.mp4"), "-itsoffset", "0.1", "-i", file("in.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy"]],
+      ["late-video.mp4", ["-itsoffset", "0.04", "-i", file("in.mp4"), "-i", file("in.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy"]],
+    ];
+    for (const [n, args] of cases) {
+      ffmpeg([...args, file(n)]);
+      const d = diagnose(n.endsWith("mov") ? mov : mp4, await observeFile(n));
+      expect([n, d.cause]).toEqual([n, "stripped-and-edited"]);
+    }
+  });
+
+  it.skipIf(!hasFfmpeg)("packages a camera-style MOV with a timecode track", async () => {
+    ffmpeg(["-i", file("in.mov"), "-map", "0", "-c", "copy", "-timecode", "01:00:00:00", "-f", "mov", file("tc.mov")]);
+    const r = await run(parseConfig({ version: 1, inputs: [{ files: ["tc.mov"] }], pipelines: [{ name: "s", steps: [{ name: "hls", use: "package", with: { packager: "ffmpeg-hls" } }] }] }, dir));
+    expect(r.cases[0]!.steps[0]!.error).toBeUndefined();
+    expect(r.cases[0]!.steps[0]!.details).toMatchObject({ stream: "hls" });
+  }, 60_000);
+
+  it.skipIf(!hasMp4Box)("reads the video of a DASH stream whose audio is separate, without calling the audio removed", async () => {
+    const r = await run(
+      parseConfig(
+        {
+          version: 1,
+          inputs: [{ fixtures: "fixtures", cases: ["captured"], formats: ["mp4"] }],
+          pipelines: [
+            {
+              name: "split",
+              steps: [{ name: "dash", use: "package", with: { packager: "command", run: ["MP4Box", "-quiet", "-dash", "1000", "-rap", "-segment-name", "seg_$RepresentationID$_", "-out", "{outdir}/m.mpd", "{input}#video", "{input}#audio"], playlist: "m.mpd" } }],
+            },
+          ],
+        },
+        dir,
+      ),
+    );
+    const s = r.cases[0]!.steps[0]!;
+    expect(s.error).toBeUndefined();
+    expect(s.details).toMatchObject({ stream: "dash", kinds: "video", renditions: 2 });
+    expect(s.diagnosis?.cause).toBe("stripped-container-only");
+    expect(s.diagnosis!.summary).toMatch(/packaged the video for streaming/);
+  }, 60_000);
+
   for (const [packager, tool] of [["ffmpeg-hls", hasFfmpeg], ["mp4box-dash", hasMp4Box]] as const) {
     it.skipIf(!tool)(`packages with ${packager}, reads the stream back and says the credential was dropped`, async () => {
       const r = await run(
@@ -122,6 +165,45 @@ describe("signed MOV and fragmented MP4 fixtures", () => {
       }
     }, 120_000);
   }
+});
+
+describe("QuickTime sound entries", () => {
+  const full = (type: string, version: number, flags: number, ...payload: Uint8Array[]) => box(type, u32((version << 24) | flags), ...payload);
+  /** A one-track audio movie with a QuickTime version 2 lpcm entry whose format flags are `flags`. */
+  function pcmMovie(flags: number): Uint8Array {
+    const f64 = Buffer.alloc(8);
+    f64.writeDoubleBE(48000);
+    const u16 = (v: number) => { const b = Buffer.alloc(2); b.writeUInt16BE(v); return b; };
+    const entry = box("lpcm", Buffer.alloc(6), u16(1), u16(2), u16(0), u32(0), u16(3), u16(16), u16(0xfffe), u16(0), u32(65536), u32(72), f64, u32(2), u32(0x7f000000), u32(32), u32(flags), u32(8), u32(1));
+    const sample = enc("PCMPCMPC");
+    const build = (off: number) =>
+      box(
+        "moov",
+        full("mvhd", 0, 0, u32(0), u32(0), u32(1000), u32(0), Buffer.alloc(80)),
+        box(
+          "trak",
+          full("tkhd", 0, 3, u32(0), u32(0), u32(1), Buffer.alloc(68)),
+          box(
+            "mdia",
+            full("mdhd", 0, 0, u32(0), u32(0), u32(48000), u32(1), u32(0)),
+            full("hdlr", 0, 0, u32(0), enc("soun"), Buffer.alloc(13)),
+            box("minf", box("stbl", full("stsd", 0, 0, u32(1), entry), full("stts", 0, 0, u32(1), u32(1), u32(1)), full("stsc", 0, 0, u32(1), u32(1), u32(1), u32(1)), full("stsz", 0, 0, u32(8), u32(1)), full("stco", 0, 0, u32(1), u32(off)))),
+          ),
+        ),
+      );
+    const ftyp = box("ftyp", enc("qt  "), u32(0), enc("qt  "));
+    const moov = build(ftyp.length + build(0).length + 8);
+    return cat(ftyp, moov, box("mdat", sample));
+  }
+
+  it("compares how version 2 PCM decodes: float or integer, byte order, sign", () => {
+    const audio = (x: Uint8Array) => mp4Tracks(x)!.find((t) => t.kind === "audio")!;
+    const int = audio(pcmMovie(0xc)); // signed integer, packed, little-endian
+    const float = audio(pcmMovie(0x9)); // float, packed
+    expect(int.sha256).toBe(float.sha256);
+    expect(int.presentation).not.toBe(float.presentation);
+    expect(audio(pcmMovie(0xc)).presentation).toBe(int.presentation);
+  });
 });
 
 describe("reading a stream back", () => {
@@ -152,8 +234,8 @@ describe("reading a stream back", () => {
     const all = cat(init, seg(0), seg(1));
     const d = await stream({
       "master.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\nlow/p.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900\nhigh/p.m3u8\n",
-      "low/p.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"x.mp4\",BYTERANGE=\"1@0\"\n#EXTINF:1,\nx.mp4\n",
-      "high/p.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="all.mp4",BYTERANGE="${init.length}@0"\n#EXTINF:1,\n#EXT-X-BYTERANGE:${seg(0).length}@${init.length}\nall.mp4\n#EXTINF:1,\n#EXT-X-BYTERANGE:${seg(1).length}\nall.mp4\n`,
+      "low/p.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"x.mp4\",BYTERANGE=\"1@0\"\n#EXTINF:1,\nx.mp4\n#EXT-X-ENDLIST\n",
+      "high/p.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="all.mp4",BYTERANGE="${init.length}@0"\n#EXTINF:1,\n#EXT-X-BYTERANGE:${seg(0).length}@${init.length}\nall.mp4\n#EXTINF:1,\n#EXT-X-BYTERANGE:${seg(1).length}\nall.mp4\n#EXT-X-ENDLIST\n`,
       "high/all.mp4": all, "low/x.mp4": all,
     });
     const r = await read(d, "master.m3u8", 1);
@@ -166,28 +248,74 @@ describe("reading a stream back", () => {
     expect(hasC2paBox(cat(proof, seg(0)))).toBe(true);
     expect(hasC2paBox(seg(0))).toBe(false);
     const d = await stream({
-      "i.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na.m4s\n#EXTINF:1,\nb.m4s\n",
+      "i.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na.m4s\n#EXTINF:1,\nb.m4s\n#EXT-X-ENDLIST\n",
       "init.mp4": cat(init, box("uuid", C2PA_UUID, u32(0), enc("manifest\0"))), "a.m4s": cat(box("styp", enc("msdh")), proof, box("moof"), box("mdat")), "b.m4s": seg(1),
     });
     expect((await read(d, "i.m3u8")).details).toMatchObject({ initCredential: "yes", segmentsWithC2paBox: 1 });
   });
 
   it("refuses what it cannot or should not read", async () => {
-    const bad = async (files: Record<string, Uint8Array | string>, p: string, msg: RegExp) => {
+    const bad = async (files: Record<string, Uint8Array | string>, p: string, msg: RegExp, rendition?: number) => {
       const d = await stream(files);
-      await expect(read(d, p)).rejects.toThrow(msg);
-      await expect(read(d, p)).rejects.toBeInstanceOf(StreamError);
+      const r = read(d, p, rendition);
+      await expect(r).rejects.toThrow(msg);
+      await expect(read(d, p, rendition)).rejects.toBeInstanceOf(StreamError);
     };
+    const E = "#EXT-X-ENDLIST\n";
+    const pl = (...body: string[]) => `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n${body.join("")}${E}`;
     const ts = new Uint8Array(376).fill(0); ts[0] = 0x47; ts[188] = 0x47;
-    await bad({ "t.m3u8": "#EXTM3U\n#EXTINF:1,\na.ts\n", "a.ts": ts }, "t.m3u8", /MPEG-TS/);
-    await bad({ "e.m3u8": "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:1,\na.m4s\n", "a.m4s": seg(0) }, "e.m3u8", /encrypt/i);
-    await bad({ "u.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\nhttps://example.com/a.m4s\n", "init.mp4": init }, "u.m3u8", /not a relative path/);
-    await bad({ "p.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\n../../etc/passwd\n", "init.mp4": init }, "p.m3u8", /outside|escape/i);
-    await bad({ "m.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\ngone.m4s\n", "init.mp4": init }, "m.m3u8", /not written/);
-    await bad({ "n.m3u8": "#EXTM3U\n#EXTINF:1,\na.m4s\n", "a.m4s": seg(0) }, "n.m3u8", /no init segment/);
+    await bad({ "t.m3u8": `#EXTM3U\n#EXTINF:1,\na.ts\n${E}`, "a.ts": ts }, "t.m3u8", /MPEG-TS/);
+    await bad({ "e.m3u8": `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:1,\na.m4s\n${E}`, "a.m4s": seg(0) }, "e.m3u8", /encrypt/i);
+    await bad({ "u.m3u8": pl("#EXTINF:1,\nhttps://example.com/a.m4s\n"), "init.mp4": init }, "u.m3u8", /not a relative path/);
+    await bad({ "p.m3u8": pl("#EXTINF:1,\n../../etc/passwd\n"), "init.mp4": init }, "p.m3u8", /outside/);
+    await bad({ "m.m3u8": pl("#EXTINF:1,\ngone.m4s\n"), "init.mp4": init }, "m.m3u8", /not written/);
+    await bad({ "n.m3u8": `#EXTM3U\n#EXTINF:1,\na.m4s\n${E}`, "a.m4s": seg(0) }, "n.m3u8", /no init segment/);
     await bad({ "x.txt": "hello" }, "x.txt", /neither/);
-    const big = await stream({ "b.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na.m4s\n", "init.mp4": init, "a.m4s": new Uint8Array(4096) });
+    await bad({ "live.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na.m4s\n", "init.mp4": init, "a.m4s": seg(0) }, "live.m3u8", /EXT-X-ENDLIST/);
+    await bad({ "self.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nself.m3u8\n" }, "self.m3u8", /itself a master/);
+    await bad({ "two.m3u8": pl("#EXTINF:1,\na.m4s\n#EXT-X-MAP:URI=\"b.mp4\"\n#EXTINF:1,\na.m4s\n"), "init.mp4": init, "a.m4s": seg(0) }, "two.m3u8", /changes its init segment/);
+    await bad({ "r.m3u8": pl("#EXTINF:1,\na.m4s\n"), "init.mp4": init, "a.m4s": seg(0) }, "r.m3u8", /not a master playlist/, 1);
+    for (const range of ["8@-6", "-5@0", "0@0", "x@1"])
+      await bad({ "b.m3u8": pl(`#EXTINF:1,\n#EXT-X-BYTERANGE:${range}\na.m4s\n`), "init.mp4": init, "a.m4s": seg(0) }, "b.m3u8", /byte range/);
+    const big = await stream({ "b.m3u8": pl("#EXTINF:1,\na.m4s\n"), "init.mp4": init, "a.m4s": new Uint8Array(4096) });
     await expect(reassemble(big, "b.m3u8", { maxBytes: 1000 })).rejects.toThrow(/larger than/);
+  });
+
+  it("follows no link out of the packager's output", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "pp-r11-out-"));
+    await writeFile(join(outside, "secret.txt"), "secret");
+    const d = await stream({ "l.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:1,\nseg.m4s\n#EXTINF:1,\nup/secret.txt\n#EXT-X-ENDLIST\n`, "init.mp4": init });
+    await symlink(join(outside, "secret.txt"), join(d, "seg.m4s"));
+    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the packager's output/);
+    await rm(join(d, "seg.m4s"));
+    await writeFile(join(d, "seg.m4s"), seg(0));
+    await symlink(outside, join(d, "up"));
+    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the packager's output/);
+    // A link that stays inside is fine.
+    const ok = await stream({ "k.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:1,\nlink.m4s\n#EXT-X-ENDLIST\n`, "init.mp4": init, "real.m4s": seg(0) });
+    await symlink(join(ok, "real.m4s"), join(ok, "link.m4s"));
+    expect((await read(ok, "k.m3u8")).details).toMatchObject({ segments: 1 });
+  });
+
+  it("bounds what a manifest can make it do", async () => {
+    const big = mpd(`<AdaptationSet><Representation id="r" bandwidth="1"><SegmentTemplate initialization="i.mp4" media="s$Number%0400000000d$.m4s"/></Representation></AdaptationSet>`);
+    let d = await stream({ "w.mpd": big, "i.mp4": init });
+    await expect(read(d, "w.mpd")).rejects.toThrow(/pads to 400000000 digits/);
+    const many = `<SegmentList><Initialization sourceURL="i.mp4"/>${"<SegmentURL media=\"a.m4s\"/>".repeat(20_001)}</SegmentList>`;
+    d = await stream({ "l.mpd": mpd(`<AdaptationSet><Representation id="r" bandwidth="1">${many}</Representation></AdaptationSet>`), "i.mp4": init, "a.m4s": seg(0) });
+    await expect(read(d, "l.mpd")).rejects.toThrow(/more than 20000 segments/);
+    d = await stream({ "n.mpd": mpd(`<AdaptationSet><Representation id="r" bandwidth="1"><SegmentList><Initialization sourceURL="i.mp4" range="-3-4"/><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet>`), "i.mp4": init, "a.m4s": seg(0) });
+    await expect(read(d, "n.mpd")).rejects.toThrow(/bad byte range/);
+    d = await stream({ "y.mpd": `<MPD type="dynamic"><Period><AdaptationSet><Representation id="r"/></AdaptationSet></Period></MPD>` });
+    await expect(read(d, "y.mpd")).rejects.toThrow(/live/);
+    d = await stream({ "c.mpd": mpd(`<AdaptationSet><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/><Representation id="r" bandwidth="1"><SegmentList><Initialization sourceURL="i.mp4"/><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet>`), "i.mp4": init, "a.m4s": seg(0) });
+    await expect(read(d, "c.mpd")).rejects.toThrow(/encrypted/);
+    // A byte range is read on its own, not by loading the whole file each time.
+    const ranges = Array.from({ length: 50 }, (_, i) => `#EXTINF:1,\n#EXT-X-BYTERANGE:1@${i}\nbig.bin\n`).join("");
+    d = await stream({ "r.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n${ranges}#EXT-X-ENDLIST\n`, "init.mp4": init, "big.bin": new Uint8Array(64 * 1024 * 1024) });
+    const t0 = performance.now();
+    expect((await read(d, "r.m3u8")).bytes.length).toBe(init.length + 50);
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 
   const mpd = (adaptation: string) => `<?xml version="1.0"?>\n<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static"><Period>${adaptation}</Period></MPD>`;
@@ -223,6 +351,11 @@ describe("reading a stream back", () => {
       "sub/one.mp4": whole,
     });
     expect(Buffer.from((await read(based, "b.mpd")).bytes).equals(Buffer.from(whole))).toBe(true);
+    const nan = await stream({
+      "b.mpd": mpd(`<AdaptationSet><Representation id="r" bandwidth="1"><BaseURL>one.mp4</BaseURL><SegmentBase><Initialization range="a-b"/></SegmentBase></Representation></AdaptationSet>`),
+      "one.mp4": whole,
+    });
+    await expect(read(nan, "b.mpd")).rejects.toThrow(/bad byte range/);
   });
 });
 

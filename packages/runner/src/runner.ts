@@ -236,7 +236,9 @@ export async function runCase(
       observations.push(obs);
       record.observation = obs;
       const prev = observations[observations.length - 2]!;
-      record.diagnosis = diagnose(prev, obs, observations.slice(0, -2));
+      const kinds = typeof out.details?.kinds === "string" ? (out.details.kinds.split("+") as Array<"video" | "audio">) : undefined;
+      const context = out.details?.stream !== undefined ? { stream: kinds ? { kinds } : {} } : {};
+      record.diagnosis = diagnose(prev, obs, observations.slice(0, -2), context);
       record.disclosure = classifyDisclosure(obs.verification);
       const lineage = checkLineage(observations.slice(0, -1), obs);
       if (lineage.lineage !== "none") record.lineage = lineage;
