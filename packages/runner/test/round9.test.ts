@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { beforeAll, describe, expect, it } from "vitest";
 import { credentialHistory, formatHistory, type ManifestSummary, type VerificationResult } from "@provenancepath/core";
 import { generateFixtures } from "@provenancepath/fixtures";
@@ -75,6 +76,109 @@ describe("AVIF image data", () => {
     const changed = new Uint8Array(avif);
     changed[avif.length - 10]! ^= 0xff;
     expect(inspect(changed).essenceSha256).not.toBe(inspect(avif).essenceSha256);
+  });
+});
+
+// A small still HEIF-style file built by hand: a grid item in idat (construction
+// method 1), two coded tiles and an Exif item in mdat, and one item property.
+function box(type: string, ...parts: Uint8Array[]): Buffer {
+  const body = Buffer.concat(parts);
+  const h = Buffer.alloc(8);
+  h.writeUInt32BE(8 + body.length);
+  h.write(type, 4, "latin1");
+  return Buffer.concat([h, body]);
+}
+const full = (type: string, v: number, ...parts: Uint8Array[]) => box(type, Buffer.from([v, 0, 0, 0]), ...parts);
+const u16 = (n: number) => Buffer.from([n >> 8, n & 0xff]);
+const u32 = (n: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(n);
+  return b;
+};
+function craftStill(extentsPerTile = 1, tileSize = 40, gridInIdat = true): { file: Buffer; at: Record<"grid" | "tile1" | "tile2" | "exif" | "prop", number> } {
+  const types = [
+    [1, "grid"],
+    [2, "av01"],
+    [3, "av01"],
+    [4, "Exif"],
+  ] as const;
+  const iinf = full("iinf", 0, u16(types.length), ...types.map(([id, t]) => full("infe", 2, u16(id), u16(0), Buffer.from(t, "latin1"), Buffer.from([0]))));
+  const ftyp = box("ftyp", Buffer.from("avif"), u32(0), Buffer.from("avifmif1"));
+  const idat = box("idat", Buffer.from([0, 0, 0, 1, 0, 64, 0, 32]));
+  const iprp = box("iprp", box("ipco", full("irot", 0, Buffer.from([1]))));
+  const tile1 = Buffer.alloc(tileSize, 1);
+  const tile2 = Buffer.alloc(40, 2);
+  const exif = Buffer.alloc(30, 3);
+  const build = (mdatData: number) => {
+    const item = (id: number, method: number, off: number, len: number, n = 1) =>
+      Buffer.concat([u16(id), u16(method), u16(0), u16(n), ...Array.from({ length: n }, () => Buffer.concat([u32(off), u32(len)]))]);
+    const iloc = full(
+      "iloc",
+      1,
+      Buffer.from([0x44, 0x00]),
+      u16(4),
+      gridInIdat ? item(1, 1, 0, 8) : item(1, 0, mdatData + tileSize, 8),
+      item(2, 0, mdatData, tileSize, extentsPerTile),
+      item(3, 0, mdatData + tileSize, 40),
+      item(4, 0, mdatData + tileSize + 40, 30),
+    );
+    return full("meta", 0, full("hdlr", 0, u32(0), Buffer.from("pict"), Buffer.alloc(13)), iinf, iloc, idat, iprp);
+  };
+  let meta = build(0);
+  const mdatData = ftyp.length + meta.length + 8;
+  meta = build(mdatData);
+  const file = Buffer.concat([ftyp, meta, box("mdat", tile1, tile2, exif)]);
+  const idatAt = file.indexOf(Buffer.from("idat")) + 4;
+  const propAt = file.indexOf(Buffer.from("irot")) + 8;
+  return { file, at: { grid: idatAt + 7, tile1: mdatData + 5, tile2: mdatData + tileSize + 5, exif: mdatData + tileSize + 45, prop: propAt } };
+}
+const flip = (b: Buffer, at: number) => {
+  const c = Buffer.from(b);
+  c[at]! ^= 0xff;
+  return new Uint8Array(c);
+};
+
+describe("HEIF and AVIF image data, item by item", () => {
+  const { file, at } = craftStill();
+  const base = inspect(new Uint8Array(file)).essenceSha256;
+
+  it("leaves metadata items out and counts every image item, its layout and its properties", () => {
+    expect(base).toBeDefined();
+    expect(inspect(flip(file, at.exif)).essenceSha256).toBe(base);
+    for (const where of ["grid", "tile1", "tile2", "prop"] as const) {
+      expect(inspect(flip(file, at[where])).essenceSha256, where).not.toBe(base);
+    }
+  });
+
+  it("stays fast on a file that points thousands of extents at the same data", () => {
+    const { file: crafted } = craftStill(60_000, 200_000, false);
+    const t = Date.now();
+    expect(inspect(new Uint8Array(crafted)).essenceSha256).toBeDefined();
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+});
+
+const hasAvifenc = spawnSync("avifenc", ["--version"]).error === undefined;
+
+describe.skipIf(!hasAvifenc)("animated AVIF", () => {
+  it("counts every frame, not only the still item", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "pp-r9-anim-"));
+    const frames: string[] = [];
+    for (const n of [1, 2]) {
+      const path = join(dir, `f${n}.png`);
+      await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: n * 90, g: 40, b: 200 - n * 60 } } })
+        .png()
+        .toFile(path);
+      frames.push(path);
+    }
+    const out = join(dir, "anim.avif");
+    const r = spawnSync("avifenc", ["-q", "60", ...frames, out]);
+    expect(r.status, String(r.stderr)).toBe(0);
+    const buf = readFileSync(out);
+    expect(parseBmff(new Uint8Array(buf)).boxes.some((b) => b.type === "moov")).toBe(true);
+    const base = inspect(new Uint8Array(buf)).essenceSha256;
+    // The last bytes of the file are the second frame, which no item points at.
+    expect(inspect(flip(buf, buf.length - 3)).essenceSha256).not.toBe(base);
   });
 });
 

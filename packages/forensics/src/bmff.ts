@@ -109,8 +109,10 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
     }
     return unit;
   });
+  // Only a still image is fully described by its items. In an image sequence
+  // or a movie (a moov box), the frames are track samples the items don't cover.
   const meta = boxes.find((b) => b.type === "meta");
-  const itemEssence = meta ? imageItemsHash(buf, meta) : undefined;
+  const itemEssence = meta && !boxes.some((b) => b.type === "moov") ? imageItemsHash(buf, meta) : undefined;
   if (boxes[0]?.type !== "ftyp") problems.push("the file does not start with an ftyp box");
   if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
   const store = stores[0];
@@ -242,24 +244,59 @@ export function itemTypes(buf: Uint8Array, meta: BmffBox): Map<number, string> {
   return types;
 }
 
+/** A child box of meta, by type. */
+function metaChild(buf: Uint8Array, meta: BmffBox, type: string): { offset: number; length: number } | undefined {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const end = meta.offset + meta.length;
+  let p = meta.offset + meta.headerLength + 4;
+  while (p + 8 <= end) {
+    const size = dv.getUint32(p);
+    if (size < 8 || p + size > end) return undefined;
+    if (String.fromCharCode(buf[p + 4]!, buf[p + 5]!, buf[p + 6]!, buf[p + 7]!) === type) return { offset: p, length: size };
+    p += size;
+  }
+  return undefined;
+}
+
 /**
- * A hash of a HEIF or AVIF file's coded image items, in iloc order, leaving
- * out metadata items (Exif, XMP). ExifTool and similar tools add or grow a
- * metadata item inside mdat; hashing all of mdat would call that a change to
- * the image. Undefined when the items can't be read this way (no iinf, data in
- * idat, a malformed box), so the caller falls back to hashing mdat.
+ * A hash of a still HEIF or AVIF image's coded image items, in iloc order,
+ * leaving out metadata items (Exif, XMP), plus its item properties (codec
+ * configuration, rotation, crop, grid layout). ExifTool and similar tools add
+ * or grow a metadata item inside mdat; hashing all of mdat would call that a
+ * change to the image. Undefined when the items can't be read this way (no
+ * iinf, a malformed box, more data than the file could hold), so the caller
+ * falls back to hashing mdat.
  */
 function imageItemsHash(buf: Uint8Array, meta: BmffBox): string | undefined {
   try {
     const types = itemTypes(buf, meta);
     if (types.size === 0) return undefined;
     const extents = ilocExtents(buf, meta).filter((x) => !METADATA_ITEM_TYPES.has(types.get(x.item) ?? ""));
-    if (extents.length === 0 || extents.some((x) => x.method !== 0 || x.len === 0 || x.base + x.off + x.len > buf.length)) return undefined;
-    const h = createHash("sha256");
+    if (extents.length === 0) return undefined;
+    // Construction method 1 points into idat (where a grid's layout lives); 0 into the file.
+    const idat = metaChild(buf, meta, "idat");
+    const ranges: Array<[number, number, number]> = [];
+    let total = 0;
     for (const x of extents) {
-      h.update(`${types.get(x.item) ?? "?"}:${x.len}\n`);
-      h.update(buf.subarray(x.base + x.off, x.base + x.off + x.len));
+      if (x.len === 0 || (x.method !== 0 && x.method !== 1)) return undefined;
+      let start = x.base + x.off;
+      if (x.method === 1) {
+        if (!idat || start + x.len > idat.length - 8) return undefined;
+        start += idat.offset + 8;
+      }
+      if (start + x.len > buf.length) return undefined;
+      total += x.len;
+      // A crafted iloc can point thousands of extents at the same large range; hashing stays linear in the file.
+      if (total > 2 * buf.length) return undefined;
+      ranges.push([x.item, start, x.len]);
     }
+    const h = createHash("sha256");
+    for (const [item, start, len] of ranges) {
+      h.update(`${types.get(item) ?? "?"}:${len}\n`);
+      h.update(buf.subarray(start, start + len));
+    }
+    const iprp = metaChild(buf, meta, "iprp");
+    if (iprp) h.update(buf.subarray(iprp.offset, iprp.offset + iprp.length));
     return h.digest("hex");
   } catch {
     return undefined;
