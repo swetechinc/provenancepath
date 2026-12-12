@@ -90,6 +90,11 @@ describe("diagnosis with decoded pixels", () => {
     // Without a pixel fingerprint the old answer stands.
     const { pixels: _p, ...noPixels } = after;
     expect(diagnose(before, noPixels).cause).toBe("carried-reencoded");
+    // Different pixels outrank an unchanged essence hash, which can miss how a file assembles its picture.
+    const repainted: Observation = { ...after, carrier: { ...after.carrier, essenceSha256: before.carrier.essenceSha256 }, pixels: { ...before.pixels!, sha256: "other" } };
+    expect(diagnose(before, repainted).cause).toBe("carried-reencoded");
+    const sameEssence: Observation = { ...repainted, pixels: before.pixels };
+    expect(diagnose(before, sameEssence).cause).toBe("carried-container-rewritten");
     // A dropped colour profile is named, since the picture may then display differently.
     const noProfile: Observation = { ...after, pixels: { ...before.pixels!, icc: null } };
     const withProfile: Observation = { ...before, pixels: { ...before.pixels!, icc: "a".repeat(64) } };

@@ -91,7 +91,20 @@ export function credentialHistory(v: VerificationResult): HistoryEntry[] {
 /** The history as indented lines, for a terminal or a plain-text report. */
 export function formatHistory(entries: HistoryEntry[], indent = ""): string[] {
   const lines: string[] = [];
-  for (const e of entries) {
+  // Titles and names come from the file, so a newline or terminal escape in one could fake a line.
+  const clean = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+  for (const raw of entries) {
+    const e: HistoryEntry = {
+      ...raw,
+      label: clean(raw.label),
+      actions: raw.actions.map(clean),
+      ...(raw.relationship ? { relationship: clean(raw.relationship) } : {}),
+      ...(raw.title ? { title: clean(raw.title) } : {}),
+      ...(raw.signer ? { signer: clean(raw.signer) } : {}),
+      ...(raw.time ? { time: clean(raw.time) } : {}),
+      ...(raw.generator ? { generator: clean(raw.generator) } : {}),
+      ...(raw.problems ? { problems: raw.problems.map(clean) } : {}),
+    };
     const pad = indent + "  ".repeat(e.depth);
     const head = e.depth === 0 ? "" : `${e.relationship ?? "ingredient"}: `;
     const who = e.signer ? `signed by ${e.signer}` : e.missing ? "manifest not in this file" : "signer unknown";

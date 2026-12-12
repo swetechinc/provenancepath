@@ -193,6 +193,8 @@ function writeUint(dv: DataView, at: number, size: number, value: number): void 
 interface IlocExtent {
   item: number;
   method: number;
+  /** Non-zero when the data is in another file, named in dinf. */
+  dref: number;
   baseAt: number;
   baseSize: number;
   base: number;
@@ -209,8 +211,13 @@ const METADATA_ITEM_TYPES = new Set(["Exif", "mime", "uri "]);
 
 /** Each item's type, from the meta box's iinf (infe version 2 and 3). */
 export function itemTypes(buf: Uint8Array, meta: BmffBox): Map<number, string> {
+  return new Map([...itemInfos(buf, meta)].map(([id, i]) => [id, i.type]));
+}
+
+/** Each item's type and infe flags (bit 0 marks a hidden item), from iinf. */
+function itemInfos(buf: Uint8Array, meta: BmffBox): Map<number, { type: string; flags: number }> {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  const types = new Map<number, string>();
+  const types = new Map<number, { type: string; flags: number }>();
   const end = meta.offset + meta.length;
   const fourcc = (at: number) => String.fromCharCode(buf[at]!, buf[at + 1]!, buf[at + 2]!, buf[at + 3]!);
   let p = meta.offset + meta.headerLength + 4;
@@ -232,7 +239,7 @@ export function itemTypes(buf: Uint8Array, meta: BmffBox): Map<number, string> {
             const at = q + 12;
             if (at + idSize + 2 + 4 > q + esize) throw new Error("malformed infe box");
             const id = idSize === 2 ? dv.getUint16(at) : dv.getUint32(at);
-            types.set(id, fourcc(at + idSize + 2));
+            types.set(id, { type: fourcc(at + idSize + 2), flags: (buf[q + 9]! << 16) | (buf[q + 10]! << 8) | buf[q + 11]! });
           }
         }
         q += esize;
@@ -242,6 +249,36 @@ export function itemTypes(buf: Uint8Array, meta: BmffBox): Map<number, string> {
     p += size;
   }
   return types;
+}
+
+/**
+ * The item references in iref, one line each ("dimg 1>2,3"), leaving out
+ * references from items the caller skips. Grid tile order, alpha planes and
+ * thumbnails all live here, so they change what the file shows.
+ */
+function itemRefs(buf: Uint8Array, iref: { offset: number; length: number }, skip: (from: number) => boolean): string[] {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const end = iref.offset + iref.length;
+  if (iref.offset + 12 > end) throw new Error("malformed iref box");
+  const idSize = buf[iref.offset + 8] === 0 ? 2 : 4;
+  const id = (at: number) => (idSize === 2 ? dv.getUint16(at) : dv.getUint32(at));
+  const out: string[] = [];
+  let p = iref.offset + 12;
+  while (p + 8 <= end) {
+    const size = dv.getUint32(p);
+    if (size < 8 || p + size > end || size < 8 + idSize + 2) throw new Error("malformed iref box");
+    const type = String.fromCharCode(buf[p + 4]!, buf[p + 5]!, buf[p + 6]!, buf[p + 7]!);
+    const from = id(p + 8);
+    const count = dv.getUint16(p + 8 + idSize);
+    if (8 + idSize + 2 + count * idSize > size) throw new Error("malformed iref box");
+    if (!skip(from)) {
+      const to: number[] = [];
+      for (let i = 0; i < count; i++) to.push(id(p + 8 + idSize + 2 + i * idSize));
+      out.push(`${type} ${from}>${to.join(",")}`);
+    }
+    p += size;
+  }
+  return out;
 }
 
 /** A child box of meta, by type. */
@@ -259,26 +296,31 @@ function metaChild(buf: Uint8Array, meta: BmffBox, type: string): { offset: numb
 }
 
 /**
- * A hash of a still HEIF or AVIF image's coded image items, in iloc order,
- * leaving out metadata items (Exif, XMP), plus its item properties (codec
- * configuration, rotation, crop, grid layout). ExifTool and similar tools add
+ * A hash of a still HEIF or AVIF image's coded image items, in iloc order and
+ * tagged with their ids, leaving out metadata items (Exif, XMP), plus what
+ * decides how they are shown: the primary item, hidden flags, item references
+ * (grid tiles, alpha, thumbnails), groups and item properties (codec
+ * configuration, rotation, crop). ExifTool and similar tools add
  * or grow a metadata item inside mdat; hashing all of mdat would call that a
  * change to the image. Undefined when the items can't be read this way (no
- * iinf, a malformed box, more data than the file could hold), so the caller
+ * iinf, a malformed box, data in another file, more data than the file could
+ * hold), so the caller
  * falls back to hashing mdat.
  */
 function imageItemsHash(buf: Uint8Array, meta: BmffBox): string | undefined {
   try {
-    const types = itemTypes(buf, meta);
-    if (types.size === 0) return undefined;
-    const extents = ilocExtents(buf, meta).filter((x) => !METADATA_ITEM_TYPES.has(types.get(x.item) ?? ""));
+    const infos = itemInfos(buf, meta);
+    if (infos.size === 0) return undefined;
+    const isMetadata = (item: number) => METADATA_ITEM_TYPES.has(infos.get(item)?.type ?? "");
+    const extents = ilocExtents(buf, meta).filter((x) => !isMetadata(x.item));
     if (extents.length === 0) return undefined;
     // Construction method 1 points into idat (where a grid's layout lives); 0 into the file.
     const idat = metaChild(buf, meta, "idat");
     const ranges: Array<[number, number, number]> = [];
     let total = 0;
     for (const x of extents) {
-      if (x.len === 0 || (x.method !== 0 && x.method !== 1)) return undefined;
+      // Data in another file (dref) can't be checked from this one.
+      if (x.len === 0 || x.dref !== 0 || (x.method !== 0 && x.method !== 1)) return undefined;
       let start = x.base + x.off;
       if (x.method === 1) {
         if (!idat || start + x.len > idat.length - 8) return undefined;
@@ -292,11 +334,21 @@ function imageItemsHash(buf: Uint8Array, meta: BmffBox): string | undefined {
     }
     const h = createHash("sha256");
     for (const [item, start, len] of ranges) {
-      h.update(`${types.get(item) ?? "?"}:${len}\n`);
+      h.update(`${item}:${infos.get(item)?.type ?? "?"}:${len}\n`);
       h.update(buf.subarray(start, start + len));
     }
-    const iprp = metaChild(buf, meta, "iprp");
-    if (iprp) h.update(buf.subarray(iprp.offset, iprp.offset + iprp.length));
+    // What the file shows, beyond the coded bytes: which item is primary, which
+    // items are hidden, how they link (grid tiles, alpha, thumbnails), groups and
+    // properties (codec configuration, rotation, crop). Metadata items and the
+    // references from them are left out, since adding Exif adds both.
+    const items = [...infos].filter(([id]) => !isMetadata(id)).sort((a, b) => a[0] - b[0]);
+    h.update(`iinf ${items.map(([id, i]) => `${id}:${i.type}:${i.flags}`).join(" ")}\n`);
+    const iref = metaChild(buf, meta, "iref");
+    h.update(`iref ${iref ? itemRefs(buf, iref, isMetadata).join(" ") : ""}\n`);
+    for (const type of ["pitm", "grpl", "iprp"]) {
+      const b = metaChild(buf, meta, type);
+      if (b) h.update(buf.subarray(b.offset, b.offset + b.length));
+    }
     return h.digest("hex");
   } catch {
     return undefined;
@@ -345,7 +397,8 @@ export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
         method = dv.getUint16(q) & 0x0f;
         q += 2;
       }
-      q += 2; // data_reference_index
+      const dref = dv.getUint16(q);
+      q += 2;
       const baseAt = q;
       const base = readUint(dv, q, baseSize);
       q += baseSize;
@@ -363,7 +416,7 @@ export function ilocExtents(buf: Uint8Array, meta: BmffBox): IlocExtent[] {
         const lenAt = q;
         const len = readUint(dv, q, lenSize);
         q += lenSize;
-        out.push({ item, method, baseAt, baseSize, base, offAt, offSize, off, lenAt, lenSize, len });
+        out.push({ item, method, dref, baseAt, baseSize, base, offAt, offSize, off, lenAt, lenSize, len });
       }
     }
     return out;

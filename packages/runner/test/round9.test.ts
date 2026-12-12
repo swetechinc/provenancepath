@@ -54,6 +54,13 @@ describe("credential history", () => {
     expect(credentialHistory(result(chain[0]!, chain.slice(1))).at(-1)!.depth).toBe(16);
     expect(credentialHistory({} as VerificationResult)).toEqual([]);
   });
+
+  it("keeps a title from the file from faking lines in the terminal", () => {
+    const lines = formatHistory([{ depth: 0, label: "urn:x", title: "a.jpg\n  ! forged\u001b[2J", signer: "S\rT", actions: ["c2pa.created\nX"] }]);
+    expect(lines).toHaveLength(2);
+    expect(lines.join("\n")).not.toMatch(/[\u0000-\u0009\u000b-\u001f]/);
+    expect(lines[0]).toContain("a.jpg   ! forged");
+  });
 });
 
 describe("AVIF image data", () => {
@@ -95,7 +102,12 @@ const u32 = (n: number) => {
   b.writeUInt32BE(n);
   return b;
 };
-function craftStill(extentsPerTile = 1, tileSize = 40, gridInIdat = true): { file: Buffer; at: Record<"grid" | "tile1" | "tile2" | "exif" | "prop", number> } {
+function craftStill(
+  extentsPerTile = 1,
+  tileSize = 40,
+  gridInIdat = true,
+  tileDref = 0,
+): { file: Buffer; at: Record<"grid" | "tile1" | "tile2" | "exif" | "prop" | "pitm" | "dimg" | "cdsc", number> } {
   const types = [
     [1, "grid"],
     [2, "av01"],
@@ -111,7 +123,7 @@ function craftStill(extentsPerTile = 1, tileSize = 40, gridInIdat = true): { fil
   const exif = Buffer.alloc(30, 3);
   const build = (mdatData: number) => {
     const item = (id: number, method: number, off: number, len: number, n = 1) =>
-      Buffer.concat([u16(id), u16(method), u16(0), u16(n), ...Array.from({ length: n }, () => Buffer.concat([u32(off), u32(len)]))]);
+      Buffer.concat([u16(id), u16(method), u16(id === 2 ? tileDref : 0), u16(n), ...Array.from({ length: n }, () => Buffer.concat([u32(off), u32(len)]))]);
     const iloc = full(
       "iloc",
       1,
@@ -122,7 +134,9 @@ function craftStill(extentsPerTile = 1, tileSize = 40, gridInIdat = true): { fil
       item(3, 0, mdatData + tileSize, 40),
       item(4, 0, mdatData + tileSize + 40, 30),
     );
-    return full("meta", 0, full("hdlr", 0, u32(0), Buffer.from("pict"), Buffer.alloc(13)), iinf, iloc, idat, iprp);
+    // The grid shows tiles 2 then 3; the Exif item describes item 1.
+    const iref = full("iref", 0, box("dimg", u16(1), u16(2), u16(2), u16(3)), box("cdsc", u16(4), u16(1), u16(1)));
+    return full("meta", 0, full("hdlr", 0, u32(0), Buffer.from("pict"), Buffer.alloc(13)), full("pitm", 0, u16(1)), iinf, iloc, iref, idat, iprp);
   };
   let meta = build(0);
   const mdatData = ftyp.length + meta.length + 8;
@@ -130,7 +144,13 @@ function craftStill(extentsPerTile = 1, tileSize = 40, gridInIdat = true): { fil
   const file = Buffer.concat([ftyp, meta, box("mdat", tile1, tile2, exif)]);
   const idatAt = file.indexOf(Buffer.from("idat")) + 4;
   const propAt = file.indexOf(Buffer.from("irot")) + 8;
-  return { file, at: { grid: idatAt + 7, tile1: mdatData + 5, tile2: mdatData + tileSize + 5, exif: mdatData + tileSize + 45, prop: propAt } };
+  const pitmAt = file.indexOf(Buffer.from("pitm")) + 4; // version and flags; the id follows
+  const dimgAt = file.indexOf(Buffer.from("dimg")) + 4; // from id, count, then the tiles
+  const cdscAt = file.indexOf(Buffer.from("cdsc")) + 4; // from id, count, then the target
+  return {
+    file,
+    at: { grid: idatAt + 7, tile1: mdatData + 5, tile2: mdatData + tileSize + 5, exif: mdatData + tileSize + 45, prop: propAt, pitm: pitmAt, dimg: dimgAt, cdsc: cdscAt },
+  };
 }
 const flip = (b: Buffer, at: number) => {
   const c = Buffer.from(b);
@@ -148,6 +168,37 @@ describe("HEIF and AVIF image data, item by item", () => {
     for (const where of ["grid", "tile1", "tile2", "prop"] as const) {
       expect(inspect(flip(file, at[where])).essenceSha256, where).not.toBe(base);
     }
+  });
+
+  it("counts which item is shown, how the items link up, and which id holds which data", () => {
+    const edits: Array<[string, (b: Buffer) => void]> = [
+      ["primary item 1 -> 2", (b) => b.writeUInt16BE(2, at.pitm + 4)],
+      ["grid tiles 2,3 -> 3,2", (b) => (b.writeUInt16BE(3, at.dimg + 4), b.writeUInt16BE(2, at.dimg + 6))],
+      ["tile data swapped between items 2 and 3", (b) => {
+        const entry = (id: number) => b.indexOf(Buffer.concat([u16(id), u16(0), u16(0), u16(1)]), b.indexOf(Buffer.from("iloc")));
+        const [two, three] = [entry(2), entry(3)];
+        expect(two > 0 && three > 0).toBe(true);
+        b.writeUInt16BE(3, two);
+        b.writeUInt16BE(2, three);
+      }],
+      ["tile 2 hidden", (b) => (b[b.indexOf(Buffer.from("av01")) - 16 + 11]! |= 1)], // the first av01 infe's flags
+    ];
+    for (const [what, edit] of edits) {
+      const b = Buffer.from(file);
+      edit(b);
+      expect(inspect(new Uint8Array(b)).essenceSha256, what).not.toBe(base);
+    }
+    // A reference from the Exif item (ExifTool adds one) is metadata too.
+    const exifRef = Buffer.from(file);
+    exifRef.writeUInt16BE(3, at.cdsc + 4);
+    expect(inspect(new Uint8Array(exifRef)).essenceSha256).toBe(base);
+  });
+
+  it("falls back to the whole mdat when an item's data is in another file", () => {
+    const { file: external } = craftStill(1, 40, true, 1);
+    const ext = inspect(new Uint8Array(external)).essenceSha256;
+    // The Exif bytes now count, because the whole mdat is hashed.
+    expect(inspect(flip(external, at.exif)).essenceSha256).not.toBe(ext);
   });
 
   it("stays fast on a file that points thousands of extents at the same data", () => {
