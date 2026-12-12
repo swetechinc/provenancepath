@@ -8,7 +8,7 @@
  * by explicit rules (see verdict.ts).
  */
 
-export type MediaFormat = "jpeg" | "png" | "webp" | "avif" | "heic" | "gif" | "tiff" | "svg" | "mp4" | "mov" | "unknown";
+export type MediaFormat = "jpeg" | "png" | "webp" | "avif" | "heic" | "gif" | "tiff" | "svg" | "mp4" | "mov" | "m4a" | "mp3" | "wav" | "flac" | "unknown";
 
 export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
   jpeg: "image/jpeg",
@@ -21,6 +21,10 @@ export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
   svg: "image/svg+xml",
   mp4: "video/mp4",
   mov: "video/quicktime",
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  flac: "audio/flac",
 };
 
 /**
@@ -28,12 +32,23 @@ export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
  * hash, store location). Other known formats are verified by the C2PA engine
  * alone, and their carrier report says so.
  */
-export const DEEP_FORMATS = ["jpeg", "png", "webp", "avif", "heic", "mp4", "mov"] as const satisfies readonly MediaFormat[];
+export const DEEP_FORMATS = ["jpeg", "png", "webp", "avif", "heic", "mp4", "mov", "m4a", "mp3", "wav", "flac"] as const satisfies readonly MediaFormat[];
 
-/** Movie formats: the essence is track samples, and MP4 and QuickTime compare with each other. */
-export const MOVIE_FORMATS = ["mp4", "mov"] as const satisfies readonly MediaFormat[];
+/** Movie formats: the essence is track samples, and MP4, QuickTime and M4A compare with each other. */
+export const MOVIE_FORMATS = ["mp4", "mov", "m4a"] as const satisfies readonly MediaFormat[];
 export function isMovie(format: MediaFormat): format is (typeof MOVIE_FORMATS)[number] {
   return (MOVIE_FORMATS as readonly MediaFormat[]).includes(format);
+}
+
+/** Audio-only formats. M4A is also a movie format: its audio is an MP4 track. */
+export const AUDIO_FORMATS = ["mp3", "wav", "flac", "m4a"] as const satisfies readonly MediaFormat[];
+export function isAudio(format: MediaFormat): format is (typeof AUDIO_FORMATS)[number] {
+  return (AUDIO_FORMATS as readonly MediaFormat[]).includes(format);
+}
+
+/** Formats whose essence is timed tracks (video, audio or both), compared track by track. */
+export function isTimed(format: MediaFormat): boolean {
+  return isMovie(format) || isAudio(format);
 }
 
 /** Where the credential lives, if anywhere. */
@@ -241,10 +256,15 @@ export interface TrackSummary {
   /** Hash of the presentation without timing and edit list, which a cut changes. */
   setup?: string;
   /**
-   * A short hash of each sample, concatenated, for tracks up to 100,000 samples.
-   * Not enumerable, so JSON reports leave it out.
+   * A short hash of each sample, concatenated, for tracks up to 100,000 samples
+   * (1,000,000 for audio tracks). Not enumerable, so JSON reports leave it out.
    */
   sampleHashes?: string;
+  /**
+   * WAV only: the PCM is hashed in fixed blocks, and this says whether the
+   * last block is shorter than the others. Not enumerable.
+   */
+  shortLastBlock?: boolean;
 }
 
 export interface CarrierReport {

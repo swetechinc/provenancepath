@@ -94,6 +94,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - [examples/signed-stream](../examples/signed-stream): a packager that signs with `c2patool -p`, read as `re-signed` with verified lineage.
 - Not done: audio-only files, live playlists, and a signer of its own (ProvenancePath tests signers; it does not replace them). Next: publishing when you say so.
 
+## Round 13: audio files
+
+- MP3, WAV, FLAC and M4A, the four audio formats the C2PA engine used here signs. Each file is read as one audio track: MPEG frames (with the Xing or Info frame's encoder delay and padding as timing), FLAC frames found by their CRC-8 and CRC-16, WAV PCM in 10 ms blocks, M4A through the MP4 reader. ID3v2 tags are parsed (versions 2.2 to 2.4, unsynchronisation, footers) to find the `GEOB` frame that holds the credential.
+- Signed audio fixtures, with tampered, stripped and derived cases; the base MP3, FLAC and M4A are committed and WAV is generated.
+- Audio tools in the tool matrix, measured before the diagnosis was written: tag edits, gain changes, re-encodes, cuts and remuxes across FFmpeg, SoX, LAME, id3v2, eyeD3, Mutagen, MP3Gain, the FLAC tools, MP4Box and ExifTool.
+- Diagnoses name audio as audio: a tag edit after signing, a re-encode, a cut, and the fix for each.
+- Not done: Ogg, Opus and AIFF (not signed by the engine), and a WAV cut that does not start on a 10 ms boundary, which reads as re-encoded. Next: publishing when you say so.
+
 ## Later
 
-Audio formats, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.
+Remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

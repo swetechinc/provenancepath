@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
+import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, StreamError, writeBaseline } from "@provenancepath/runner";
@@ -17,7 +17,7 @@ export interface Io {
 export const EXIT = { ok: 0, failed: 1, usage: 2 } as const;
 
 const HELP = `provenancepath ${TOOL.version}
-Test what your image and video pipeline does to C2PA Content Credentials.
+Test what your image, video and audio pipeline does to C2PA Content Credentials.
 
 Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
@@ -27,10 +27,10 @@ Usage:
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
       A file may be an HLS playlist (.m3u8) or DASH manifest (.mpd): the stream is read from its folder,
       and a stream signed segment by segment is checked segment by segment.
-  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov] [--cases <list>] [--seed <n>]
+  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
-  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov] [--json <file>] [--markdown <file>]
-      Measure what each image and video tool installed here does to a credential.
+  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
+      Measure what each image, video and audio tool installed here does to a credential.
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
@@ -124,7 +124,7 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     }
   }
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
-  if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} samples`).join("; ")}`);
+  if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} ${sampleUnit(t.kind, t.codec)}`).join("; ")}`);
   const sp = v.segmentProofs;
   if (sp) {
     lines.push(`  segments     ${sp.segments} media segments, ${sp.withProof} with a proof; ${sp.status === "valid" ? `each matches the signed Merkle tree (${sp.assertion ?? "BMFF hash"}), once and in order` : "the stream does not match its manifest"}`);

@@ -431,7 +431,7 @@ describe("the tool matrix", () => {
   it("runs the video operations on MOV, and offers HLS and DASH packaging", async () => {
     const ops = await Promise.all(COMPAT_TOOLS.map(async (t) => ({ tool: t.id, ops: await t.operations() })));
     const ff = ops.find((o) => o.tool === "ffmpeg")!.ops;
-    expect(ff.find((o) => o.id === "remux")!.formats).toEqual(["mp4", "mov"]);
+    expect(ff.find((o) => o.id === "remux")!.formats).toEqual(["mp4", "mov", "mp3", "wav", "flac", "m4a"]);
     expect(ff.find((o) => o.id === "to-mp4")!.formats).toEqual(["mov"]);
     expect(ff.find((o) => o.id === "hls")!.step).toMatchObject({ use: "package" });
     expect(ops.find((o) => o.tool === "mp4box")!.ops.find((o) => o.id === "dash")!.step).toMatchObject({ use: "package", with: { packager: "mp4box-dash" } });

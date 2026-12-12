@@ -14,7 +14,7 @@ import type { CaseResult } from "./report.js";
 const execFileAsync = promisify(execFile);
 
 /**
- * The compatibility matrix: what each image tool installed on this machine does
+ * The compatibility matrix: what each image, video and audio tool installed on this machine does
  * to a Content Credential, measured with the reference engine on freshly
  * signed fixtures (a small store and one larger than a JPEG segment).
  */
@@ -79,6 +79,13 @@ const WITH_AVIF: FixtureFormat[] = [...ALL, "avif"];
 const VIDEO: FixtureFormat[] = ["mp4", "mov"];
 /** WITH_AVIF plus video, for tools that read both images and video. */
 const WITH_MP4: FixtureFormat[] = [...WITH_AVIF, ...VIDEO];
+/** MP3, WAV, FLAC and M4A. */
+const AUDIO: FixtureFormat[] = ["mp3", "wav", "flac", "m4a"];
+/** Video and audio. */
+const TIMED: FixtureFormat[] = [...VIDEO, ...AUDIO];
+/** Tools that edit a file in place: copy it to {output} first, then run the tool there. */
+const inPlace = (run: string) => cmd(["sh", "-c", `cp "$1" "$2" && ${run} "$2"`, "sh", "{input}", "{output}"]);
+const MUTAGEN_TITLE = "import sys,mutagen;f=mutagen.File(sys.argv[1],easy=True);f['title']='ProvenancePath';f.save()";
 const FF = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}"];
 const cmd = (run: string[], outputExt?: string) => ({ use: "command", with: { run, ...(outputExt ? { outputExt } : {}) } });
 const PILLOW_RESIZE = "import sys;from PIL import Image;im=Image.open(sys.argv[1]);im.resize((max(1,im.width//2),max(1,im.height//2))).save(sys.argv[2])";
@@ -88,7 +95,7 @@ export const COMPAT_TOOLS: CompatTool[] = [
     id: "control",
     name: "Byte copy (control)",
     probe: async () => "-",
-    operations: async () => [{ id: "copy", label: "copy", formats: WITH_MP4, step: { use: "copy" } }],
+    operations: async () => [{ id: "copy", label: "copy", formats: [...WITH_MP4, ...AUDIO], step: { use: "copy" } }],
   },
   {
     id: "sharp",
@@ -134,7 +141,7 @@ export const COMPAT_TOOLS: CompatTool[] = [
     probe: () => version("ffmpeg", ["-version"], /ffmpeg version (\S+)/),
     operations: async () => [
       { id: "resize", label: "scale=iw/2", formats: ALL, step: cmd([...FF, "-vf", "scale=iw/2:-2", "-frames:v", "1", "{output}"]) },
-      { id: "remux", label: "-c copy (remux)", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"]) },
+      { id: "remux", label: "-c copy (remux)", formats: TIMED, step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"]) },
       { id: "faststart", label: "-c copy -movflags +faststart", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "+faststart", "{output}"]) },
       {
         id: "fragment",
@@ -142,7 +149,8 @@ export const COMPAT_TOOLS: CompatTool[] = [
         formats: ["mp4"],
         step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "{output}"]),
       },
-      { id: "cut", label: "-t 1 -c copy (cut)", formats: VIDEO, step: cmd([...FF, "-map", "0", "-t", "1", "-c", "copy", "{output}"]) },
+      { id: "cut", label: "-t 1 -c copy (cut)", formats: TIMED, step: cmd([...FF, "-map", "0", "-t", "1", "-c", "copy", "{output}"]) },
+      { id: "to-mp3", label: "to MP3 (libmp3lame)", formats: AUDIO, step: cmd([...FF, "-c:a", "libmp3lame", "-b:a", "96k", "{output}"], "mp3") },
       { id: "drop-audio", label: "-an -c copy (drop audio)", formats: VIDEO, step: cmd([...FF, "-an", "-c", "copy", "{output}"]) },
       { id: "transcode", label: "re-encode video, copy audio", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy", "{output}"]) },
       { id: "to-mp4", label: "MOV to MP4, -c copy", formats: ["mov"], step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"], "mp4") },
@@ -161,8 +169,8 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "MP4Box (GPAC)",
     probe: () => version("MP4Box", ["-version"], /GPAC version ([\w.]+)/),
     operations: async () => [
-      { id: "remux", label: "-add -new (remux)", formats: VIDEO, step: cmd(["MP4Box", "-quiet", "-add", "{input}", "-new", "{output}"]) },
-      { id: "interleave", label: "-inter 250", formats: VIDEO, step: cmd(["MP4Box", "-quiet", "-inter", "250", "{input}", "-out", "{output}"]) },
+      { id: "remux", label: "-add -new (remux)", formats: [...VIDEO, "m4a"], step: cmd(["MP4Box", "-quiet", "-add", "{input}", "-new", "{output}"]) },
+      { id: "interleave", label: "-inter 250", formats: [...VIDEO, "m4a"], step: cmd(["MP4Box", "-quiet", "-inter", "250", "{input}", "-out", "{output}"]) },
       { id: "fragment", label: "-frag 500", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-frag", "500", "{input}", "-out", "{output}"]) },
       { id: "dash", label: "DASH, 1 s segments", formats: VIDEO, step: { use: "package", with: { packager: "mp4box-dash", segmentSeconds: 1 } } },
     ],
@@ -189,8 +197,59 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "ExifTool",
     probe: () => version("exiftool", ["-ver"], /^([\d.]+)/m),
     operations: async () => [
-      { id: "edit-tag", label: "set one tag", formats: WITH_MP4, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
-      { id: "strip-all", label: "-all=", formats: WITH_MP4, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
+      { id: "edit-tag", label: "set one tag", formats: [...WITH_MP4, ...AUDIO], step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
+      { id: "strip-all", label: "-all=", formats: [...WITH_MP4, ...AUDIO], step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
+    ],
+  },
+  {
+    id: "lame",
+    name: "LAME",
+    probe: () => version("lame", ["--version"], /LAME \S+ version ([\d.]+)/),
+    operations: async () => [{ id: "reencode", label: "--mp3input re-encode", formats: ["mp3"], step: cmd(["lame", "--quiet", "--mp3input", "-b", "96", "{input}", "{output}"]) }],
+  },
+  {
+    id: "sox",
+    name: "SoX",
+    probe: () => version("sox", ["--version"], /SoX v([\d.]+)/),
+    operations: async () => [
+      { id: "rewrite", label: "read and write", formats: ["mp3", "wav", "flac"], step: cmd(["sox", "{input}", "{output}"]) },
+      { id: "trim", label: "trim 0 1", formats: ["mp3", "wav", "flac"], step: cmd(["sox", "{input}", "{output}", "trim", "0", "1"]) },
+    ],
+  },
+  {
+    id: "id3v2",
+    name: "id3v2",
+    probe: () => version("id3v2", ["--version"], /id3v2 ([\d.]+)/),
+    operations: async () => [{ id: "edit-tag", label: "-t (set title)", formats: ["mp3"], step: inPlace("id3v2 -t ProvenancePath") }],
+  },
+  {
+    id: "eyed3",
+    name: "eyeD3",
+    probe: () => version("eyeD3", ["--version"], /^([\d.]+)/m),
+    operations: async () => [{ id: "edit-tag", label: "--title", formats: ["mp3"], step: inPlace("eyeD3 -Q --title ProvenancePath") }],
+  },
+  {
+    id: "mutagen",
+    name: "Mutagen",
+    probe: () => version("python3", ["-I", "-c", "import mutagen;print(mutagen.version_string)"], /^(\d[\w.]*)/m),
+    operations: async () => [{ id: "edit-tag", label: "set the title", formats: ["mp3", "flac", "m4a"], step: inPlace(`python3 -I -c "${MUTAGEN_TITLE}"`) }],
+  },
+  {
+    id: "mp3gain",
+    name: "MP3Gain",
+    probe: () => version("mp3gain", ["-v"], /version ([\d.]+)/),
+    operations: async () => [
+      { id: "apply", label: "-r (apply track gain)", formats: ["mp3"], step: inPlace("mp3gain -q -r -c") },
+      { id: "analyse", label: "-s i (write gain tags only)", formats: ["mp3"], step: inPlace("mp3gain -q -s i") },
+    ],
+  },
+  {
+    id: "flac",
+    name: "FLAC tools",
+    probe: () => version("flac", ["--version"], /flac ([\d.]+)/),
+    operations: async () => [
+      { id: "edit-tag", label: "metaflac --set-tag", formats: ["flac"], step: inPlace("metaflac --set-tag=TITLE=ProvenancePath") },
+      { id: "reencode", label: "flac -8 (re-encode)", formats: ["flac"], step: cmd(["flac", "-s", "-f", "-8", "{input}", "-o", "{output}"]) },
     ],
   },
   {
@@ -325,11 +384,22 @@ function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL):
   return words[(small ?? large ?? cells[0]!).outcome];
 }
 
-const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"], ["mp4", "MP4"], ["mov", "MOV"]];
-/** A column for every format that was measured; the three core image formats always, unless the run measured video only. */
+const COLUMN: Array<[FixtureFormat, string]> = [
+  ["jpeg", "JPEG"],
+  ["png", "PNG"],
+  ["webp", "WebP"],
+  ["avif", "AVIF"],
+  ["mp4", "MP4"],
+  ["mov", "MOV"],
+  ["mp3", "MP3"],
+  ["wav", "WAV"],
+  ["flac", "FLAC"],
+  ["m4a", "M4A"],
+];
+/** A column for every format that was measured; the three core image formats always, unless the run measured only video or audio. */
 const columnsOf = (r: CompatReport) => {
   const measured = (f: FixtureFormat) => r.cells.some((c) => c.format === f);
-  const images = r.cells.length === 0 || r.cells.some((c) => c.format !== "mp4" && c.format !== "mov");
+  const images = r.cells.length === 0 || r.cells.some((c) => !(TIMED as MediaFormat[]).includes(c.format));
   return COLUMN.filter(([f]) => measured(f) || (images && (f === "jpeg" || f === "png" || f === "webp")));
 };
 

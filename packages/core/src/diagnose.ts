@@ -1,5 +1,5 @@
 import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit, TrackChange, TrackSummary } from "./types.js";
-import { isMovie } from "./types.js";
+import { isMovie, isTimed } from "./types.js";
 
 /**
  * Explain what a pipeline step did to a Content Credential.
@@ -50,8 +50,13 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
   const structuralChanges = diffStructure(ca.structure, cb.structure);
-  // MP4 and QuickTime share their sample tables, so a remux between them compares track by track.
-  const isVideo = isMovie(ca.format) && isMovie(cb.format);
+  // MP4, QuickTime and M4A share their sample tables, so a remux between them compares track by track;
+  // an MP3, WAV or FLAC file is one audio track and compares with its own format.
+  const isVideo = isTimed(ca.format) && isTimed(cb.format) && (ca.format === cb.format || (isMovie(ca.format) && isMovie(cb.format)));
+  // Words for timed media, when both sides are timed (a poster frame or cover art taken out of one is an image): "audio" when neither has a video track.
+  const timed = isTimed(ca.format) && isTimed(cb.format);
+  const audioOnly = timed && !hasVideo(ca) && !hasVideo(cb);
+  const thing = audioOnly ? "audio" : "video";
   const read = context.stream?.kinds;
   // A track's start is measured against the first video track; when only some renditions were read, that reference may be missing.
   let trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks, { sync: !read }) : undefined;
@@ -66,7 +71,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     const avTracks = trackChanges.filter((t) => t.kind === "video" || t.kind === "audio");
     essenceChanged = (avTracks.length ? avTracks : trackChanges).some((t) => t.change !== "same");
   }
-  const media = isVideo ? "video and audio" : "image data";
+  const media = audioOnly ? "audio" : timed ? "video and audio" : "image data";
   // Video or audio that the input has but that sits in a rendition that wasn't read.
   const unread = read ? (["video", "audio"] as const).filter((k) => !read.includes(k) && ca.tracks?.some((t) => t.kind === k)) : [];
   // A stream put back together from an init segment and media segments.
@@ -150,7 +155,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "stripped-container-only",
         "error",
         `"${next.step}" removed the C2PA carrier without changing the coded ${media}${formatChanged ? ` (it moved them from ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()})` : ""}.${profileNote}`,
-        `The coded ${media} ${isVideo ? "are" : "is"} byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.`,
+        `The coded ${media} ${media === "video and audio" ? "are" : "is"} byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.`,
       );
     }
     const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";
@@ -167,7 +172,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "stripped-and-edited",
         "error",
-        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) and dropped the credential.`,
+        `"${next.step}" edited the ${thing} without re-encoding it (${describeEdit(trackChanges!)}) and dropped the credential.`,
         "A cut, a retimed or rotated track, or a dropped track makes a new asset. Sign the output with the input attached as a parent ingredient (c2pa.opened plus c2pa.edited), or keep and serve the original alongside it.",
       );
     }
@@ -175,10 +180,10 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       "stripped-and-reencoded",
       "error",
       unknownVideo
-        ? `"${next.step}" rewrote the video file and dropped the credential. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
-        : `"${next.step}" re-encoded the ${isVideo ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
-      isVideo
-        ? "A re-encoded video needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.transcoded or c2pa.edited), or keep and serve the original alongside it."
+        ? `"${next.step}" rewrote the ${thing} file and dropped the credential. ProvenancePath could not read ${audioOnly ? "the audio frames" : "the sample tables"} of one of the two files, so it cannot tell whether the ${media} changed.`
+        : `"${next.step}" re-encoded the ${audioOnly ? "audio" : timed ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
+      timed
+        ? `${audioOnly ? "Re-encoded audio needs" : "A re-encoded video needs"} a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.transcoded or c2pa.edited), or keep and serve the original alongside it.`
         : "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
     );
   }
@@ -251,10 +256,12 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "carried-container-rewritten",
         "error",
-        `"${next.step}" kept the manifest and the ${media}, but rewrote the container${where}, so the ${isVideo ? "content hash" : "data hash"} no longer lines up. The credential now reads as tampered.${profileNote}`,
+        `"${next.step}" kept the manifest and the ${media}, but ${audioOnly ? `rewrote the tags or the container${where}` : `rewrote the container${where}`}, so the ${timed ? "content hash" : "data hash"} no longer lines up. The credential now reads as tampered.${profileNote}`,
         stream
           ? STREAM_FIX
-          : isVideo
+          : audioOnly && !isMovie(ca.format)
+          ? "Edit tags (title, artist, artwork, loudness tags) before signing, not after: the manifest's hash covers the tags as well as the audio, so any tag change after signing reads as tampering. Or re-sign the output with the input as a parent ingredient."
+          : timed
           ? "Run fast-start, interleaving and tag edits before signing, not after, or re-sign the output with the input as a parent ingredient. Moving the movie box or media data changes what the content hash covers."
           : "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
       );
@@ -271,7 +278,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "carried-edited",
         "error",
-        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) but kept the old manifest, which describes the original. The credential now reads as tampered.`,
+        `"${next.step}" edited the ${thing} without re-encoding it (${describeEdit(trackChanges!)}) but kept the old manifest, which describes the original. The credential now reads as tampered.`,
         "Remove the stale manifest from the edited file and sign a new one with the input as a parent ingredient (c2pa.opened plus c2pa.edited).",
       );
     }
@@ -279,7 +286,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       "carried-reencoded",
       "error",
       unknownVideo
-        ? `"${next.step}" rewrote the video file but kept the old manifest unchanged, so the credential now reads as tampered. ProvenancePath could not read the sample tables of one of the two files, so it cannot tell whether the video and audio changed.`
+        ? `"${next.step}" rewrote the ${thing} file but kept the old manifest unchanged, so the credential now reads as tampered. ProvenancePath could not read ${audioOnly ? "the audio frames" : "the sample tables"} of one of the two files, so it cannot tell whether the ${media} changed.`
         : `"${next.step}" changed the coded ${media}${trackNote(trackChanges)} (a re-encode or an edit) but kept the old manifest unchanged. The credential now reads as tampered, which is worse than having none.`,
       "Remove the stale manifest from transformed outputs and sign a new one with the input as a parent ingredient, or serve the original file where provenance matters.",
     );
@@ -357,18 +364,42 @@ function isCut(before: TrackSummary, after: TrackSummary): boolean {
   if (!whole || !part || before.codec !== after.codec || before.setup !== after.setup) return false;
   if (part.length === 0 || part.length >= whole.length) return false;
   for (let i = whole.indexOf(part); i >= 0; i = whole.indexOf(part, i + 1)) if (i % SAMPLE_HASH === 0) return true;
+  // WAV PCM is hashed in fixed blocks, and a cut at the end rarely falls on a block boundary:
+  // the cut's last block is then shorter than a block and is the start of one of the original's.
+  // Allow that one short block, as long as the original goes on past it. Its own bytes are not
+  // compared, so a change inside the last 10 ms of a cut is not seen.
+  if (after.shortLastBlock === true && before.shortLastBlock !== undefined && part.length >= 2 * SAMPLE_HASH) {
+    const head = part.slice(0, -SAMPLE_HASH);
+    for (let i = whole.indexOf(head); i >= 0; i = whole.indexOf(head, i + 1)) if (i % SAMPLE_HASH === 0 && i + head.length < whole.length) return true;
+  }
   return false;
+}
+
+/**
+ * What a track's samples are called: frames for video and for MP3 and FLAC
+ * audio, blocks for WAV (hashed in fixed blocks of PCM), samples otherwise
+ * (an MP4 or QuickTime sample).
+ */
+export function sampleUnit(kind: TrackSummary["kind"], codec?: string): string {
+  if (kind === "video") return "frames";
+  if (kind === "audio" && codec) {
+    if (["mp3", "mp2", "mp1", "flac"].includes(codec)) return "frames";
+    if (["pcm", "float", "adpcm"].includes(codec) || codec.startsWith("pcm-") || codec.startsWith("wav-")) return "blocks";
+  }
+  return "samples";
 }
 
 function describeEdit(changes: TrackChange[]): string {
   return changes
     .map((t) => {
-      const unit = t.kind === "video" ? "frames" : "samples";
+      const unit = sampleUnit(t.kind, t.codec.to ?? t.codec.from);
       switch (t.change) {
         case "cut":
           return `${t.kind}: ${t.samples.to ?? 0} of ${t.samples.from ?? 0} ${unit} kept`;
         case "presentation":
-          return `${t.kind}: same ${unit}, shown differently (codec settings, timing, rotation, crop or edit list)`;
+          return t.kind === "audio"
+            ? `audio: same ${unit}, played differently (codec settings, encoder delay and padding, timing or edit list)`
+            : `${t.kind}: same ${unit}, shown differently (codec settings, timing, rotation, crop or edit list)`;
         case "same":
           return `${t.kind} unchanged`;
         case "removed":
@@ -395,7 +426,14 @@ export function formatTrackChanges(changes: TrackChange[]): string {
 
 /** What the essence hash covers, in words, for a diagnosis line. */
 export function essenceNoun(d: Diagnosis): string {
-  return d.trackChanges ? "video and audio" : "image data";
+  if (!d.trackChanges) return "image data";
+  return d.trackChanges.some((t) => t.kind === "video") ? "video and audio" : "audio";
+}
+
+/** Whether a carrier has a video track; an MP4 or QuickTime file whose tables couldn't be read is assumed to. */
+function hasVideo(c: Observation["carrier"]): boolean {
+  if (c.tracks) return c.tracks.some((t) => t.kind === "video");
+  return c.format === "mp4" || c.format === "mov";
 }
 
 /** For a re-encode: name the tracks that came through untouched or went missing. */

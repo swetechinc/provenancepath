@@ -18,4 +18,18 @@ ffmpeg -i base.mp4 -map 0 -c copy -movflags +frag_keyframe+empty_moov+default_ba
   -fflags +bitexact -map_metadata -1 base-fragmented.mp4
 ```
 
-They are generated content with no third-party material, released under the project's Apache-2.0 licence. They are kept in the package so making fixtures needs no video encoder.
+These files are generated content with no third-party material, released under the project's Apache-2.0 licence. They are kept in the package so making fixtures needs no video or audio encoder.
+
+`base.mp3`, `base.flac` and `base.m4a` are the unsigned audio every MP3, FLAC and M4A fixture starts from: two seconds of a 440 Hz tone, joined by a 660 Hz tone after one second, made with:
+
+```sh
+SRC='aevalsrc=0.4*sin(2*PI*440*t)+0.2*sin(2*PI*660*t)*gt(t\,1):s=44100:d=2'
+ffmpeg -f lavfi -i "$SRC" -c:a libmp3lame -b:a 64k -ac 1 -map_metadata -1 -id3v2_version 0 \
+  -fflags +bitexact -flags:a +bitexact base.mp3
+ffmpeg -f lavfi -i "$SRC" -c:a flac -sample_fmt s16 -ac 1 -ar 22050 -map_metadata -1 \
+  -fflags +bitexact -flags:a +bitexact base.flac
+ffmpeg -f lavfi -i "$SRC" -c:a aac -b:a 32k -ac 1 -map_metadata -1 \
+  -fflags +bitexact -flags:a +bitexact -f ipod base.m4a
+```
+
+The WAV fixtures need no asset: the generator writes the PCM itself (`syntheticWav`).
