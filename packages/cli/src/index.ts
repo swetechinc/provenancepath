@@ -63,7 +63,7 @@ pipelines:
       # Never ship a file whose old manifest no longer matches its pixels.
       - id: never-looks-tampered
         at: each
-        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+        causeNot: [carried-reencoded, carried-lossless, carried-container-rewritten, carried-modified]
 `;
 
 function fail(io: Io, msg: string): number {
@@ -147,6 +147,7 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
     const facts = [
       d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
       d.pixelsChanged == null ? null : `decoded pixels ${d.pixelsChanged ? "changed" : "identical"}`,
+      d.profileChanged ? "colour profile changed" : null,
       d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
       d.formatChanged ? `format ${d.formatChanged.from} → ${d.formatChanged.to}` : null,
     ].filter(Boolean);

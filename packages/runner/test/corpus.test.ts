@@ -18,7 +18,7 @@ const corpus = JSON.parse(readFileSync(join(root, "corpus", "corpus.json"), "utf
     id: string;
     file: string;
     optional?: boolean;
-    /** From this day on, the signing certificate has expired and afterExpiry applies on top of expect. */
+    /** When the signing certificate expires (its notAfter, as an ISO time); from then on afterExpiry applies on top of expect. */
     expires?: string;
     afterExpiry?: Partial<Expected>;
     expect: Expected;
@@ -40,7 +40,7 @@ const dir = join(root, ".corpus");
 const ready = corpus.files.every((f) => f.optional || existsSync(join(dir, f.file))) && corpus.trust.every((t) => existsSync(join(dir, t.file)));
 const present = corpus.files.filter((f) => existsSync(join(dir, f.file)));
 const expectedFor = (f: (typeof corpus.files)[number], now = new Date()): Expected =>
-  f.expires && now >= new Date(`${f.expires}T00:00:00Z`) ? { ...f.expect, ...f.afterExpiry } : f.expect;
+  f.expires && now >= new Date(f.expires) ? { ...f.expect, ...f.afterExpiry } : f.expect;
 
 describe.skipIf(!ready)("real-world corpus", () => {
   const pem = (kind: string) => corpus.trust.filter((t) => t.kind === kind).map((t) => readFileSync(join(dir, t.file), "utf8"));
@@ -63,6 +63,15 @@ describe.skipIf(!ready)("real-world corpus", () => {
     if (e.disclosureBasis) expect(d.basis).toBe(e.disclosureBasis);
     // Every real file is parsed without the container being called malformed when the engine accepts it.
     if (v.presence === "embedded" && v.integrity === "valid") expect(obs.carrier.wellFormed).toBe(true);
+  });
+});
+
+describe("corpus expiry", () => {
+  it("switches to the after-expiry result at the certificate's notAfter, not at midnight", () => {
+    const f = { id: "x", file: "x.jpg", expires: "2027-02-20T15:15:53Z", expect: { verdict: "verified", trust: "trusted" }, afterExpiry: { verdict: "untrusted", trust: "untrusted" } };
+    expect(expectedFor(f, new Date("2027-02-20T15:15:52Z")).verdict).toBe("verified");
+    expect(expectedFor(f, new Date("2027-02-20T15:15:53Z"))).toMatchObject({ verdict: "untrusted", trust: "untrusted" });
+    expect(expectedFor({ ...f, expires: undefined }, new Date("2099-01-01")).verdict).toBe("verified");
   });
 });
 

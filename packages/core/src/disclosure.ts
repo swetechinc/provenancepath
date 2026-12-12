@@ -49,6 +49,7 @@ const CLASS_OF: Record<string, DisclosureClass> = {
 
 /** Most specific AI disclosure wins when one manifest declares several source types. */
 const RANK: DisclosureClass[] = ["ai-generated", "ai-modified", "synthetic", "captured", "other", "unknown"];
+/** Origins that an edit declared on top of them does not undo: made by AI, or otherwise computer-generated. */
 const AI_CLASSES: DisclosureClass[] = ["ai-generated", "ai-modified", "synthetic"];
 const best = (classes: DisclosureClass[]): DisclosureClass => RANK.find((r) => classes.includes(r)) ?? "unknown";
 

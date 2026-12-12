@@ -24,7 +24,7 @@ pipelines:
     expect:
       - id: never-looks-tampered
         at: each
-        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+        causeNot: [carried-reencoded, carried-lossless, carried-container-rewritten, carried-modified]
       - id: ai-label-kept
         for: [verified]
         digitalSourceTypeKept: true

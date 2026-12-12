@@ -90,6 +90,12 @@ describe("diagnosis with decoded pixels", () => {
     // Without a pixel fingerprint the old answer stands.
     const { pixels: _p, ...noPixels } = after;
     expect(diagnose(before, noPixels).cause).toBe("carried-reencoded");
+    // A dropped colour profile is named, since the picture may then display differently.
+    const noProfile: Observation = { ...after, pixels: { ...before.pixels!, icc: null } };
+    const withProfile: Observation = { ...before, pixels: { ...before.pixels!, icc: "a".repeat(64) } };
+    const p = diagnose(withProfile, noProfile);
+    expect(p).toMatchObject({ cause: "carried-lossless", profileChanged: true });
+    expect(p.summary).toMatch(/removed the colour profile/);
   });
 
   it.skipIf(spawnSync("optipng", ["-v"]).error !== undefined)("OptiPNG keeps every pixel but breaks the credential", async () => {
@@ -106,5 +112,38 @@ describe("diagnosis with decoded pixels", () => {
     const step = report.cases[0]!.steps[0]!;
     expect(step.diagnosis).toMatchObject({ cause: "carried-lossless", pixelsChanged: false });
     expect(report.cases[0]!.status).toBe("fail");
+  });
+});
+
+describe("pixel fingerprint and colour profiles (review)", () => {
+  it("does not let a colour conversion or a dropped profile pass as identical pixels", async () => {
+    const p3 = await rgb(24, 24).withIccProfile("p3").png().toBuffer();
+    const a = (await pixelFingerprint(p3, "png"))!;
+    // What sharp and Next.js do to a non-sRGB upload by default: convert to sRGB. Different samples, same look.
+    const converted = await sharp(p3).png().toBuffer();
+    expect((await pixelFingerprint(converted, "png"))!.sha256).not.toBe(a.sha256);
+    // The same stored samples without the profile: the samples match, and the profile change is recorded on its own.
+    const raw = await sharp(p3).keepIccProfile().raw().toBuffer({ resolveWithObject: true });
+    const noProfile = (await pixelFingerprint(await sharp(raw.data, { raw: { width: raw.info.width, height: raw.info.height, channels: raw.info.channels } }).png().toBuffer(), "png"))!;
+    expect(noProfile.sha256).toBe(a.sha256);
+    expect(a.icc).toMatch(/^[0-9a-f]{64}$/);
+    expect(noProfile.icc).toBeNull();
+    // Re-compressing with the profile kept is identical.
+    const recompressed = await sharp(p3).keepIccProfile().png({ compressionLevel: 9 }).toBuffer();
+    expect((await pixelFingerprint(recompressed, "png"))!.sha256).toBe(a.sha256);
+  });
+
+  it("fingerprints CMYK in its own four bands", async () => {
+    const cmyk = await rgb(8, 8).toColourspace("cmyk").jpeg({ quality: 100 }).toBuffer();
+    expect((await sharp(cmyk).metadata()).space).toBe("cmyk");
+    expect(await pixelFingerprint(cmyk, "jpeg")).toMatchObject({ width: 8, height: 8, depth: 8 });
+  });
+
+  it("counts frame timing as part of an animation", async () => {
+    const frame = (v: number) => sharp({ create: { width: 4, height: 4, channels: 3, background: { r: v, g: v, b: v } } }).png().toBuffer();
+    const frames = await Promise.all([frame(0), frame(255)]);
+    const fast = await sharp(frames, { join: { animated: true } }).gif({ delay: [100, 100] }).toBuffer();
+    const slow = await sharp(frames, { join: { animated: true } }).gif({ delay: [500, 500] }).toBuffer();
+    expect((await pixelFingerprint(fast, "gif"))!.sha256).not.toBe((await pixelFingerprint(slow, "gif"))!.sha256);
   });
 });

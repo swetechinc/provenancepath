@@ -56,7 +56,7 @@ pipelines:
         verdict: [verified, untrusted, re-signed]
       - id: never-looks-tampered
         at: each
-        causeNot: [carried-reencoded, carried-container-rewritten, carried-modified]
+        causeNot: [carried-reencoded, carried-lossless, carried-container-rewritten, carried-modified]
 allowNetwork: true                # http steps send images over the network; off by default
 ```
 

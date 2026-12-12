@@ -91,6 +91,11 @@ describe("cli", () => {
     const j = io(dir);
     await main(["inspect", "fx/png/unsigned.png", "--json"], j.io);
     expect(JSON.parse(j.out())[0].verdict).toBe("missing");
+    const ai = io(dir);
+    await main(["inspect", "fx/png/ai-generated.png", "--trust", "fx/trust/anchors.pem", "--json"], ai.io);
+    const aiJson = JSON.parse(ai.out())[0];
+    expect(aiJson.disclosure).toMatchObject({ class: "ai-generated", basis: "active-manifest" });
+    expect(aiJson.pixels).toMatchObject({ frames: 1, depth: 8, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     const d = io(dir);
     expect(await main(["diff", "fx/jpeg/captured.jpg", "fx/jpeg/unsigned.jpg"], d.io)).toBe(1);
     expect(d.out()).toMatch(/cause {6}stripped-container-only/);

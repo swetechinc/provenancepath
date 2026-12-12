@@ -59,10 +59,10 @@ Measured on real running services with the `http` step, on JPEG, PNG, WebP and A
 
 Real signed JPEGs from the [corpus](../corpus/corpus.json): Adobe Firefly, the Gemini app, Google's C2PA 2.2 samples and Bing Image Creator. jpegtran 2.1.5, ImageMagick 6.9.12 and sharp 0.35.6 on Ubuntu 24.04.
 
-| Operation | Result on every file |
+| Operation | Result |
 |---|---|
-| `jpegtran -copy all -optimize` (lossless) | ⚠️ kept, now invalid: every pixel is identical, but the manifest's data hash covers the compressed bytes (`carried-lossless`) |
-| `jpegtran -copy none` | ➖ removed, pixels identical (`stripped-container-only` or `stripped-lossless`) |
+| `jpegtran -copy all -optimize` (lossless) | ⚠️ kept, now invalid: every pixel is identical, but the manifest's data hash covers the compressed bytes (`carried-lossless`; `carried-container-rewritten` for the Pixel sample, whose Huffman tables were already optimal) |
+| `jpegtran -copy none` | ➖ removed, pixels identical (`stripped-container-only` or `stripped-lossless`); the Pixel sample also loses its colour profile |
 | ImageMagick `-strip` | ➖ removed, re-encoded |
 | sharp resize | ➖ removed, re-encoded |
 
@@ -79,4 +79,5 @@ The first row is the one to watch: a lossless optimizer, the kind that runs in m
 ## Limits of this table
 
 - Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
+- "Every pixel identical" compares the stored samples and, for animations, the frame timing; a changed colour profile is reported on its own. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.

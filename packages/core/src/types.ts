@@ -200,7 +200,10 @@ export interface PixelFingerprint {
   height: number;
   frames: number;
   depth: 8 | 16;
+  /** Hash of the stored samples (as RGBA, or CMYK), the size, and for animations the frame timing. */
   sha256: string;
+  /** Hash of the embedded ICC colour profile, or null when there is none. */
+  icc: string | null;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -245,6 +248,8 @@ export interface Diagnosis {
   essenceChanged: boolean | null;
   /** Whether the decoded pixels differ; null when either side could not be decoded. */
   pixelsChanged: boolean | null;
+  /** Whether the embedded colour profile was added, removed or changed; null when either side could not be decoded. */
+  profileChanged: boolean | null;
   storeChanged: boolean | null;
   structuralChanges: StructuralChange[];
 }

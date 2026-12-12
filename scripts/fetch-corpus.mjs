@@ -48,6 +48,10 @@ for (const f of corpus.files) {
     }
     throw e;
   }
+  if (sha(bytes) !== f.sha256 && f.optional) {
+    console.warn(`skipped optional ${f.file}: its sha256 changed upstream (got ${sha(bytes)}).`);
+    continue;
+  }
   if (sha(bytes) !== f.sha256) {
     console.error(`MISMATCH ${f.file}: expected ${f.sha256}, got ${sha(bytes)}. The upstream file changed; review it before updating corpus.json.`);
     failed++;

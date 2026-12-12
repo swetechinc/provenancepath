@@ -205,7 +205,7 @@
       "sha256": "48984bb7fcbf67f3ac5e74f233d600c518d44ef5630a9f4f05fb2736ca1fbd27",
       "source": "candygoogy/tellall test fixtures (MIT): an image made in the Gemini app in October 2026 and kept unchanged. A personal project, so it is optional: the corpus is complete without it.",
       "optional": true,
-      "expires": "2027-02-20",
+      "expires": "2027-02-20T15:15:53Z",
       "expect": {
         "verdict": "verified",
         "presence": "embedded",
