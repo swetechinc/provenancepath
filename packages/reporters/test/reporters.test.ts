@@ -87,3 +87,22 @@ describe("provenance notes", () => {
     expect(provenanceNotes({ original: { disclosure: { class: "unknown" } }, steps: [{}] } as never)).toBe("");
   });
 });
+
+describe("credential history in the HTML report", () => {
+  it("shows where a re-signed output's credential came from, escaped", () => {
+    const manifests = [
+      { label: "new", actions: [{ action: "c2pa.resized" }], ingredients: [{ title: evil, relationship: "parentOf", activeManifest: "old" }], signer: { commonName: "Platform" } },
+      { label: "old", actions: [{ action: "c2pa.created" }], ingredients: [], signer: { commonName: "Camera" } },
+    ];
+    const r = report();
+    r.cases[0]!.steps[0]!.observation = {
+      step: "resize",
+      carrier: { format: "jpeg", size: 1 },
+      verification: { presence: "embedded", integrity: "valid", trust: "trusted", codes: { success: [], informational: [], failure: [] }, activeManifest: manifests[0], manifests },
+    } as never;
+    const html = renderHtml(r);
+    expect(html).toContain("Credential history: 2 manifests");
+    expect(html).toMatch(/parentOf: &lt;img src=x onerror=alert\(1\)&gt;/);
+    expect(html).not.toContain("<img src=x");
+  });
+});

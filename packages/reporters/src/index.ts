@@ -1,3 +1,4 @@
+import { credentialHistory, formatHistory } from "@provenancepath/core";
 import type { CaseResult, RunReport, StepRecord } from "@provenancepath/runner";
 
 export type ReporterName = "terminal" | "json" | "junit" | "markdown" | "html";
@@ -292,6 +293,10 @@ function stepDetail(s: StepRecord): string {
       }</p>`,
     );
     if (v.codes.failure.length) rows.push(`<p class="facts">failure codes: ${htmlEscape(v.codes.failure.join(", "))}</p>`);
+    const history = credentialHistory(v);
+    if (history.length > 1) {
+      rows.push(`<details class="history"><summary>Credential history: ${history.length} manifests</summary><pre>${htmlEscape(formatHistory(history).join("\n"))}</pre></details>`);
+    }
   }
   if (s.details) rows.push(`<p class="facts">${htmlEscape(Object.entries(s.details).map(([k, val]) => `${k}: ${val}`).join(" · "))}</p>`);
   return `<div class="step"><h4>${htmlEscape(s.step)} <small>${htmlEscape(s.adapter)}, ${s.durationMs} ms</small> ${badge(s.error ? "error" : (s.verdict ?? "?"))}</h4>${rows.join("")}</div>`;
@@ -340,7 +345,7 @@ export function renderHtml(report: RunReport): string {
 :root{color-scheme:light dark;--ok:#1a7f37;--bad:#cf222e;--warn:#9a6700;--muted:#6e7781}
 body{font:14px/1.5 system-ui,sans-serif;margin:2rem auto;max-width:1100px;padding:0 1rem}
 h1{font-size:1.4rem;margin:0}h2{font-size:1.1rem;margin-top:2rem}h4{margin:.2rem 0}
-.facts{color:var(--muted);margin:.2rem 0}.fix{margin:.2rem 0}
+.facts{color:var(--muted);margin:.2rem 0}.fix{margin:.2rem 0}.history{margin:.2rem 0}.history pre{margin:.2rem 0 0 1rem;white-space:pre-wrap}
 .cards{display:flex;gap:1rem;margin:1rem 0;flex-wrap:wrap}.card{border:1px solid #8884;border-radius:8px;padding:.6rem 1rem;min-width:7rem}.card b{display:block;font-size:1.5rem}
 .b{display:inline-block;border-radius:999px;padding:0 .55rem;font-size:12px;border:1px solid currentColor}
 .ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.muted{color:var(--muted)}

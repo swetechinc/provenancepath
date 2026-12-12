@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, classifyDisclosure, deriveVerdict, deriveVerdicts, diagnose } from "@provenancepath/core";
+import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, formatHistory } from "@provenancepath/core";
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
@@ -114,6 +114,12 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     if (m.claimGenerator) lines.push(`  generator    ${m.claimGenerator}`);
     for (const a of m.actions) lines.push(`  action       ${a.action}${a.digitalSourceType ? ` [${a.digitalSourceType.slice(a.digitalSourceType.lastIndexOf("/") + 1)}]` : ""}`);
     for (const i of m.ingredients) lines.push(`  ingredient   ${i.title ?? "(untitled)"} ${i.relationship ?? ""}${i.activeManifest ? ` → ${i.activeManifest}` : ""}`);
+    // Where the credential came from, when it builds on earlier manifests: the original's maker and each step since.
+    const history = credentialHistory(v);
+    if (history.length > 1) {
+      lines.push(`  history`);
+      lines.push(...formatHistory(history, "    "));
+    }
   }
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
@@ -158,7 +164,8 @@ async function cmdInspect(args: string[], io: Io): Promise<number> {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
     const obs = await observe(p, bytes, verifier);
     const verdict = deriveVerdict(obs.verification);
-    results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
+    const history = credentialHistory(obs.verification);
+    results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(history.length ? { history } : {}), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
     if (!values.json) io.stdout(describeObservation(obs, verdict, policy) + "\n\n");
   }
   if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");

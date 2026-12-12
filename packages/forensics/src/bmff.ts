@@ -100,15 +100,17 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
       xmpPresent = true;
       provenanceUrl ??= provenanceFromXmp(Buffer.from(buf.subarray(b.offset + b.headerLength, b.offset + b.length)).toString("utf8"));
     }
-    // Coded samples live in mdat (and, for small HEIF/AVIF items, in meta/idat;
-    // those are not separated here). Hashing mdat payloads tells a container
-    // rewrite from a re-encode, which is what the diagnosis needs.
+    // Coded samples live in mdat. Hashing mdat payloads tells a container
+    // rewrite from a re-encode, which is what the diagnosis needs. For HEIF and
+    // AVIF the image items are hashed instead, below, when they can be found.
     if (b.type === "mdat") {
       essence.update(buf.subarray(b.offset + b.headerLength, b.offset + b.length));
       essenceSeen = true;
     }
     return unit;
   });
+  const meta = boxes.find((b) => b.type === "meta");
+  const itemEssence = meta ? imageItemsHash(buf, meta) : undefined;
   if (boxes[0]?.type !== "ftyp") problems.push("the file does not start with an ftyp box");
   if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
   const store = stores[0];
@@ -116,7 +118,7 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
     format,
     size: buf.length,
     fileSha256: sha256Hex(buf),
-    essenceSha256: essenceSeen ? essence.digest("hex") : null,
+    essenceSha256: itemEssence ?? (essenceSeen ? essence.digest("hex") : null),
     wellFormed: problems.length === 0,
     problems,
     structure,
@@ -198,6 +200,70 @@ interface IlocExtent {
   lenAt: number;
   lenSize: number;
   len: number;
+}
+
+/** Item types that hold metadata, not coded image data. */
+const METADATA_ITEM_TYPES = new Set(["Exif", "mime", "uri "]);
+
+/** Each item's type, from the meta box's iinf (infe version 2 and 3). */
+export function itemTypes(buf: Uint8Array, meta: BmffBox): Map<number, string> {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const types = new Map<number, string>();
+  const end = meta.offset + meta.length;
+  const fourcc = (at: number) => String.fromCharCode(buf[at]!, buf[at + 1]!, buf[at + 2]!, buf[at + 3]!);
+  let p = meta.offset + meta.headerLength + 4;
+  while (p + 8 <= end) {
+    const size = dv.getUint32(p);
+    if (size < 8 || p + size > end) throw new Error("malformed meta box");
+    if (fourcc(p + 4) === "iinf") {
+      const iinfEnd = p + size;
+      let q = p + 8;
+      if (q + 4 > iinfEnd) throw new Error("malformed iinf box");
+      q += (buf[q] === 0 ? 2 : 4) + 4; // version and flags, then the entry count
+      while (q + 8 <= iinfEnd) {
+        const esize = dv.getUint32(q);
+        if (esize < 8 || q + esize > iinfEnd) throw new Error("malformed iinf box");
+        if (fourcc(q + 4) === "infe") {
+          const version = buf[q + 8]!;
+          if (version === 2 || version === 3) {
+            const idSize = version === 2 ? 2 : 4;
+            const at = q + 12;
+            if (at + idSize + 2 + 4 > q + esize) throw new Error("malformed infe box");
+            const id = idSize === 2 ? dv.getUint16(at) : dv.getUint32(at);
+            types.set(id, fourcc(at + idSize + 2));
+          }
+        }
+        q += esize;
+      }
+      return types;
+    }
+    p += size;
+  }
+  return types;
+}
+
+/**
+ * A hash of a HEIF or AVIF file's coded image items, in iloc order, leaving
+ * out metadata items (Exif, XMP). ExifTool and similar tools add or grow a
+ * metadata item inside mdat; hashing all of mdat would call that a change to
+ * the image. Undefined when the items can't be read this way (no iinf, data in
+ * idat, a malformed box), so the caller falls back to hashing mdat.
+ */
+function imageItemsHash(buf: Uint8Array, meta: BmffBox): string | undefined {
+  try {
+    const types = itemTypes(buf, meta);
+    if (types.size === 0) return undefined;
+    const extents = ilocExtents(buf, meta).filter((x) => !METADATA_ITEM_TYPES.has(types.get(x.item) ?? ""));
+    if (extents.length === 0 || extents.some((x) => x.method !== 0 || x.len === 0 || x.base + x.off + x.len > buf.length)) return undefined;
+    const h = createHash("sha256");
+    for (const x of extents) {
+      h.update(`${types.get(x.item) ?? "?"}:${x.len}\n`);
+      h.update(buf.subarray(x.base + x.off, x.base + x.off + x.len));
+    }
+    return h.digest("hex");
+  } catch {
+    return undefined;
+  }
 }
 
 /** Every extent in the meta box's iloc, with where each field sits so it can be rewritten. */

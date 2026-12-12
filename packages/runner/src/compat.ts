@@ -73,6 +73,8 @@ async function version(file: string, args: string[], pattern: RegExp): Promise<s
 }
 
 const ALL: FixtureFormat[] = ["jpeg", "png", "webp"];
+/** ALL plus AVIF, for tools that read AVIF (a C2PA store there is a uuid box, as in HEIC and MP4). */
+const WITH_AVIF: FixtureFormat[] = [...ALL, "avif"];
 const cmd = (run: string[], outputExt?: string) => ({ use: "command", with: { run, ...(outputExt ? { outputExt } : {}) } });
 const PILLOW_RESIZE = "import sys;from PIL import Image;im=Image.open(sys.argv[1]);im.resize((max(1,im.width//2),max(1,im.height//2))).save(sys.argv[2])";
 
@@ -81,16 +83,17 @@ export const COMPAT_TOOLS: CompatTool[] = [
     id: "control",
     name: "Byte copy (control)",
     probe: async () => "-",
-    operations: async () => [{ id: "copy", label: "copy", formats: ALL, step: { use: "copy" } }],
+    operations: async () => [{ id: "copy", label: "copy", formats: WITH_AVIF, step: { use: "copy" } }],
   },
   {
     id: "sharp",
     name: "sharp",
     probe: async () => `${sharp.versions.sharp ?? "?"} (libvips ${sharp.versions.vips})`,
     operations: async () => [
-      { id: "reencode", label: "re-encode", formats: ALL, step: { use: "sharp", with: {} } },
-      { id: "resize", label: "resize", formats: ALL, step: { use: "sharp", with: { resize: { width: 96 } } } },
-      { id: "resize-keep", label: "resize, keepMetadata()", formats: ALL, step: { use: "sharp", with: { resize: { width: 96 }, keepMetadata: true } } },
+      { id: "reencode", label: "re-encode", formats: WITH_AVIF, step: { use: "sharp", with: {} } },
+      { id: "resize", label: "resize", formats: WITH_AVIF, step: { use: "sharp", with: { resize: { width: 96 } } } },
+      { id: "resize-keep", label: "resize, keepMetadata()", formats: WITH_AVIF, step: { use: "sharp", with: { resize: { width: 96 }, keepMetadata: true } } },
+      { id: "to-avif", label: "to AVIF, keepMetadata()", formats: ["jpeg", "png"], step: { use: "sharp", with: { format: "avif", keepMetadata: true } } },
     ],
   },
   {
@@ -104,8 +107,8 @@ export const COMPAT_TOOLS: CompatTool[] = [
       }
     },
     operations: async () => [
-      { id: "reencode", label: "re-encode", formats: ALL, step: { use: "imagemagick", with: { args: [] } } },
-      { id: "resize", label: "-resize 50%", formats: ALL, step: { use: "imagemagick", with: { args: ["-resize", "50%"] } } },
+      { id: "reencode", label: "re-encode", formats: WITH_AVIF, step: { use: "imagemagick", with: { args: [] } } },
+      { id: "resize", label: "-resize 50%", formats: WITH_AVIF, step: { use: "imagemagick", with: { args: ["-resize", "50%"] } } },
     ],
   },
   {
@@ -150,8 +153,8 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "ExifTool",
     probe: () => version("exiftool", ["-ver"], /^([\d.]+)/m),
     operations: async () => [
-      { id: "edit-tag", label: "set one tag", formats: ALL, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
-      { id: "strip-all", label: "-all=", formats: ALL, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
+      { id: "edit-tag", label: "set one tag", formats: WITH_AVIF, step: cmd(["exiftool", "-q", "-o", "{output}", "-Artist=ProvenancePath", "{input}"]) },
+      { id: "strip-all", label: "-all=", formats: WITH_AVIF, step: cmd(["exiftool", "-q", "-all=", "-o", "{output}", "{input}"]) },
     ],
   },
   {
@@ -159,6 +162,21 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "OptiPNG",
     probe: () => version("optipng", ["-v"], /OptiPNG version ([\d.]+)/),
     operations: async () => [{ id: "optimize", label: "optimize (lossless)", formats: ["png"], step: cmd(["optipng", "-quiet", "-out", "{output}", "{input}"]) }],
+  },
+  {
+    id: "avifenc",
+    name: "avifenc (libavif)",
+    probe: () => version("avifenc", ["--version"], /Version: ([\d.]+)/),
+    operations: async () => [{ id: "to-avif", label: "to AVIF", formats: ["jpeg", "png"], step: cmd(["avifenc", "-q", "60", "{input}", "{output}"], "avif") }],
+  },
+  {
+    id: "heif-enc",
+    name: "heif-enc (libheif)",
+    probe: () => version("heif-enc", ["--version"], /^([\d.]+)/m),
+    operations: async () => [
+      { id: "to-heic", label: "to HEIC", formats: ["jpeg", "png"], step: cmd(["heif-enc", "-q", "60", "{input}", "-o", "{output}"], "heic") },
+      { id: "to-avif", label: "to AVIF", formats: ["jpeg", "png"], step: cmd(["heif-enc", "-A", "-q", "60", "{input}", "-o", "{output}"], "avif") },
+    ],
   },
 ];
 
@@ -269,12 +287,17 @@ function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL):
   return words[(small ?? large ?? cells[0]!).outcome];
 }
 
+const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"]];
+/** JPEG, PNG and WebP always, AVIF when it was measured, so a run without AVIF keeps the old table. */
+const columnsOf = (r: CompatReport) => COLUMN.filter(([f]) => f !== "avif" || r.cells.some((c) => c.format === f));
+
 export function renderCompatMarkdown(r: CompatReport): string {
-  const formats: FixtureFormat[] = ["jpeg", "png", "webp"];
+  const columns = columnsOf(r);
+  const formats = columns.map(([f]) => f);
   const name = new Map(r.tools.map((t) => [t.id, t]));
   const lines = [
-    `| Tool | Operation | JPEG | PNG | WebP |`,
-    `|---|---|---|---|---|`,
+    `| Tool | Operation | ${columns.map(([, h]) => h).join(" | ")} |`,
+    `|---|---|${columns.map(() => "---|").join("")}`,
   ];
   const ops = [...new Map(r.cells.map((c) => [`${c.tool}/${c.operation}`, c])).values()];
   for (const op of ops) {
@@ -301,7 +324,7 @@ export function renderCompatTerminal(r: CompatReport): string {
     const ops = [...new Set(r.cells.filter((c) => c.tool === t.id).map((c) => c.operation))];
     for (const op of ops) {
       const cells = r.cells.filter((c) => c.tool === t.id && c.operation === op);
-      const per = (["jpeg", "png", "webp"] as FixtureFormat[])
+      const per = columnsOf(r).map(([f]) => f)
         .map((f) => [f, cellText(cells.filter((c) => c.format === f), PLAIN)] as const)
         .filter(([, s]) => s !== "·")
         .map(([f, s]) => `${f}: ${s}`);
