@@ -17,6 +17,7 @@ import {
   sniffFormat,
 } from "@provenancepath/core";
 import { inspect } from "@provenancepath/forensics";
+import { createRequire } from "node:module";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 import type { PemSigner } from "@provenancepath/fixtures";
 import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
@@ -25,7 +26,8 @@ import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
 
-export const TOOL = { name: "provenancepath", version: "0.1.0-alpha.0" } as const;
+/** The version comes from this package's own package.json, so it can't drift from what was published. */
+export const TOOL = { name: "provenancepath", version: (createRequire(import.meta.url)("../package.json") as { version: string }).version } as const;
 
 /** Verdicts that mean "a valid credential is attached". */
 export const CREDENTIALED: Verdict[] = ["verified", "untrusted", "re-signed"];

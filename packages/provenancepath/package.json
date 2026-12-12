@@ -1,0 +1,40 @@
+{
+  "name": "provenancepath",
+  "version": "0.1.0-rc.1",
+  "description": "Find where Content Credentials (C2PA) break in your media pipeline, and why. Installs the provenancepath command.",
+  "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "provenance",
+    "testing",
+    "cli"
+  ],
+  "type": "module",
+  "files": [
+    "bin.js"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/provenancepath"
+  },
+  "dependencies": {
+    "@provenancepath/cli": "workspace:*"
+  },
+  "bin": {
+    "provenancepath": "./bin.js"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

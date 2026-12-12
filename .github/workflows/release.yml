@@ -1,0 +1,47 @@
+name: Release
+
+# Publishes every package to npm when a maintainer pushes a version tag such as
+# v0.1.0-rc.1. Nothing else starts it. See docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm provenance: links each published package to this workflow run
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - name: Install the tools the tests use
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick libjpeg-turbo-progs optipng libimage-exiftool-perl libavif-bin ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag matches every package's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for p in packages/*/package.json; do
+            v="$(node -p 'require(process.argv[1]).version' "$p")"
+            [ "v$v" = "$TAG" ] || { echo "$p is $v, tag is $TAG"; exit 1; }
+          done
+      - run: pnpm clean && pnpm build
+      - run: node scripts/fetch-corpus.mjs
+      - run: pnpm test
+      - run: bash scripts/pack-smoke.sh
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A pre-release (a version with a hyphen) goes to the "next" dist-tag, so `npx provenancepath` keeps the last stable one.
+          case "$TAG" in *-*) dist=next ;; *) dist=latest ;; esac
+          pnpm -r --filter './packages/*' publish --access public --tag "$dist" --no-git-checks

@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0-rc.1 (release candidate, not yet published)
+
+The first release: a testing framework that runs signed media through the steps your platform uses, verifies the credential after every step with the official C2PA engine, and says which step lost or broke it, why, and how to fix it.
+
+**Install:** `npx provenancepath` (or `npm install -g provenancepath`), Node 22.12 or later. The GitHub Action is `swetechinc/provenancepath@v0.1.0-rc.1`.
+
+### What's in it
+
+- **Pipeline tests** (`provenancepath test`): a `provenancepath.yml` lists inputs, pipelines of steps (`copy`, `sharp`, `imagemagick`, `http`, `command`, `simulate`, `resign`) and expectations (verdict, cause, lineage, AI disclosure kept, timestamp). Exit codes, regression baselines and terminal, JSON, JUnit, Markdown and HTML reports make it a CI gate.
+- **Step diagnosis**: each failing step gets a cause (`stripped-container-only`, `stripped-lossless`, `stripped-and-edited`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-lossless`, `carried-edited`, `carried-reencoded`, `re-signed`, ...) and a fix, from the verifier's result combined with ProvenancePath's own reading of the file.
+- **Formats**: JPEG, PNG, WebP, AVIF, HEIC and MP4. The coded media is hashed apart from metadata (per image item for HEIF, per track and per sample for MP4) and decoded pixels are compared, so a metadata rewrite, a lossless re-compression, an edit without re-encoding and a re-encode read differently.
+- **Fixtures** (`provenancepath fixtures`): license-clean signed test media with a throwaway test CA, every case with its expected verdict.
+- **Inspection** (`inspect`, `diff`): where a credential lives, whether it verifies, its full history back to the original, and what changed between two files.
+- **Compatibility matrix** (`compat`): measures what the image and video tools installed on a machine do to a credential. The [published matrix](docs/compatibility.md) covers ImageMagick 6 and 7, libvips, sharp, Pillow, FFmpeg, cwebp, ExifTool, jpegtran, OptiPNG, avifenc, heif-enc, qt-faststart and MP4Box, and the service examples cover Next.js Image, Thumbor and an upload server.
+- **Trust**: C2PA trust lists and time-stamp authority anchors, so credentials stay valid after their signing certificate expires; real Adobe Firefly and Google images in the test corpus.
+
+### Known limits
+
+- Hosted image CDNs are not in the matrix yet; they need an account to test with.
+- MOV, audio-only files and streaming packagers (HLS, DASH) are not covered yet.
+- Remote manifests and soft bindings (watermarks) are not checked.
+
+The [roadmap](docs/roadmap.md) has the detail of each round and [lessons](docs/lessons.md) what each review found.

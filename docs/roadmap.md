@@ -70,6 +70,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - FFmpeg, qt-faststart, MP4Box and ExifTool on MP4 in the tool matrix: FFmpeg drops the credential even on a plain remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it.
 - Next: MOV, audio-only files and an HLS or DASH packager, and a release candidate when you say so.
 
+## Release candidate 0.1.0-rc.1
+
+- Every package is versioned `0.1.0-rc.1`, with a README, the license, npm metadata and provenance publishing. A new unscoped `provenancepath` package installs the command, so `npx provenancepath` works.
+- The CLI and the fixtures' claim generator read their version from their own package, so it can't drift from what was published.
+- `scripts/pack-smoke.sh`, run in CI, packs every package as it would be published, installs the tarballs into an empty project with npm and runs the installed command through the re-sign example.
+- A release workflow publishes on a version tag only, after checking the tag against every package version and running the tests. See [releasing](releasing.md) and the [changelog](../CHANGELOG.md).
+- Not done: publishing. It needs an npm organization and token, and a tag, which are a maintainer's decision.
+
 ## Later
 
 Audio formats, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

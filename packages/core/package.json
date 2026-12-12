@@ -1,8 +1,18 @@
 {
   "name": "@provenancepath/core",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-rc.1",
   "description": "Result model, verdict rules and step diagnosis for ProvenancePath.",
   "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "provenance"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,10 +20,24 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
-  "files": ["dist", "src"],
-  "engines": { "node": ">=22.12" },
-  "repository": { "type": "git", "url": "git+https://github.com/swetechinc/provenancepath.git", "directory": "packages/core" },
-  "dependencies": {}
+  "files": [
+    "dist",
+    "src"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/core"
+  },
+  "dependencies": {},
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }
