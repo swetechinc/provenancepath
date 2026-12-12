@@ -120,18 +120,23 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
     } else checks.push({ status: "fail", message: `"${rec.step}" discloses ${d} where the input disclosed ${was}: ${rec.disclosure?.reason ?? "no credential"}` });
   }
   if (e.timestamp) {
-    const ts = rec.observation?.verification.timestamp ?? "none";
-    const why: Record<string, string> = {
-      trusted: "a trusted time-stamp authority",
-      untrusted: "an untrusted time-stamp authority, so it will read as untrusted once the signing certificate expires",
-      unchecked: "an unchecked time-stamp authority (no trust policy)",
-      none: "no timestamp, so it will read as untrusted once the signing certificate expires",
-    };
-    checks.push(
-      e.timestamp.includes(ts)
-        ? { status: "pass", message: `"${rec.step}" has a timestamp from ${why[ts]}` }
-        : { status: "fail", message: `"${rec.step}" has ${ts === "none" ? why.none : `a timestamp from ${why[ts]}`}; expected ${e.timestamp.join(" or ")}` },
-    );
+    if (!v || !CREDENTIALED.has(v)) {
+      checks.push({ status: "skipped", message: `"${rec.step}" reads as ${v ?? "nothing"}, so there is no valid credential whose timestamp could be checked` });
+    } else {
+      const ts = rec.observation?.verification.timestamp ?? "none";
+      const what: Record<string, string> = {
+        trusted: "a timestamp from a trusted time-stamp authority",
+        untrusted: "a timestamp from an untrusted time-stamp authority, so it will read as untrusted once the signing certificate expires",
+        invalid: "a timestamp that does not validate",
+        unchecked: "a timestamp whose authority was not checked",
+        none: "no timestamp, so it will read as untrusted once the signing certificate expires",
+      };
+      checks.push(
+        e.timestamp.includes(ts)
+          ? { status: "pass", message: `"${rec.step}" has ${what[ts]}` }
+          : { status: "fail", message: `"${rec.step}" has ${what[ts]}; expected ${e.timestamp.join(" or ")}` },
+      );
+    }
   }
   if (e.lineage) {
     const l = rec.lineage?.lineage ?? "none";

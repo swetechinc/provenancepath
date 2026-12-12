@@ -125,13 +125,13 @@ provenancepath inspect .corpus/gemini-app.jpg \
   --tsa .corpus/C2PA-TSA-TRUST-LIST.pem
 ```
 
-`inspect` reports the timestamp, and warns when a verified credential will stop verifying once its certificate expires. A pipeline that re-signs can check that its own credentials will last:
+`inspect` reports the timestamp, and warns when a verified credential will stop verifying once its certificate expires. For claim version 1 credentials (the Firefly, Bing and ChatGPT images in the corpus among them) the engine does not check who issued the timestamp, so those read as `unchecked`. A pipeline that re-signs can check that its own credentials will last:
 
 ```yaml
     expect:
       - id: resigned-credential-lasts
         at: resign
-        timestamp: [trusted]     # trusted, untrusted, unchecked, or none (no timestamp)
+        timestamp: [trusted]     # trusted, untrusted, invalid, unchecked, or none (no timestamp)
 ```
 
 ### Adopt it on a pipeline that already loses credentials

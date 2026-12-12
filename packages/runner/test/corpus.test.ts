@@ -23,6 +23,8 @@ const corpus = JSON.parse(readFileSync(join(root, "corpus", "corpus.json"), "utf
     afterExpiry?: Partial<Expected>;
     /** What changes when the time-stamp authority list is left out. */
     withoutTimestampAnchors?: Partial<Expected>;
+    /** What changes without the list once the certificate has expired. */
+    withoutTimestampAnchorsAfterExpiry?: Partial<Expected>;
     expect: Expected;
   }>;
 };
@@ -42,8 +44,15 @@ interface Expected {
 const dir = join(root, ".corpus");
 const ready = corpus.files.every((f) => f.optional || existsSync(join(dir, f.file))) && corpus.trust.every((t) => existsSync(join(dir, t.file)));
 const present = corpus.files.filter((f) => existsSync(join(dir, f.file)));
-const expectedFor = (f: (typeof corpus.files)[number], now = new Date()): Expected =>
-  f.expires && now >= new Date(f.expires) ? { ...f.expect, ...f.afterExpiry } : f.expect;
+const expectedFor = (f: (typeof corpus.files)[number], now = new Date(), withoutTsa = false): Expected => {
+  const expired = !!f.expires && now >= new Date(f.expires);
+  return {
+    ...f.expect,
+    ...(expired ? f.afterExpiry : {}),
+    ...(withoutTsa ? f.withoutTimestampAnchors : {}),
+    ...(withoutTsa && expired ? f.withoutTimestampAnchorsAfterExpiry : {}),
+  };
+};
 
 const pem = (kind: string) => corpus.trust.filter((t) => t.kind === kind && existsSync(join(dir, t.file))).map((t) => readFileSync(join(dir, t.file), "utf8"));
 
@@ -56,10 +65,12 @@ describe.skipIf(!ready)("real-world corpus", () => {
     return { obs, v: obs.verification, e };
   };
 
-  it.each(present.filter((f) => f.withoutTimestampAnchors).map((f) => [f.id, f] as const))("%s without the time-stamp authority list", async (_id, f) => {
-    const { v, e } = await check(f, { ...expectedFor(f), ...f.withoutTimestampAnchors }, withoutTsa);
+  // Every file, so the list is shown to change nothing it should not.
+  it.each(present.map((f) => [f.id, f] as const))("%s without the time-stamp authority list", async (_id, f) => {
+    const { v, e } = await check(f, expectedFor(f, new Date(), true), withoutTsa);
     expect(deriveVerdict(v)).toBe(e.verdict);
     if (e.trust) expect(v.trust).toBe(e.trust);
+    if (e.integrity) expect(v.integrity).toBe(e.integrity);
     if (e.timestamp) expect(v.timestamp).toBe(e.timestamp);
     if (e.failures) expect(v.codes.failure).toEqual(expect.arrayContaining(e.failures));
     if (e.credentialProblems) expect(v.credentialProblems).toEqual(e.credentialProblems);
@@ -90,6 +101,11 @@ describe("corpus expiry", () => {
     expect(expectedFor(f, new Date("2027-02-20T15:15:52Z")).verdict).toBe("verified");
     expect(expectedFor(f, new Date("2027-02-20T15:15:53Z"))).toMatchObject({ verdict: "untrusted", trust: "untrusted" });
     expect(expectedFor({ ...f, expires: undefined }, new Date("2099-01-01")).verdict).toBe("verified");
+    // Without the TSA list, the after-expiry result for that case applies on top.
+    const g = { ...f, afterExpiry: undefined, withoutTimestampAnchors: { timestamp: "untrusted" }, withoutTimestampAnchorsAfterExpiry: { verdict: "untrusted" } };
+    expect(expectedFor(g, new Date("2027-02-21"))).toMatchObject({ verdict: "verified" });
+    expect(expectedFor(g, new Date("2027-02-21"), true)).toMatchObject({ verdict: "untrusted", timestamp: "untrusted" });
+    expect(expectedFor(g, new Date("2027-01-01"), true)).toMatchObject({ verdict: "verified", timestamp: "untrusted" });
   });
 });
 

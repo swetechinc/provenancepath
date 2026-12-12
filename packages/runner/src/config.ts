@@ -146,8 +146,8 @@ const expectation = z
     /** The output must allow the same disclosure (ai-generated, captured, ...) as the input. */
     disclosureKept: z.boolean().optional(),
     disclosure: z.array(z.enum(["ai-generated", "ai-modified", "synthetic", "captured", "other", "unknown"])).min(1).optional(),
-    /** The active manifest's timestamp: trusted, untrusted, unchecked, or none when it has no timestamp. */
-    timestamp: z.array(z.enum(["trusted", "untrusted", "unchecked", "none"])).min(1).optional(),
+    /** The active manifest's timestamp: trusted, untrusted, invalid, unchecked, or none when it has no timestamp. Outputs without a valid credential are skipped. */
+    timestamp: z.array(z.enum(["trusted", "untrusted", "invalid", "unchecked", "none"])).min(1).optional(),
     lineage: z.array(z.enum(["verified", "unverified", "broken", "none"])).min(1).optional(),
   })
   .strict()

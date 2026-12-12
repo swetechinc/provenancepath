@@ -52,7 +52,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 ## Round 8: credentials that outlive their certificates
 
 - The C2PA time-stamp authority trust list (`--tsa`, `trust.timestampAnchors`). With it, Google's expired C2PA 2.2 samples verify again, and the Gemini image will still verify after February 2027.
-- Every result reports the timestamp (`trusted`, `untrusted`, `unchecked`), `inspect` warns when a verified credential has an expiry date hidden in it, and a `timestamp` expectation checks that a pipeline's own re-signed credentials will last.
+- Every result reports the timestamp (`trusted`, `untrusted`, `invalid`, `unchecked`), `inspect` warns when a verified credential has an expiry date hidden in it, and a `timestamp` expectation checks that a pipeline's own re-signed credentials will last.
 - Next: a release candidate when you say so.
 
 ## Later

@@ -80,11 +80,15 @@ async function verifierFor(values: { trust?: string[]; allowed?: string[]; tsa?:
   const timestampAnchors = await read(values.tsa);
   if (timestampAnchors.length && !anchors.length && !allowedList.length) throw new ConfigError("--tsa needs --trust or --allowed: a timestamp only matters once the signer is trusted");
   if (!anchors.length && !allowedList.length) return new C2paVerifier();
-  return new C2paVerifier({
-    ...(anchors.length ? { trustAnchors: anchors } : {}),
-    ...(allowedList.length ? { allowedList } : {}),
-    ...(timestampAnchors.length ? { timestampAnchors } : {}),
-  });
+  try {
+    return new C2paVerifier({
+      ...(anchors.length ? { trustAnchors: anchors } : {}),
+      ...(allowedList.length ? { allowedList } : {}),
+      ...(timestampAnchors.length ? { timestampAnchors } : {}),
+    });
+  } catch (e) {
+    throw new ConfigError(e instanceof Error ? e.message : String(e));
+  }
 }
 
 const TRUST_OPTIONS = { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, tsa: { type: "string", multiple: true }, json: { type: "boolean" } } as const;
@@ -109,7 +113,16 @@ function describeObservation(o: Observation, verdict: string): string {
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
-  if (v.timestamp) lines.push(`  timestamp    ${v.timestamp === "trusted" ? "from a trusted time-stamp authority" : v.timestamp === "untrusted" ? "from an untrusted time-stamp authority" : "not checked (no trust policy)"}`);
+  if (v.timestamp) {
+    const ts = v.codes.informational.concat(v.codes.failure).filter((c) => c.startsWith("timeStamp.") && c !== "timeStamp.untrusted");
+    const text = {
+      trusted: "from a trusted time-stamp authority",
+      untrusted: "from an untrusted time-stamp authority",
+      invalid: `does not validate (${ts.join(", ") || "see failures"})`,
+      unchecked: v.trust === "unknown" ? "authority not checked (no trust policy)" : "authority not checked (the engine accepts claim version 1 timestamps without checking)",
+    }[v.timestamp];
+    lines.push(`  timestamp    ${text}`);
+  }
   if (v.credentialProblems?.length) lines.push(`  certificate  ${v.credentialProblems.join(", ")} (the file's bytes still match; the signer cannot be relied on)`);
   for (const p of v.ingredientProblems ?? []) lines.push(`  ingredient ! ${p.title ?? p.manifest ?? "(untitled)"}: ${p.failures.join(", ")}`);
   const d = classifyDisclosure(v);
@@ -120,8 +133,9 @@ function describeObservation(o: Observation, verdict: string): string {
   if (c.limited) lines.push(`  limited      ${c.limited}`);
   if (v.error) lines.push(`  error        ${v.error}`);
   if (v.trust === "unknown") lines.push(`  note         no trust anchors given (--trust), so the signer cannot be judged`);
-  if (v.trust === "trusted" && v.timestamp !== "trusted") {
-    lines.push(`  note         ${v.timestamp === "untrusted" ? "the timestamp authority is not trusted" : "there is no timestamp"}, so this credential will read as untrusted once the signing certificate expires${v.timestamp === "untrusted" ? " (add the C2PA TSA trust list with --tsa)" : ""}`);
+  if (v.trust === "trusted" && v.timestamp !== "trusted" && v.timestamp !== "unchecked") {
+    const why = v.timestamp === "untrusted" ? "the timestamp authority is not trusted" : v.timestamp === "invalid" ? "the timestamp does not validate" : "there is no timestamp";
+    lines.push(`  note         ${why}, so this credential will read as untrusted once the signing certificate expires${v.timestamp === "untrusted" ? " (add the C2PA TSA trust list with --tsa)" : ""}`);
   }
   return lines.join("\n");
 }

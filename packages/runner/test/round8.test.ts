@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { generateFixtures } from "@provenancepath/fixtures";
 import { ConfigError, parseConfig, run } from "@provenancepath/runner";
-import { C2paVerifier } from "@provenancepath/verifier-c2pa";
+import { C2paVerifier, classifyTimestamp } from "@provenancepath/verifier-c2pa";
 
 describe("time-stamp authority trust", () => {
   let dir: string;
@@ -28,8 +28,14 @@ describe("time-stamp authority trust", () => {
           pipelines: [
             {
               name: "resign",
-              steps: [{ name: "resign", use: "resign", with: { parent: "original", actions: ["c2pa.resized"] } }],
-              expect: [{ id: "timestamp", timestamp }],
+              steps: [
+                { name: "resign", use: "resign", with: { parent: "original", actions: ["c2pa.resized"] } },
+                { name: "strip", use: "simulate", with: { action: "strip" } },
+              ],
+              expect: [
+                { id: "timestamp", at: "resign", timestamp },
+                { id: "stripped", at: "strip", timestamp },
+              ],
             },
           ],
         },
@@ -38,7 +44,10 @@ describe("time-stamp authority trust", () => {
     // The test signer adds no timestamp, so a platform that re-signs this way makes credentials that expire with their certificate.
     const none = await run(config(["none"]));
     expect(none.trust).toMatchObject({ kind: "config", timestampAnchors: ["fixtures/trust/anchors.pem"] });
+    expect(none.cases[0]!.steps[0]!.verdict).toBe("re-signed");
     expect(none.cases[0]!.expectations[0]).toMatchObject({ status: "pass" });
+    // An output without a valid credential has no timestamp to judge.
+    expect(none.cases[0]!.expectations[1]).toMatchObject({ status: "skipped" });
     const trusted = await run(config(["trusted"]));
     expect(trusted.cases[0]!.expectations[0]).toMatchObject({ status: "fail" });
     expect(trusted.cases[0]!.expectations[0]!.message).toMatch(/no timestamp, so it will read as untrusted once the signing certificate expires/);
@@ -48,6 +57,23 @@ describe("time-stamp authority trust", () => {
     const v = await new C2paVerifier({ trustAnchors: readFileSync(join(dir, "fixtures", "trust", "anchors.pem"), "utf8") }).verify(new Uint8Array(readFileSync(join(dir, "fixtures", "jpeg", "captured.jpg"))));
     expect(v.trust).toBe("trusted");
     expect(v.timestamp).toBeUndefined();
+  });
+});
+
+describe("timestamp classification", () => {
+  const c = (success: string[], informational: string[] = [], failure: string[] = []) => ({ success, informational, failure });
+  it("counts a timestamp as trusted only for a version 2 claim under a trust policy", () => {
+    expect(classifyTimestamp(c(["timeStamp.validated", "timeStamp.trusted"]), true, 2)).toBe("trusted");
+    expect(classifyTimestamp(c(["timeStamp.validated"], ["timeStamp.untrusted"]), true, 2)).toBe("untrusted");
+    // The engine says trusted for every version 1 claim, whatever the trust settings.
+    expect(classifyTimestamp(c(["timeStamp.validated", "timeStamp.trusted"]), true, 1)).toBe("unchecked");
+    expect(classifyTimestamp(c(["timeStamp.validated", "timeStamp.trusted"]), false, 2)).toBe("unchecked");
+    expect(classifyTimestamp(c(["timeStamp.validated"], ["timeStamp.untrusted"]), false, 2)).toBe("unchecked");
+  });
+  it("calls a timestamp that does not validate invalid, even next to a trusted one", () => {
+    expect(classifyTimestamp(c([], ["timeStamp.mismatch"]), true, 1)).toBe("invalid");
+    expect(classifyTimestamp(c(["timeStamp.trusted"], [], ["timeStamp.outsideValidity"]), true, 2)).toBe("invalid");
+    expect(classifyTimestamp(c(["claimSignature.validated"]), true, 2)).toBeUndefined();
   });
 });
 

@@ -136,9 +136,10 @@
         "integrity": "valid",
         "trust": "trusted",
         "disclosure": "ai-generated",
-        "disclosureBasis": "active-manifest"
+        "disclosureBasis": "active-manifest",
+        "timestamp": "unchecked"
       },
-      "finding": "The signing certificate expired in October 2026, but a trusted timestamp keeps the credential verified."
+      "finding": "The signing certificate expired in October 2026, but the timestamp keeps the credential verified. It is a claim version 1 manifest: the engine accepts its timestamp without checking the authority, so the timestamp reads as unchecked."
     },
     {
       "id": "firefly-edited",
@@ -218,6 +219,7 @@
       "sha256": "48984bb7fcbf67f3ac5e74f233d600c518d44ef5630a9f4f05fb2736ca1fbd27",
       "source": "candygoogy/tellall test fixtures (MIT): an image made in the Gemini app in October 2026 and kept unchanged. A personal project, so it is optional: the corpus is complete without it.",
       "optional": true,
+      "expires": "2027-02-20T15:15:53Z",
       "expect": {
         "verdict": "verified",
         "presence": "embedded",
@@ -226,12 +228,19 @@
         "timestamp": "trusted",
         "disclosure": "ai-generated"
       },
-      "finding": "A real Gemini image. With the C2PA TSA trust list its timestamp is trusted, so it stays verified after its signing certificate expires in February 2027. Without that list it verifies only until then.",
       "withoutTimestampAnchors": {
         "verdict": "verified",
         "trust": "trusted",
         "timestamp": "untrusted"
-      }
+      },
+      "withoutTimestampAnchorsAfterExpiry": {
+        "verdict": "untrusted",
+        "trust": "untrusted",
+        "credentialProblems": [
+          "expired"
+        ]
+      },
+      "finding": "A real Gemini image. With the C2PA TSA trust list its timestamp is trusted, so it stays verified after its signing certificate expires in February 2027. Without that list it verifies only until then."
     }
   ]
 }

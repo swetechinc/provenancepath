@@ -82,6 +82,8 @@ export interface ManifestSummary {
   label: string;
   title?: string;
   claimGenerator?: string;
+  /** The claim's version: 1 for older manifests, 2 from C2PA 2.x. */
+  claimVersion?: number;
   signer?: {
     commonName?: string;
     issuer?: string;
@@ -101,10 +103,14 @@ export interface EngineInfo {
 /**
  * Whether the active manifest's timestamp comes from a trusted time-stamp
  * authority. A trusted timestamp keeps a credential valid after its signing
- * certificate expires; an untrusted one does not. "unchecked" means the
- * manifest has a timestamp but no trust policy was given.
+ * certificate expires; an untrusted one does not. "invalid" means the
+ * timestamp does not validate (it does not match the signature, is malformed
+ * or is outside its certificate's validity). "unchecked" means its authority
+ * was not checked: there is no trust policy, or the manifest is a claim
+ * version 1 manifest, whose timestamps the engine accepts without checking the
+ * authority.
  */
-export type TimestampTrust = "trusted" | "untrusted" | "unchecked";
+export type TimestampTrust = "trusted" | "untrusted" | "invalid" | "unchecked";
 
 /** What a verifier reports about one asset. */
 export interface VerificationResult {

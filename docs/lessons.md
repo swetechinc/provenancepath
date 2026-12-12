@@ -197,5 +197,12 @@ A second review, before merging, found 1 important issue and 4 small ones, all f
 
 - In Round 7 I passed the C2PA TSA trust list as signer anchors, saw no change, and wrote that the engine could not take it. The engine has a separate `tsaTrust` setting; I had not looked for it. With it, both of Google's expired samples verify. The lesson: "the library can't" needs the library's own settings reference behind it, not one failed attempt.
 - A credential can verify today and fail on a date nobody chose. That date is in the file (the signing certificate's expiry) and is only lifted by a trusted timestamp, so ProvenancePath now reports the timestamp on every result and warns on `inspect` when a verified credential depends on its certificate staying valid. For a platform that re-signs, the `timestamp` expectation turns this into a CI check.
-- Adobe's, Microsoft's (Bing, ChatGPT) and Firefly's timestamps were already trusted through the signer lists; only Google's needed the TSA list. The corpus keeps both answers: each Google file records what it reads as with and without the list.
+- Only Google's credentials needed the TSA list. The corpus keeps both answers: every file is checked with and without the list, and the Google files record how their result differs.
+
+A review of the Round 8 pull request found 3 important issues and 4 small ones, all fixed:
+
+- My first version reported Firefly's, Bing's and ChatGPT's timestamps as "trusted". The engine reports `timeStamp.trusted` for every claim version 1 manifest whatever the trust settings, even with no trust list at all, so that was the engine's default and not a check. "trusted" now needs a version 2 claim and a trust policy; version 1 timestamps are `unchecked`. I had read the code name and believed it.
+- A timestamp that does not match its signature was reported as "not checked (no trust policy)". It is now `invalid`, and named.
+- Dropping the Gemini file's expiry date would have broken CI on 2027-02-20 in the run without the TSA list, which still expires. The corpus now has an after-expiry result for that run only.
+- Smaller: the `timestamp` expectation skips outputs with no valid credential instead of passing them as "none", a bad PEM file gives a usage error instead of a stack trace, and every corpus file is now checked without the TSA list too.
 

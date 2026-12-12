@@ -139,6 +139,7 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
     label,
     ...(str(m.title) ? { title: str(m.title)! } : {}),
     ...(claimGenerator ? { claimGenerator } : {}),
+    ...(typeof m.claim_version === "number" ? { claimVersion: m.claim_version } : {}),
     ...(Object.keys(signer).length ? { signer } : {}),
     actions,
     ingredients,
@@ -177,6 +178,24 @@ export function pemText(value: string | string[]): string {
   const text = blocks.join("\n");
   if (!text.startsWith("-----BEGIN ")) throw new Error("trust settings must start with a PEM block");
   return text;
+}
+
+const TIMESTAMP_OK = new Set(["timeStamp.validated", "timeStamp.trusted", "timeStamp.untrusted"]);
+
+/**
+ * The active manifest's timestamp. The engine reports timeStamp.trusted for
+ * every claim version 1 manifest whatever the trust settings, and
+ * timeStamp.untrusted for a version 2 manifest when no trust policy is set,
+ * so its authority counts as checked only for a version 2 manifest under a
+ * trust policy.
+ */
+export function classifyTimestamp(codes: ValidationCodes, trustPolicy: boolean, claimVersion: unknown): VerificationResult["timestamp"] {
+  const all = [...codes.success, ...codes.informational, ...codes.failure].filter((c) => c.startsWith("timeStamp."));
+  if (all.length === 0) return undefined;
+  if (all.some((c) => !TIMESTAMP_OK.has(c))) return "invalid";
+  if (!trustPolicy || typeof claimVersion !== "number" || claimVersion < 2) return "unchecked";
+  if (all.includes("timeStamp.untrusted")) return "untrusted";
+  return codes.success.includes("timeStamp.trusted") ? "trusted" : "unchecked";
 }
 
 /** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */
@@ -271,16 +290,9 @@ export class C2paVerifier implements Verifier {
     else if (credentialFailures.length > 0) trust = "untrusted";
     else if (this.hasTrustPolicy) trust = engineState === "Trusted" || codes.success.includes("signingCredential.trusted") ? "trusted" : "untrusted";
     const credentialProblems = [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))];
-    const allCodes = [...codes.success, ...codes.informational, ...codes.failure];
-    const timestamp: VerificationResult["timestamp"] = codes.success.includes("timeStamp.trusted")
-      ? "trusted"
-      : allCodes.includes("timeStamp.untrusted")
-        ? "untrusted"
-        : allCodes.some((c) => c.startsWith("timeStamp."))
-          ? "unchecked"
-          : undefined;
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
+    const timestamp = classifyTimestamp(codes, this.hasTrustPolicy, active?.claim_version);
     const embedded = reader.isEmbedded();
     let remoteUrl: string | undefined;
     if (!embedded) {

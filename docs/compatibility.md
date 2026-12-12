@@ -70,15 +70,16 @@ The first row is the one to watch: a lossless optimizer, the kind that runs in m
 
 ## Timestamps on real AI images, 2026-12-12
 
-Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A credential outlives its signing certificate only when its timestamp is trusted.
+Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
 
 | File | Timestamp without the TSA list | With the TSA list | Verdict without → with |
 |---|---|---|---|
-| Adobe Firefly (both samples) | trusted | trusted | verified → verified |
-| Bing Image Creator, ChatGPT (DALL-E) | trusted | trusted | verified → verified |
+| Adobe Firefly (both samples, claim v1) | unchecked | unchecked | verified → verified |
+| Bing Image Creator, ChatGPT (DALL-E) (claim v1) | unchecked | unchecked | verified → verified |
 | Gemini app (October 2026) | untrusted | trusted | verified → verified; without the list, untrusted from 2027-02-20 |
 | Google C2PA 2.2 samples (certificates expired) | untrusted | trusted | untrusted (expired) → verified |
 | Nikon camera (2022) | none | none | untrusted → untrusted |
+| C2PA sample with a bad timestamp (`adobe-20220124-E-sig-CA`) | invalid (`timeStamp.mismatch`) | invalid | untrusted → untrusted |
 
 ## What this means for a platform
 

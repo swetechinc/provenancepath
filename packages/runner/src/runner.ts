@@ -20,7 +20,7 @@ import { inspect } from "@provenancepath/forensics";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 import type { PemSigner } from "@provenancepath/fixtures";
 import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
-import type { Expectation, LoadedConfig, PipelineConfig } from "./config.js";
+import { ConfigError, type Expectation, type LoadedConfig, type PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
@@ -326,13 +326,18 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
   const startedAt = new Date();
   const inputs = await resolveInputs(loaded);
   const trust = await resolveTrust(loaded);
-  const verifier =
-    options.verifier ??
-    new C2paVerifier({
-      ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
-      ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
-      ...(trust.timestampAnchors ? { timestampAnchors: trust.timestampAnchors } : {}),
-    });
+  let verifier: Verifier;
+  try {
+    verifier =
+      options.verifier ??
+      new C2paVerifier({
+        ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
+        ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
+        ...(trust.timestampAnchors ? { timestampAnchors: trust.timestampAnchors } : {}),
+      });
+  } catch (e) {
+    throw new ConfigError(`trust: ${e instanceof Error ? e.message : String(e)}`);
+  }
   let pipelines = loaded.config.pipelines;
   if (options.pipelines?.length) {
     const unknown = options.pipelines.filter((p) => !pipelines.some((q) => q.name === p));
