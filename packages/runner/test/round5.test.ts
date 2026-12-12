@@ -1,7 +1,8 @@
 import { classifyDisclosure, freeTextAiHint, sniffFormat, type VerificationResult } from "@provenancepath/core";
 import { inspect, provenanceFromXmp } from "@provenancepath/forensics";
 import { pemText } from "@provenancepath/verifier-c2pa";
-import { describe, expect, it } from "vitest";
+import { createTestCa } from "@provenancepath/fixtures";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const ftyp = (major: string, ...compat: string[]) => {
   const b = Buffer.alloc(16 + compat.length * 4);
@@ -42,12 +43,18 @@ describe("remote references", () => {
 });
 
 describe("trust settings", () => {
+  let a: string;
+  beforeAll(async () => {
+    a = (await createTestCa()).certPem.trim();
+  });
   it("refuses URLs and paths, because the engine would fetch a URL", () => {
     expect(() => pemText("https://example.com/anchors.pem")).toThrow(/PEM text/);
-    expect(() => pemText(["-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----", "./anchors.pem"])).toThrow(/PEM text/);
+    expect(() => pemText([a, "./anchors.pem"])).toThrow(/PEM text/);
+  });
+  it("refuses a certificate block that does not parse, and names the setting", () => {
+    expect(() => pemText("-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----", "timestampAnchors")).toThrow(/^timestampAnchors hold a certificate block that does not parse/);
   });
   it("joins several PEM texts into one", () => {
-    const a = "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----";
     expect(pemText([a, a])).toBe(`${a}\n${a}`);
   });
 });

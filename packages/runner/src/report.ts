@@ -2,7 +2,7 @@ import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaForma
 
 /** Where the trust policy for a run came from. Reports always say, because "verified" means nothing without it. */
 export type TrustSource =
-  | { kind: "config"; anchors?: string[]; allowedList?: string[]; fixtureAnchors?: string }
+  | { kind: "config"; anchors?: string[]; allowedList?: string[]; timestampAnchors?: string[]; fixtureAnchors?: string }
   | { kind: "fixtures-test-ca"; anchors: string }
   | { kind: "none" };
 

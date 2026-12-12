@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { classifyDisclosure, sniffFormat, type ManifestSummary, type VerificationResult } from "@provenancepath/core";
 import { ilocExtents, parseBmff, stripBmff } from "@provenancepath/forensics";
+import { createTestCa } from "@provenancepath/fixtures";
 import { pemText } from "@provenancepath/verifier-c2pa";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdapter } from "../src/adapters.js";
@@ -21,8 +22,8 @@ const ftyp = box("ftyp", enc("heic"), u32(0), enc("mif1"), enc("heic"));
 const c2pa = box("uuid", Buffer.from("d8fec3d61b0e483c92975828877ec481", "hex"), u32(0), enc("manifest\0"), Buffer.alloc(8), Buffer.alloc(40));
 
 describe("trust settings never reach the engine as a URL", () => {
-  it("drops text before the first PEM block, so a URL can't lead", () => {
-    const pem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
+  it("drops text before the first PEM block, so a URL can't lead", async () => {
+    const pem = (await createTestCa()).certPem.trim();
     expect(pemText(`http://127.0.0.1:1/x ${pem}`)).toBe(pem);
     expect(pemText([`# from http://example.test/list\n${pem}`, pem])).toBe(`${pem}\n${pem}`);
     expect(() => pemText("http://127.0.0.1:1/x -----BEGIN CERTIFICATE-----")).toThrow(/PEM/);

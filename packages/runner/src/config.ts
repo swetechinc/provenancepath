@@ -146,11 +146,13 @@ const expectation = z
     /** The output must allow the same disclosure (ai-generated, captured, ...) as the input. */
     disclosureKept: z.boolean().optional(),
     disclosure: z.array(z.enum(["ai-generated", "ai-modified", "synthetic", "captured", "other", "unknown"])).min(1).optional(),
+    /** The active manifest's timestamp: trusted, untrusted, invalid, unchecked, or none when it has no timestamp. Outputs without a valid credential are skipped. */
+    timestamp: z.array(z.enum(["trusted", "untrusted", "invalid", "unchecked", "none"])).min(1).optional(),
     lineage: z.array(z.enum(["verified", "unverified", "broken", "none"])).min(1).optional(),
   })
   .strict()
-  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.lineage, {
-    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure or lineage",
+  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.timestamp || e.lineage, {
+    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure, timestamp or lineage",
   });
 
 const pipeline = z
@@ -182,8 +184,11 @@ export const configSchema = z
         anchors: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
         /** PEM files of end-entity certificates to accept directly. */
         allowedList: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
+        /** PEM files of time-stamp authority anchors, e.g. the C2PA TSA trust list. Needs anchors or allowedList. */
+        timestampAnchors: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
       })
       .strict()
+      .refine((t) => !t.timestampAnchors || t.anchors || t.allowedList, { message: "timestampAnchors needs anchors or allowedList: a timestamp only matters for a signer you trust, and the fixtures' test signer adds none" })
       .optional(),
     /** Steps that reach the network (http) run only when this is true. */
     allowNetwork: z.boolean().default(false),

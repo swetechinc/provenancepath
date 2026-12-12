@@ -3,7 +3,8 @@
   "trust": [
     { "id": "c2pa-trust-list", "file": "C2PA-TRUST-LIST.pem", "url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TRUST-LIST.pem", "kind": "anchors", "source": "C2PA conformance program trust list" },
     { "id": "verify-anchors", "file": "verify-anchors.pem", "url": "https://raw.githubusercontent.com/contentauth/verify-site/main/static/trust/anchors.pem", "kind": "anchors", "source": "Content Authenticity Initiative Verify interim known anchors" },
-    { "id": "verify-allowed", "file": "verify-allowed.pem", "url": "https://raw.githubusercontent.com/contentauth/verify-site/main/static/trust/allowed.pem", "kind": "allowed", "source": "Content Authenticity Initiative Verify interim known end-entity certificates" }
+    { "id": "verify-allowed", "file": "verify-allowed.pem", "url": "https://raw.githubusercontent.com/contentauth/verify-site/main/static/trust/allowed.pem", "kind": "allowed", "source": "Content Authenticity Initiative Verify interim known end-entity certificates" },
+    { "id": "c2pa-tsa-trust-list", "file": "C2PA-TSA-TRUST-LIST.pem", "url": "https://raw.githubusercontent.com/c2pa-org/conformance-public/main/trust-list/C2PA-TSA-TRUST-LIST.pem", "kind": "tsa", "source": "C2PA conformance program time-stamp authority trust list" }
   ],
   "files": [
     {
@@ -135,9 +136,10 @@
         "integrity": "valid",
         "trust": "trusted",
         "disclosure": "ai-generated",
-        "disclosureBasis": "active-manifest"
+        "disclosureBasis": "active-manifest",
+        "timestamp": "unchecked"
       },
-      "finding": "The signing certificate expired in October 2026, but a trusted timestamp keeps the credential verified."
+      "finding": "The signing certificate expired in October 2026, but the timestamp keeps the credential verified. It is a claim version 1 manifest: the engine accepts its timestamp without checking the authority, so the timestamp reads as unchecked."
     },
     {
       "id": "firefly-edited",
@@ -161,20 +163,26 @@
       "sha256": "1994444eeec5d30a90e52f793f2764aa51e164a10334c60b991444369ccd30c6",
       "source": "C2PA public-testfiles, C2PA 2.2 conformance samples contributed by Google (CC BY-SA 4.0). Made by Google generative AI, then transcoded.",
       "expect": {
-        "verdict": "untrusted",
+        "verdict": "verified",
         "presence": "embedded",
         "integrity": "valid",
+        "trust": "trusted",
+        "timestamp": "trusted",
+        "disclosure": "ai-generated",
+        "disclosureBasis": "ingredient-chain"
+      },
+      "finding": "The active manifest is a transcode that declares only algorithmicallyEnhanced; the AI origin (trainedAlgorithmicMedia) is in its parent. A reader of the active manifest alone would call it an enhancement. Its signing certificate has expired; it still verifies because its timestamp comes from Google's time-stamp authority, which is on the C2PA TSA trust list. Without that list it reads as untrusted.",
+      "withoutTimestampAnchors": {
+        "verdict": "untrusted",
         "trust": "untrusted",
+        "timestamp": "untrusted",
         "failures": [
           "signingCredential.expired"
         ],
         "credentialProblems": [
           "expired"
-        ],
-        "disclosure": "ai-generated",
-        "disclosureBasis": "ingredient-chain"
-      },
-      "finding": "The active manifest is a transcode that declares only algorithmicallyEnhanced; the AI origin (trainedAlgorithmicMedia) is in its parent. A reader of the active manifest alone would call it an enhancement. Its timestamp authority is not on the trust lists used here, so the expired certificate makes it untrusted."
+        ]
+      }
     },
     {
       "id": "google-pixel-edited",
@@ -183,20 +191,26 @@
       "sha256": "d949c56121ddbbc39ce05c8520816e531281aedb9d6ab345bb31db044fcacaeb",
       "source": "C2PA public-testfiles, C2PA 2.2 conformance samples contributed by Google (CC BY-SA 4.0). A Pixel camera photo edited with AI in Google Photos.",
       "expect": {
-        "verdict": "untrusted",
+        "verdict": "verified",
         "presence": "embedded",
         "integrity": "valid",
+        "trust": "trusted",
+        "timestamp": "trusted",
+        "disclosure": "ai-modified",
+        "disclosureBasis": "active-manifest"
+      },
+      "finding": "compositeWithTrainedAlgorithmicMedia: a camera photo with AI edits. The file also carries 23,660 bytes after the end-of-image marker, which the credential still covers. Like the transcoded sample, it verifies after its certificate expired only with the C2PA TSA trust list.",
+      "withoutTimestampAnchors": {
+        "verdict": "untrusted",
         "trust": "untrusted",
+        "timestamp": "untrusted",
         "failures": [
           "signingCredential.expired"
         ],
         "credentialProblems": [
           "expired"
-        ],
-        "disclosure": "ai-modified",
-        "disclosureBasis": "active-manifest"
-      },
-      "finding": "compositeWithTrainedAlgorithmicMedia: a camera photo with AI edits. The file also carries 23,660 bytes after the end-of-image marker, which the credential still covers."
+        ]
+      }
     },
     {
       "id": "gemini-app",
@@ -211,16 +225,22 @@
         "presence": "embedded",
         "integrity": "valid",
         "trust": "trusted",
+        "timestamp": "trusted",
         "disclosure": "ai-generated"
       },
-      "afterExpiry": {
+      "withoutTimestampAnchors": {
+        "verdict": "verified",
+        "trust": "trusted",
+        "timestamp": "untrusted"
+      },
+      "withoutTimestampAnchorsAfterExpiry": {
         "verdict": "untrusted",
         "trust": "untrusted",
         "credentialProblems": [
           "expired"
         ]
       },
-      "finding": "A real Gemini image verifies today, but its timestamp authority is not on the trust lists used here, so it will read as untrusted once the signing certificate expires in February 2027."
+      "finding": "A real Gemini image. With the C2PA TSA trust list its timestamp is trusted, so it stays verified after its signing certificate expires in February 2027. Without that list it verifies only until then."
     }
   ]
 }

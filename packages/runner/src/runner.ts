@@ -20,7 +20,7 @@ import { inspect } from "@provenancepath/forensics";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 import type { PemSigner } from "@provenancepath/fixtures";
 import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
-import type { Expectation, LoadedConfig, PipelineConfig } from "./config.js";
+import { ConfigError, type Expectation, type LoadedConfig, type PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
@@ -147,13 +147,15 @@ const list = (v: string | string[] | undefined): string[] => (v === undefined ? 
  * when both exist, so one run can check real files against the C2PA trust list
  * and generated fixtures against their throwaway test CA.
  */
-export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; source: TrustSource }> {
+export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: string; allowedList?: string; timestampAnchors?: string; source: TrustSource }> {
   const t = loaded.config.trust;
   const read = async (paths: string[]) => Promise.all(paths.map((p) => readFile(resolve(loaded.baseDir, p), "utf8")));
   const anchorPaths = list(t?.anchors);
   const allowedPaths = list(t?.allowedList);
+  const tsaPaths = list(t?.timestampAnchors);
   const anchors = await read(anchorPaths);
   const allowed = await read(allowedPaths);
+  const tsa = await read(tsaPaths);
   let fixtureAnchors: string | undefined;
   const fx = loaded.config.inputs.find((i): i is Extract<typeof i, { fixtures: string }> => "fixtures" in i);
   if (fx) {
@@ -167,6 +169,7 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
   const joined = {
     ...(anchors.length ? { anchors: anchors.join("\n") } : {}),
     ...(allowed.length ? { allowedList: allowed.join("\n") } : {}),
+    ...(tsa.length ? { timestampAnchors: tsa.join("\n") } : {}),
   };
   if (anchorPaths.length || allowedPaths.length) {
     return {
@@ -175,6 +178,7 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
         kind: "config",
         ...(anchorPaths.length ? { anchors: anchorPaths } : {}),
         ...(allowedPaths.length ? { allowedList: allowedPaths } : {}),
+        ...(tsaPaths.length ? { timestampAnchors: tsaPaths } : {}),
         ...(fixtureAnchors ? { fixtureAnchors } : {}),
       },
     };
@@ -322,12 +326,18 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
   const startedAt = new Date();
   const inputs = await resolveInputs(loaded);
   const trust = await resolveTrust(loaded);
-  const verifier =
-    options.verifier ??
-    new C2paVerifier({
-      ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
-      ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
-    });
+  let verifier: Verifier;
+  try {
+    verifier =
+      options.verifier ??
+      new C2paVerifier({
+        ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
+        ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
+        ...(trust.timestampAnchors ? { timestampAnchors: trust.timestampAnchors } : {}),
+      });
+  } catch (e) {
+    throw new ConfigError(`trust: ${e instanceof Error ? e.message : String(e)}`);
+  }
   let pipelines = loaded.config.pipelines;
   if (options.pipelines?.length) {
     const unknown = options.pipelines.filter((p) => !pipelines.some((q) => q.name === p));

@@ -5,7 +5,7 @@ import { type Observation, classifyDisclosure, deriveVerdict, deriveVerdicts, di
 import { ALL_CASES, ALL_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
-import { C2paVerifier } from "@provenancepath/verifier-c2pa";
+import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
   stdout: (s: string) => void;
@@ -23,8 +23,8 @@ Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
-  provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
-  provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--json]
+  provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
+  provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp] [--json <file>] [--markdown <file>]
@@ -49,6 +49,8 @@ inputs:
 # Trust anchors for your real signers. When unset, the fixtures' TEST anchors are used.
 # trust:
 #   anchors: ./trust/anchors.pem
+#   # The C2PA TSA trust list keeps credentials valid after their signing certificate expires.
+#   timestampAnchors: ./trust/tsa-anchors.pem
 
 pipelines:
   - name: thumbnail
@@ -71,15 +73,32 @@ function fail(io: Io, msg: string): number {
   return EXIT.usage;
 }
 
-async function verifierFor(trust: string[] | undefined, allowed: string[] | undefined, io: Io): Promise<C2paVerifier> {
+async function verifierFor(values: { trust?: string[]; allowed?: string[]; tsa?: string[] }, io: Io): Promise<{ verifier: C2paVerifier; trustPolicy: boolean; tsa: boolean }> {
   const read = (paths: string[] | undefined) => Promise.all((paths ?? []).map((p) => readFile(resolve(io.cwd, p), "utf8")));
-  const anchors = await read(trust);
-  const allowedList = await read(allowed);
-  if (!anchors.length && !allowedList.length) return new C2paVerifier();
-  return new C2paVerifier({ ...(anchors.length ? { trustAnchors: anchors } : {}), ...(allowedList.length ? { allowedList } : {}) });
+  const anchors = await read(values.trust);
+  const allowedList = await read(values.allowed);
+  const timestampAnchors = await read(values.tsa);
+  if (timestampAnchors.length && !anchors.length && !allowedList.length) throw new ConfigError("--tsa needs --trust or --allowed: a timestamp only matters once the signer is trusted");
+  if (!anchors.length && !allowedList.length) return { verifier: new C2paVerifier(), trustPolicy: false, tsa: false };
+  // Check each option on its own, so an error names the option that holds the bad file.
+  for (const [flag, texts] of [["--trust", anchors], ["--allowed", allowedList], ["--tsa", timestampAnchors]] as const) {
+    try {
+      if (texts.length) pemText(texts, flag);
+    } catch (e) {
+      throw new ConfigError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  const verifier = new C2paVerifier({
+    ...(anchors.length ? { trustAnchors: anchors } : {}),
+    ...(allowedList.length ? { allowedList } : {}),
+    ...(timestampAnchors.length ? { timestampAnchors } : {}),
+  });
+  return { verifier, trustPolicy: true, tsa: timestampAnchors.length > 0 };
 }
 
-function describeObservation(o: Observation, verdict: string): string {
+const TRUST_OPTIONS = { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, tsa: { type: "string", multiple: true }, json: { type: "boolean" } } as const;
+
+function describeObservation(o: Observation, verdict: string, policy: { trustPolicy: boolean; tsa: boolean }): string {
   const v = o.verification;
   const c = o.carrier;
   const m = v.activeManifest;
@@ -99,6 +118,20 @@ function describeObservation(o: Observation, verdict: string): string {
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
+  if (v.timestamp) {
+    const ts = v.codes.informational.concat(v.codes.failure).filter((c) => c.startsWith("timeStamp.") && c !== "timeStamp.untrusted");
+    const text = {
+      trusted: "from a trusted time-stamp authority",
+      untrusted: "from an untrusted time-stamp authority",
+      invalid: `does not validate (${ts.join(", ") || "see failures"})`,
+      unchecked: !policy.trustPolicy
+        ? "authority not checked (no trust policy)"
+        : (m?.claimVersion ?? 1) < 2
+          ? "authority not checked (the engine accepts claim version 1 timestamps without checking)"
+          : "authority not checked",
+    }[v.timestamp];
+    lines.push(`  timestamp    ${text}`);
+  }
   if (v.credentialProblems?.length) lines.push(`  certificate  ${v.credentialProblems.join(", ")} (the file's bytes still match; the signer cannot be relied on)`);
   for (const p of v.ingredientProblems ?? []) lines.push(`  ingredient ! ${p.title ?? p.manifest ?? "(untitled)"}: ${p.failures.join(", ")}`);
   const d = classifyDisclosure(v);
@@ -109,29 +142,33 @@ function describeObservation(o: Observation, verdict: string): string {
   if (c.limited) lines.push(`  limited      ${c.limited}`);
   if (v.error) lines.push(`  error        ${v.error}`);
   if (v.trust === "unknown") lines.push(`  note         no trust anchors given (--trust), so the signer cannot be judged`);
+  if (v.trust === "trusted" && v.timestamp !== "trusted" && v.timestamp !== "unchecked") {
+    const why = v.timestamp === "untrusted" ? "the timestamp authority is not trusted" : v.timestamp === "invalid" ? "the timestamp does not validate" : "there is no timestamp";
+    lines.push(`  note         ${why}, so this credential will read as untrusted once the signing certificate expires${v.timestamp === "untrusted" && !policy.tsa ? " (add the C2PA TSA trust list with --tsa)" : ""}`);
+  }
   return lines.join("\n");
 }
 
 async function cmdInspect(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, json: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: TRUST_OPTIONS });
   if (positionals.length === 0) return fail(io, "inspect needs at least one file");
-  const verifier = await verifierFor(values.trust, values.allowed, io);
+  const { verifier, ...policy } = await verifierFor(values, io);
   const results = [];
   for (const p of positionals) {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
     const obs = await observe(p, bytes, verifier);
     const verdict = deriveVerdict(obs.verification);
     results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
-    if (!values.json) io.stdout(describeObservation(obs, verdict) + "\n\n");
+    if (!values.json) io.stdout(describeObservation(obs, verdict, policy) + "\n\n");
   }
   if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");
   return EXIT.ok;
 }
 
 async function cmdDiff(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, json: { type: "boolean" } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: TRUST_OPTIONS });
   if (positionals.length !== 2) return fail(io, "diff needs exactly two files: <before> <after>");
-  const verifier = await verifierFor(values.trust, values.allowed, io);
+  const { verifier } = await verifierFor(values, io);
   const [a, b] = positionals as [string, string];
   const before = await observe(a, new Uint8Array(await readFile(resolve(io.cwd, a))), verifier);
   const after = await observe(b, new Uint8Array(await readFile(resolve(io.cwd, b))), verifier);
@@ -333,6 +370,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return fail(io, err.message);
     }
     if (err.code === "ENOENT") return fail(io, err.message);
+    if (e instanceof ConfigError) return fail(io, e.message);
     throw e;
   }
 }

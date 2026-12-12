@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { X509Certificate } from "node:crypto";
 import { Context, Reader } from "@contentauth/c2pa-node";
 import type {
   ActionSummary,
@@ -24,6 +25,13 @@ export interface C2paVerifierOptions {
   trustAnchors?: string | string[];
   /** PEM end-entity certificates to accept directly (C2PA "allowed list"). */
   allowedList?: string | string[];
+  /**
+   * PEM trust anchors for time-stamp authorities, such as the C2PA TSA trust
+   * list. A credential whose timestamp chains to one of these stays valid
+   * after its signing certificate expires. Used only together with
+   * trustAnchors or allowedList.
+   */
+  timestampAnchors?: string | string[];
   /**
    * Fetch remote manifests referenced by XMP. Off by default: following URLs
    * found inside untrusted media is a server-side request forgery risk.
@@ -132,6 +140,7 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
     label,
     ...(str(m.title) ? { title: str(m.title)! } : {}),
     ...(claimGenerator ? { claimGenerator } : {}),
+    ...(typeof m.claim_version === "number" ? { claimVersion: m.claim_version } : {}),
     ...(Object.keys(signer).length ? { signer } : {}),
     actions,
     ingredients,
@@ -157,19 +166,47 @@ export function hasJumbfStore(bytes: Uint8Array): boolean {
  * engine treats a string that looks like a URL as an address to fetch, and
  * trust settings should never cause network access by accident.
  */
-export function pemText(value: string | string[]): string {
+export function pemText(value: string | string[], what = "trust anchors and allowed lists"): string {
   const parts = Array.isArray(value) ? value : [value];
   const blocks: string[] = [];
   for (const p of parts) {
     // Keep only the PEM blocks. The engine fetches any value that starts with
     // "http", so text before the first block (a comment, a URL) never reaches it.
     const found = p.match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g);
-    if (!found) throw new Error("trust anchors and allowed lists must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs");
+    if (!found) throw new Error(`${what} must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs`);
+    for (const b of found) {
+      // A certificate block that does not parse would be dropped by the engine without a word.
+      if (b.startsWith("-----BEGIN CERTIFICATE-----")) {
+        try {
+          new X509Certificate(b);
+        } catch {
+          throw new Error(`${what} hold a certificate block that does not parse: ${b.slice(28, 60).replace(/\s+/g, "")}...`);
+        }
+      }
+    }
     blocks.push(...found);
   }
   const text = blocks.join("\n");
-  if (!text.startsWith("-----BEGIN ")) throw new Error("trust settings must start with a PEM block");
+  if (!text.startsWith("-----BEGIN ")) throw new Error(`${what} must start with a PEM block`);
   return text;
+}
+
+const TIMESTAMP_OK = new Set(["timeStamp.validated", "timeStamp.trusted", "timeStamp.untrusted"]);
+
+/**
+ * The active manifest's timestamp. The engine reports timeStamp.trusted for
+ * every claim version 1 manifest whatever the trust settings, and
+ * timeStamp.untrusted for a version 2 manifest when no trust policy is set,
+ * so its authority counts as checked only for a version 2 manifest under a
+ * trust policy.
+ */
+export function classifyTimestamp(codes: ValidationCodes, trustPolicy: boolean, claimVersion: unknown): VerificationResult["timestamp"] {
+  const all = [...codes.success, ...codes.informational, ...codes.failure].filter((c) => c.startsWith("timeStamp."));
+  if (all.length === 0) return undefined;
+  if (all.some((c) => !TIMESTAMP_OK.has(c))) return "invalid";
+  if (!trustPolicy || typeof claimVersion !== "number" || claimVersion < 2) return "unchecked";
+  if (all.includes("timeStamp.untrusted")) return "untrusted";
+  return codes.success.includes("timeStamp.trusted") ? "trusted" : "unchecked";
 }
 
 /** Verifier backed by the official C2PA Rust engine, loaded in process via @contentauth/c2pa-node. */
@@ -181,6 +218,7 @@ export class C2paVerifier implements Verifier {
   constructor(private readonly options: C2paVerifierOptions = {}) {
     this.engine = { name: "c2pa-rs via @contentauth/c2pa-node", version: engineVersion() };
     this.hasTrustPolicy = !!(options.trustAnchors || options.allowedList);
+    if (options.timestampAnchors && !this.hasTrustPolicy) throw new Error("timestampAnchors needs trustAnchors or allowedList: the engine checks timestamps only under a trust policy");
     this.context = new Context({
       verify: {
         verifyTrust: this.hasTrustPolicy,
@@ -191,9 +229,10 @@ export class C2paVerifier implements Verifier {
         ? {
             trust: {
               // The engine reads an array as a list of URLs to download, so several PEM texts are joined into one.
-              ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors) } : {}),
-              ...(options.allowedList ? { allowedList: pemText(options.allowedList) } : {}),
+              ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors, "trustAnchors") } : {}),
+              ...(options.allowedList ? { allowedList: pemText(options.allowedList, "allowedList") } : {}),
             },
+            ...(options.timestampAnchors ? { tsaTrust: { trustAnchors: pemText(options.timestampAnchors, "timestampAnchors") } } : {}),
           }
         : {}),
     });
@@ -265,6 +304,7 @@ export class C2paVerifier implements Verifier {
     const credentialProblems = [...new Set(credentialFailures.map((c) => PROBLEM_NAME[c] ?? c))];
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
+    const timestamp = classifyTimestamp(codes, this.hasTrustPolicy, active?.claim_version);
     const embedded = reader.isEmbedded();
     let remoteUrl: string | undefined;
     if (!embedded) {
@@ -292,6 +332,7 @@ export class C2paVerifier implements Verifier {
       codes,
       ...(remoteUrl ? { remoteUrl } : {}),
       ...(credentialProblems.length ? { credentialProblems } : {}),
+      ...(timestamp ? { timestamp } : {}),
       ...(ingredientProblems.length ? { ingredientProblems } : {}),
     };
   }
