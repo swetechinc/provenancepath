@@ -37,7 +37,21 @@ for (const t of corpus.trust) {
 for (const f of corpus.files) {
   const p = join(out, f.file);
   if (await exists(p) && sha(await readFile(p)) === f.sha256) continue;
-  const bytes = await get(f.url);
+  let bytes;
+  try {
+    bytes = await get(f.url);
+  } catch (e) {
+    // Optional files come from sources that may disappear; the corpus test skips them when absent.
+    if (f.optional) {
+      console.warn(`skipped optional ${f.file}: ${e.message}`);
+      continue;
+    }
+    throw e;
+  }
+  if (sha(bytes) !== f.sha256 && f.optional) {
+    console.warn(`skipped optional ${f.file}: its sha256 changed upstream (got ${sha(bytes)}).`);
+    continue;
+  }
   if (sha(bytes) !== f.sha256) {
     console.error(`MISMATCH ${f.file}: expected ${f.sha256}, got ${sha(bytes)}. The upstream file changed; review it before updating corpus.json.`);
     failed++;

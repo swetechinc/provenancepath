@@ -190,6 +190,20 @@ export interface Observation {
   step: string;
   carrier: CarrierReport;
   verification: VerificationResult;
+  /** The decoded pixels, when they could be decoded. */
+  pixels?: PixelFingerprint;
+}
+
+/** A hash of an image's decoded pixels (every frame, with samples as stored and no colour management), independent of how they were compressed. */
+export interface PixelFingerprint {
+  width: number;
+  height: number;
+  frames: number;
+  depth: 8 | 16;
+  /** Hash of the stored samples (as RGBA, or CMYK), the size, the EXIF orientation, and for animations the frame timing. */
+  sha256: string;
+  /** Hash of the embedded ICC colour profile, or null when there is none. */
+  icc: string | null;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -202,8 +216,10 @@ export type Cause =
   | "no-credential" // neither side had a credential
   | "credential-added" // the step added a credential where there was none
   | "stripped-container-only" // carrier removed, coded image data identical
+  | "stripped-lossless" // carrier removed, image re-compressed but the decoded pixels are identical
   | "stripped-and-reencoded" // carrier removed, image re-encoded or transformed
   | "carried-container-rewritten" // manifest bytes kept, image data identical, but bytes moved: data hash broke
+  | "carried-lossless" // manifest bytes kept, image re-compressed with identical pixels: still reads as tampered
   | "carried-reencoded" // manifest bytes kept, image re-encoded: credential now reads as tampered
   | "carried-modified" // manifest bytes themselves changed and no longer validate
   | "re-signed" // new manifest that keeps the previous one as an ingredient
@@ -230,6 +246,10 @@ export interface Diagnosis {
   remediation?: string;
   formatChanged?: { from: MediaFormat; to: MediaFormat };
   essenceChanged: boolean | null;
+  /** Whether the decoded pixels differ; null when either side could not be decoded. */
+  pixelsChanged: boolean | null;
+  /** Whether the embedded colour profile was added, removed or changed; null when either side could not be decoded. */
+  profileChanged: boolean | null;
   storeChanged: boolean | null;
   structuralChanges: StructuralChange[];
 }

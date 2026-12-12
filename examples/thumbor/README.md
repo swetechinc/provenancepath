@@ -15,11 +15,14 @@ on a public server.
 
 ## What we found (Thumbor 7, December 2026)
 
-Every input that arrived with a valid credential lost it (48 of 72 cases), including
-with the no-op URL that asks for no change at all. Thumbor decodes and re-encodes every
-image, so the credential is always dropped and AI-generated inputs lose their label.
-The other 24 cases are inputs with no valid credential to keep, which are reported but
-not failed. The same happened to real Bing Image Creator
+Every input that arrived signed lost its credential (48 of 72 cases, including the
+ones signed by an untrusted signer), even with the no-op URL that asks for no change at
+all. Thumbor decodes and re-encodes every image, so the credential is always dropped
+and AI-generated inputs lose their label. With the no-op URL, PNG inputs come back with
+every pixel identical (`stripped-lossless`): Thumbor re-compressed them and threw the
+credential away even though nothing about the image changed. The other 24 cases are
+inputs with no intact credential to keep (unsigned, stripped or tampered), which are
+reported but not failed. The same happened to real Bing Image Creator
 and ChatGPT images.
 
 ## Checked in CI

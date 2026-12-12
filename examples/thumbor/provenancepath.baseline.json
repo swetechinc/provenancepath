@@ -1,6 +1,6 @@
 {
   "schema": "provenancepath.baseline/v1",
-  "createdAt": "2026-12-11T23:19:28.611Z",
+  "createdAt": "2026-12-12T01:28:47.758Z",
   "cases": {
     "thumbor-no-op/avif-ai-edited": {
       "status": "fail",
@@ -101,31 +101,31 @@
     "thumbor-no-op/png-ai-edited": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/png-ai-generated": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/png-captured": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/png-derived": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/png-large-manifest": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/png-stripped": {
@@ -143,7 +143,7 @@
     "thumbor-no-op/png-untrusted-signer": {
       "status": "fail",
       "finalVerdict": "stripped",
-      "breakCause": "stripped-and-reencoded",
+      "breakCause": "stripped-lossless",
       "breakStep": "thumbor"
     },
     "thumbor-no-op/webp-ai-edited": {

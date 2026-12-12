@@ -5,3 +5,4 @@ export * from "./report.js";
 export * from "./runner.js";
 export * from "./baseline.js";
 export * from "./compat.js";
+export * from "./pixels.js";

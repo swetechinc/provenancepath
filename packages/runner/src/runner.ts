@@ -22,6 +22,7 @@ import type { PemSigner } from "@provenancepath/fixtures";
 import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
 import type { Expectation, LoadedConfig, PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
+import { pixelFingerprint } from "./pixels.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
 
 export const TOOL = { name: "provenancepath", version: "0.1.0-alpha.0" } as const;
@@ -185,8 +186,8 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
 export async function observe(step: string, bytes: Uint8Array, verifier: Verifier): Promise<Observation> {
   const format: MediaFormat = sniffFormat(bytes);
   const carrier = inspect(bytes);
-  const verification = await verifier.verify(bytes, format);
-  return { step, carrier, verification };
+  const [verification, pixels] = await Promise.all([verifier.verify(bytes, format), pixelFingerprint(bytes, format)]);
+  return { step, carrier, verification, ...(pixels ? { pixels } : {}) };
 }
 
 const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", unknown: "bin" };

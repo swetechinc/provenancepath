@@ -265,6 +265,8 @@ function stepDetail(s: StepRecord): string {
     if (d.remediation) rows.push(`<p class="fix">Fix: ${htmlEscape(d.remediation)}</p>`);
     const facts = [
       d.essenceChanged === null ? null : `image data ${d.essenceChanged ? "changed" : "unchanged"}`,
+      d.pixelsChanged == null ? null : `decoded pixels ${d.pixelsChanged ? "changed" : "identical"}`,
+      d.profileChanged ? "colour profile changed" : null,
       d.storeChanged === null ? null : `manifest bytes ${d.storeChanged ? "changed" : "unchanged"}`,
       d.formatChanged ? `format ${d.formatChanged.from} → ${d.formatChanged.to}` : null,
       d.structuralChanges.length

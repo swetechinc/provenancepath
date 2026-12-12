@@ -24,10 +24,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
-      - name: Install ImageMagick (used by the integration tests; behaviour differs between 6 and 7)
+      - name: Install ImageMagick, jpegtran and OptiPNG (used by the integration tests; ImageMagick 6 and 7 differ)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick libjpeg-turbo-progs optipng
           (magick -version || convert -version) | head -1
       - run: pnpm install --frozen-lockfile
       - run: pnpm build

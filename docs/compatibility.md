@@ -34,7 +34,7 @@ Measured 2026-12-11 on linux x64, Node v22.23.5, verified with c2pa-rs via @cont
 
 ✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable
 
-Why the ⚠️ cells fail, from the diagnosis: ExifTool and `jpegtran -optimize` rewrite the container around unchanged image data (`carried-container-rewritten`); OptiPNG recompresses the image data (`carried-reencoded`).
+Why the ⚠️ cells fail, from the diagnosis: ExifTool and `jpegtran -optimize` rewrite the container around unchanged image data (`carried-container-rewritten`); OptiPNG recompresses the image data without changing a pixel (`carried-lossless`, found by comparing decoded pixels).
 
 ## Ubuntu 24.04 with ImageMagick 6, 2026-12-11
 
@@ -51,14 +51,27 @@ Measured on real running services with the `http` step, on JPEG, PNG, WebP and A
 |---|---|---|
 | Next.js 16.5.1 `/_next/image` | `w=256`, Accept AVIF, WebP or `*/*` | ➖ removed in all 24 cases, AI label lost; with `*/*`, WebP and AVIF come back as JPEG |
 | Thumbor 7.8.0 | `/unsafe/256x0/…` resize | ➖ removed in all 8 cases, AI label lost |
-| Thumbor 7.8.0 | `/unsafe/…` with no change asked for | ➖ removed in all 8 cases: it re-encodes anyway |
+| Thumbor 7.8.0 | `/unsafe/…` with no change asked for | ➖ removed in all 8 cases: it re-encodes anyway, and PNGs come back with every pixel identical (`stripped-lossless`) |
 | Upload server (sharp 0.35.6) | store as uploaded | ✅ kept |
 | Upload server (sharp 0.35.6) | resize, with or without `keepMetadata()` | ➖ removed, AI label lost |
+
+## Real AI images through a lossless optimizer, 2026-12-12
+
+Real signed JPEGs from the [corpus](../corpus/corpus.json): Adobe Firefly, the Gemini app, Google's C2PA 2.2 samples and Bing Image Creator. jpegtran 2.1.5, ImageMagick 6.9.12 and sharp 0.35.6 on Ubuntu 24.04.
+
+| Operation | Result |
+|---|---|
+| `jpegtran -copy all -optimize` (lossless) | ⚠️ kept, now invalid: every pixel is identical, but the manifest's data hash covers the compressed bytes (`carried-lossless`; `carried-container-rewritten` for the Pixel sample, whose Huffman tables were already optimal) |
+| `jpegtran -copy none` | ➖ removed, pixels identical (`stripped-container-only` or `stripped-lossless`); the Pixel sample also loses its colour profile |
+| ImageMagick `-strip` | ➖ removed, re-encoded |
+| sharp resize | ➖ removed, re-encoded |
+
+The first row is the one to watch: a lossless optimizer, the kind that runs in many build and CDN pipelines, makes a genuine Firefly or Gemini image read as tampered. ProvenancePath's corpus test checks this on every pull request.
 
 ## What this means for a platform
 
 - **Removing is the common case.** sharp (even with `keepMetadata()`), libvips, Pillow, FFmpeg, ImageMagick 7 and cwebp drop the credential. The output is unlabeled, not mislabeled. Fix: re-sign derivatives with the upload as a parent ingredient (the `resign` step tests this end to end).
-- **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
+- **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. ProvenancePath compares decoded pixels to show that nothing in the picture changed. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
 - **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
@@ -66,5 +79,5 @@ Measured on real running services with the `http` step, on JPEG, PNG, WebP and A
 ## Limits of this table
 
 - Fixtures are small synthetic images signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
+- "Every pixel identical" compares the stored samples, the EXIF orientation and, for animations, the frame timing; a changed colour profile is reported on its own. Animated PNGs, Lab and other colour spaces that sharp converts on decode, and float samples are not compared. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.
-- OptiPNG recompresses the image data without changing a pixel. ProvenancePath reports that as a re-encode because it compares coded data; a decoded-pixel comparison is planned.

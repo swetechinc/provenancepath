@@ -171,3 +171,24 @@ A second, full review of the Round 6 pull request found one important gap and ei
 - Smaller fixes: the Next.js example's `start` script listens on 127.0.0.1 only, the upload server caps uploads at 50 MB and says it is a test fixture, the workflow uses Python 3.13 (the version the Thumbor pins came from) and does not keep the checkout token, and the READMEs explain the upload server's 4 known failures and why its PNG "resize" cases are only re-encodes.
 
 The lesson: a regression check is only as good as what it compares. "Same status, same cause" looked complete until I asked what else a service could change without the check noticing.
+
+## Round 7: pixels and real AI images
+
+- Comparing coded image data was not enough. OptiPNG and `jpegtran -optimize` change the compressed bytes without changing a pixel, and ProvenancePath called that a re-encode. A hash of the decoded pixels (every frame, with grey and palette storage expanded to RGBA so the same picture matches however it is stored) now tells a lossless re-compression from a real one. The useful message for a platform is "nobody touched the picture, and the credential still reads as tampered".
+- The service baselines caught the change at once: Thumbor's no-op URL returns PNGs with identical pixels, so 6 cases moved from `stripped-and-reencoded` to `stripped-lossless`. That is the strict baseline doing its job, and the baseline was updated on purpose.
+- Real files found a real bug. Google's C2PA 2.2 sample is AI-generated, then transcoded; the transcode manifest declares only `algorithmicallyEnhanced`. ProvenancePath read the active manifest first and called the image an enhancement. An edit declared on top of an AI-made parent now keeps the parent's AI class, and says that a reader of the active manifest alone will miss it.
+- Real files also expire. Adobe's credentials carry a timestamp from an authority on the trust lists, so they stay verified after the certificate expires. Google's timestamps come from Google's own authority, which those lists don't include, so a Gemini image verified today will read as untrusted after February 2027. The corpus now records an expiry date and the expected result after it, instead of failing on that day. The C2PA publishes a separate time-stamping trust list that includes Google; the engine version used here does not take it, which is the next thing to fix.
+- `inspect --json` did not include the disclosure, though the terminal output did. It does now.
+
+A review of the Round 7 pull request found 3 important issues and 7 small ones, all fixed:
+
+- My first pixel hash converted everything to sRGB, which maps different values to the same output: a P3 image converted to sRGB by sharp's defaults hashed as "identical", the opposite of what the hash is for. It now hashes the samples as stored, with no colour management, and records the colour profile separately, so a dropped profile is named instead of hidden. Float and 32-bit samples are not fingerprinted, frame timing is part of an animation's hash, and the memory limit is by bytes.
+- The `never-looks-tampered` check in the starter config, the README and the basic example listed the old tampered causes, so it would silently have stopped catching lossless optimizers once they got their own cause. Every new cause has to be added wherever causes are listed; the lists now include `carried-lossless`.
+- The Gemini file's expiry was a date, but the certificate expires at 15:15 UTC, so CI would have failed for 15 hours that day. Expiry is now the exact `notAfter` time.
+
+A second review, before merging, found 1 important issue and 4 small ones, all fixed:
+
+- sharp converts CMYK to sRGB on decode even when told to keep the profile, so the "CMYK keeps its four bands" comment was false and close CMYK values hashed as identical. CMYK now stays in CMYK, and a test with two close values proves it. The same mistake as the first review, in a colour space I had not tried: the claim in a comment needs a test that would fail if it were wrong.
+- Dropping an EXIF orientation tag rotates the picture on screen, so it is now part of the hash. Animated PNGs and colour spaces sharp converts (such as Lab) are not fingerprinted, because sharp decodes only the first APNG frame and converts the others.
+- The colour profile note now shows on container-only causes too.
+- Splitting `carried-lossless` out of `carried-reencoded` would have silently weakened any existing config that listed only `carried-reencoded` in `causeNot`. Ruling out a re-encode cause now also rules out its lossless kind.

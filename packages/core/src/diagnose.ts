@@ -24,6 +24,9 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   const essenceChanged =
     ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format ? ca.essenceSha256 !== cb.essenceSha256 : null;
+  const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
+  const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
+  const profileNote = profileChanged ? ` It also ${!next.pixels?.icc ? "removed" : !prev.pixels?.icc ? "added" : "changed"} the colour profile, so the picture may display differently.` : "";
   const storeChanged =
     ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
@@ -33,6 +36,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     from: prev.step,
     to: next.step,
     essenceChanged,
+    pixelsChanged,
+    profileChanged,
     storeChanged,
     structuralChanges,
     ...(formatChanged ? { formatChanged } : {}),
@@ -71,11 +76,20 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" removed the C2PA carrier without changing the coded image data.`,
+        `"${next.step}" removed the C2PA carrier without changing the coded image data.${profileNote}`,
         "The coded image data is byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.",
       );
     }
     const conv = formatChanged ? ` and converted ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()}` : "";
+    if (pixelsChanged === false) {
+      const how = essenceChanged === null && !formatChanged ? "rewrote the file" : `re-compressed the image${conv}`;
+      return out(
+        "stripped-lossless",
+        "error",
+        `"${next.step}" ${how} without changing a single pixel, and dropped the credential.${profileNote}`,
+        "The pixels are identical, so this is a lossless optimizer or converter. Configure it to keep the C2PA carrier if it can; otherwise run it before signing, or sign its output with the input as a parent ingredient.",
+      );
+    }
     return out(
       "stripped-and-reencoded",
       "error",
@@ -128,8 +142,16 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
       return out(
         "carried-container-rewritten",
         "error",
-        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.`,
+        `"${next.step}" kept the manifest and the image data, but rewrote the container${where}, so the data hash no longer lines up. The credential now reads as tampered.${profileNote}`,
         "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
+      );
+    }
+    if (pixelsChanged === false) {
+      return out(
+        "carried-lossless",
+        "error",
+        `"${next.step}" re-compressed the image losslessly (every pixel is identical) but kept the old manifest. The manifest's hash covers the compressed bytes, not the pixels, so the credential now reads as tampered.${profileNote}`,
+        "Run lossless optimizers before signing, not after. Otherwise remove the stale manifest and sign the optimized file with the input as a parent ingredient.",
       );
     }
     return out(
