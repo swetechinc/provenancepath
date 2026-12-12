@@ -4,7 +4,18 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: early development (`0.1.0-alpha`, not yet published to npm). Rounds 1 to 3 of v0.1 are in place: result model, verifier, fixture factory, carrier forensics, step diagnosis, pipeline runner, reporters, CLI, lineage checks, the AI-disclosure classifier, regression baselines and a GitHub Action. Round 4 adds the compatibility matrix. Round 5 checks it against real signed files and real services (Next.js Image, Thumbor, an upload server) and fixes what those turned up. See [docs/roadmap.md](docs/roadmap.md).
+> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC and MP4, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+
+## Install
+
+```sh
+npx provenancepath@next --help        # the release candidate, once published
+npm install -g provenancepath@next     # or install the command
+```
+
+Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first release candidate is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
+
+The C2PA engine downloads a native library when it installs. npm runs that step by itself; pnpm 10 and later block install scripts by default, so with pnpm run `pnpm approve-builds` and allow `@contentauth/c2pa-node` (and `sharp`).
 
 ## Why
 
@@ -148,7 +159,7 @@ A regression is a case that now fails and did not, or now fails at a different s
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: swetechinc/provenancepath@main     # pin to a commit SHA in production
+- uses: swetechinc/provenancepath@v0.1.0-rc.1   # once tagged; pin to a commit SHA in production
   with:
     config: provenancepath.yml
     fixtures: fixtures                       # optional: generate the test fixtures first
@@ -162,7 +173,7 @@ Other commands:
 ```sh
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
-provenancepath fixtures ./fixtures                     # 27 test-signed files with expected results
+provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats jpeg,png,webp,avif,mp4 adds video)
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
 ```
@@ -182,6 +193,7 @@ Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `htm
 | [`@provenancepath/runner`](packages/runner) | Config schema, step adapters, pipeline runner, expectations |
 | [`@provenancepath/reporters`](packages/reporters) | Terminal, JSON, JUnit XML, Markdown and HTML reports |
 | [`@provenancepath/cli`](packages/cli) | The `provenancepath` command |
+| [`provenancepath`](packages/provenancepath) | Installs the `provenancepath` command (`npx provenancepath`); the only package with a command |
 
 ## Quick look
 
@@ -222,7 +234,7 @@ pnpm test
 
 The tests sign real files and verify them with the real C2PA engine, run real sharp and ImageMagick, and talk to a real local HTTP server. Nothing is mocked. The ImageMagick tests are skipped when it is not installed.
 
-To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --help`.
+To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --help`. `bash scripts/pack-smoke.sh` packs every package as it would be published, installs the `provenancepath` package alone into an empty project with npm (its `@provenancepath/*` dependencies resolved to the other tarballs, as the registry would) and runs the installed command; CI runs it on every pull request. Releasing is described in [docs/releasing.md](docs/releasing.md).
 
 ## Scope and limits
 

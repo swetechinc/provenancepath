@@ -1,0 +1,32 @@
+# Releasing
+
+Every package in `packages/` is published together, at the same version. Nothing is published from a pull request: only pushing a version tag starts [the release workflow](../.github/workflows/release.yml).
+
+## One-time setup (a maintainer)
+
+1. An npm account with two-factor authentication, and an npm organization named `provenancepath`, so the `@provenancepath/*` names can be published. The unscoped `provenancepath` package is published by the same account.
+2. An npm access token that can publish without a one-time password (a granular token with read and write access and "bypass 2FA" allowed, or an automation token). Its scope must cover the `@provenancepath` organization **and** the unscoped `provenancepath` package. A granular token can only name packages that already exist, so for the very first publish give it access to all of the account's packages, then narrow it once `provenancepath` exists.
+3. In the repository settings, create the environment `npm`:
+   - save the token there as the **environment** secret `NPM_TOKEN` (not a repository secret, so no other workflow can read it);
+   - under deployment branches and tags, allow only tags matching `v*`;
+   - optionally, add required reviewers, so every publish waits for an approval.
+4. Add a tag ruleset for `v*` that only maintainers can bypass, so nobody else can push a release tag.
+
+npm's trusted publishing (OIDC) can replace the token once the packages exist.
+
+## Each release
+
+1. Set the version in every `packages/*/package.json` (they must all match) and add a section to [CHANGELOG.md](../CHANGELOG.md). Merge that through a pull request; CI packs and installs every package (`scripts/pack-smoke.sh`).
+2. Tag the merge commit and push the tag:
+
+   ```sh
+   git tag v0.1.0-rc.1 <merge commit>
+   git push origin v0.1.0-rc.1
+   ```
+
+3. The release workflow runs in two jobs. The first, with no secrets, checks that the tag matches every package version, builds from clean, runs the tests and the pack-and-install check, and packs the tarballs. The second, in the `npm` environment, publishes exactly those tarballs with npm provenance and `--ignore-scripts`, dependencies first. If it fails halfway, re-run it: versions already published are skipped.
+
+   A version with a hyphen (`0.1.0-rc.1`) goes to the `next` dist-tag, a plain version to `latest`. npm always makes a package's first published version `latest` as well, so after the first release candidate `npx provenancepath` (without `@next`) also gets it until 0.1.0 is out. To avoid that, publish 0.1.0 first, or move `latest` by hand later with `npm dist-tag add`.
+4. Create a GitHub release for the tag with the changelog section as its notes. The GitHub Action is then usable as `swetechinc/provenancepath@v0.1.0-rc.1`.
+
+A published version can't be replaced. If something is wrong, deprecate it (`npm deprecate`) and publish the next version.

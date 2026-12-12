@@ -1,8 +1,18 @@
 {
   "name": "@provenancepath/reporters",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-rc.1",
   "description": "Terminal, JSON, JUnit XML, Markdown and self-contained HTML reports for ProvenancePath runs.",
   "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "junit",
+    "report"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,7 +20,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -27,5 +38,9 @@
   "dependencies": {
     "@provenancepath/core": "workspace:*",
     "@provenancepath/runner": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

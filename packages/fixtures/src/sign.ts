@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { Builder, Context, LocalSigner } from "@contentauth/c2pa-node";
 
 /**
@@ -32,7 +33,11 @@ export interface SignOptions {
   extraAssertions?: Array<{ label: string; data: unknown }>;
 }
 
-export const CLAIM_GENERATOR = { name: "provenancepath-fixtures", version: "0.1.0" };
+/** Names the fixture generator in each manifest, at this package's own version. */
+export const CLAIM_GENERATOR = {
+  name: "provenancepath-fixtures",
+  version: (createRequire(import.meta.url)("../package.json") as { version: string }).version,
+};
 
 function mime(bytes: Uint8Array): { format: MediaFormat; mimeType: string } {
   const format = sniffFormat(bytes);

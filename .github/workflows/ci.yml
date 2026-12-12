@@ -37,6 +37,21 @@ jobs:
         run: node scripts/fetch-corpus.mjs
       - run: pnpm test
 
+  pack:
+    name: Pack and install the packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack every package, install the tarballs with npm in an empty project and run the command
+        run: bash scripts/pack-smoke.sh
+
   action:
     name: GitHub Action self-test
     runs-on: ubuntu-latest

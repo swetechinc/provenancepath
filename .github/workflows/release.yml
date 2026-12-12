@@ -1,0 +1,85 @@
+name: Release
+
+# Publishes every package to npm when a maintainer pushes a version tag such as
+# v0.1.0-rc.1. Nothing else starts it. See docs/releasing.md.
+#
+# Two jobs, so the npm token is never present while third-party code runs:
+#   build:   installs dependencies, tests and packs, with no secrets and no OIDC token.
+#   publish: in the protected "npm" environment, downloads the packed tarballs
+#            and publishes them with --ignore-scripts. It installs nothing.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the tools the tests use
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick libjpeg-turbo-progs optipng libimage-exiftool-perl libavif-bin ffmpeg
+      - run: pnpm install --frozen-lockfile
+      - name: Check the tag matches every package's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for p in packages/*/package.json; do
+            v="$(node -p 'require(process.argv[1]).version' "$p")"
+            [ "v$v" = "$TAG" ] || { echo "$p is $v, tag is $TAG"; exit 1; }
+          done
+      - run: pnpm clean && pnpm build
+      - run: node scripts/fetch-corpus.mjs
+      - run: pnpm test
+      - run: bash scripts/pack-smoke.sh
+      - name: Pack the tarballs to publish
+        run: |
+          mkdir -p dist-packages
+          pnpm -r --filter './packages/*' pack --pack-destination "$PWD/dist-packages"
+          ls -l dist-packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist-packages/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm provenance: links each published package to this workflow run
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist-packages
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A pre-release (a version with a hyphen) goes to the "next" dist-tag.
+          # npm still points "latest" at the first version a package ever publishes,
+          # so the very first release candidate is also "latest" until a stable release.
+          case "$TAG" in *-*) dist=next ;; *) dist=latest ;; esac
+          version="${TAG#v}"
+          # Dependencies first, so no published package points at one that isn't there yet.
+          for name in core forensics verifier-c2pa fixtures runner reporters cli ""; do
+            if [ -n "$name" ]; then pkg="@provenancepath/$name"; file="provenancepath-$name-$version.tgz"; else pkg=provenancepath; file="provenancepath-$version.tgz"; fi
+            # A re-run after a partial failure skips what already went out.
+            if npm view "$pkg@$version" version >/dev/null 2>&1; then echo "$pkg@$version is already published"; continue; fi
+            npm publish "dist-packages/$file" --provenance --ignore-scripts --access public --tag "$dist"
+          done

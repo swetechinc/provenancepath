@@ -17,7 +17,7 @@ export interface Io {
 export const EXIT = { ok: 0, failed: 1, usage: 2 } as const;
 
 const HELP = `provenancepath ${TOOL.version}
-Test what your image pipeline does to C2PA Content Credentials.
+Test what your image and video pipeline does to C2PA Content Credentials.
 
 Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...

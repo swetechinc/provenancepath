@@ -1,8 +1,19 @@
 {
   "name": "@provenancepath/runner",
-  "version": "0.1.0-alpha.0",
-  "description": "Runs images through real pipeline steps and records what happens to their Content Credentials.",
+  "version": "0.1.0-rc.1",
+  "description": "Runs images and video through real pipeline steps and records what happens to their Content Credentials.",
   "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "pipeline",
+    "testing"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,7 +21,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -33,5 +45,9 @@
     "zod": "^4.6.7",
     "@provenancepath/fixtures": "workspace:*",
     "@contentauth/c2pa-node": "0.12.3"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

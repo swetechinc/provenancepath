@@ -1,8 +1,20 @@
 {
   "name": "@provenancepath/cli",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-rc.1",
   "description": "The provenancepath command line: test pipelines, inspect and diff assets, generate fixtures.",
   "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "provenance",
+    "testing",
+    "cli"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,7 +22,9 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./bin": "./dist/bin.js",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -32,7 +46,8 @@
     "@provenancepath/runner": "workspace:*",
     "@provenancepath/reporters": "workspace:*"
   },
-  "bin": {
-    "provenancepath": "./dist/bin.js"
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

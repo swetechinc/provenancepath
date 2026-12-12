@@ -6,6 +6,9 @@ import { sha256Hex } from "@provenancepath/core";
 import { replaceBmffEssence, replaceWebpEssence, stripC2pa, tamperEssence } from "@provenancepath/forensics";
 import { signCreated, signDerived, type SourceType } from "./sign.js";
 import { createTestCa, type TestCa } from "./testCa.js";
+import { createRequire } from "node:module";
+
+const VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 
 export type FixtureFormat = "jpeg" | "png" | "webp" | "avif" | "mp4";
 
@@ -284,7 +287,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
   const index: FixtureIndex = {
     schema: "provenancepath.fixtures/v1",
     generatedAt: new Date().toISOString(),
-    generator: { name: "@provenancepath/fixtures", version: "0.1.0-alpha.0" },
+    generator: { name: "@provenancepath/fixtures", version: VERSION },
     trustAnchors: "trust/anchors.pem",
     testSigner: { chain: "trust/test-signer-chain.pem", key: "trust/test-signer-key.pem" },
     warning: WARNING,
