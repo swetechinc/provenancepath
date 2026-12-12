@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { X509Certificate } from "node:crypto";
 import { Context, Reader } from "@contentauth/c2pa-node";
 import type {
   ActionSummary,
@@ -165,18 +166,28 @@ export function hasJumbfStore(bytes: Uint8Array): boolean {
  * engine treats a string that looks like a URL as an address to fetch, and
  * trust settings should never cause network access by accident.
  */
-export function pemText(value: string | string[]): string {
+export function pemText(value: string | string[], what = "trust anchors and allowed lists"): string {
   const parts = Array.isArray(value) ? value : [value];
   const blocks: string[] = [];
   for (const p of parts) {
     // Keep only the PEM blocks. The engine fetches any value that starts with
     // "http", so text before the first block (a comment, a URL) never reaches it.
     const found = p.match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g);
-    if (!found) throw new Error("trust anchors and allowed lists must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs");
+    if (!found) throw new Error(`${what} must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs`);
+    for (const b of found) {
+      // A certificate block that does not parse would be dropped by the engine without a word.
+      if (b.startsWith("-----BEGIN CERTIFICATE-----")) {
+        try {
+          new X509Certificate(b);
+        } catch {
+          throw new Error(`${what} hold a certificate block that does not parse: ${b.slice(28, 60).replace(/\s+/g, "")}...`);
+        }
+      }
+    }
     blocks.push(...found);
   }
   const text = blocks.join("\n");
-  if (!text.startsWith("-----BEGIN ")) throw new Error("trust settings must start with a PEM block");
+  if (!text.startsWith("-----BEGIN ")) throw new Error(`${what} must start with a PEM block`);
   return text;
 }
 
@@ -207,6 +218,7 @@ export class C2paVerifier implements Verifier {
   constructor(private readonly options: C2paVerifierOptions = {}) {
     this.engine = { name: "c2pa-rs via @contentauth/c2pa-node", version: engineVersion() };
     this.hasTrustPolicy = !!(options.trustAnchors || options.allowedList);
+    if (options.timestampAnchors && !this.hasTrustPolicy) throw new Error("timestampAnchors needs trustAnchors or allowedList: the engine checks timestamps only under a trust policy");
     this.context = new Context({
       verify: {
         verifyTrust: this.hasTrustPolicy,
@@ -217,10 +229,10 @@ export class C2paVerifier implements Verifier {
         ? {
             trust: {
               // The engine reads an array as a list of URLs to download, so several PEM texts are joined into one.
-              ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors) } : {}),
-              ...(options.allowedList ? { allowedList: pemText(options.allowedList) } : {}),
+              ...(options.trustAnchors ? { trustAnchors: pemText(options.trustAnchors, "trustAnchors") } : {}),
+              ...(options.allowedList ? { allowedList: pemText(options.allowedList, "allowedList") } : {}),
             },
-            ...(options.timestampAnchors ? { tsaTrust: { trustAnchors: pemText(options.timestampAnchors) } } : {}),
+            ...(options.timestampAnchors ? { tsaTrust: { trustAnchors: pemText(options.timestampAnchors, "timestampAnchors") } } : {}),
           }
         : {}),
     });

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,5 +160,43 @@ describe("cli", () => {
     expect(await main(["test", "-c", "down.yml", "--baseline", "down.json", "--update-baseline"], down.io)).toBe(1);
     expect(down.err()).toMatch(/errored, so the baseline was not written/);
     await expect(readFile(join(dir, "down.json"), "utf8")).rejects.toThrow();
+  });
+});
+
+const corpus = join(__dirname, "..", "..", "..", ".corpus");
+const corpusFiles = ["gemini-app.jpg", "google-genai-2.2-a.jpg", "C2PA-TRUST-LIST.pem", "verify-anchors.pem", "C2PA-TSA-TRUST-LIST.pem"].map((f) => join(corpus, f));
+
+describe.skipIf(!corpusFiles.every(existsSync))("cli timestamps on real files", () => {
+  const [gemini, google, c2pa, verify, tsa] = corpusFiles as [string, string, string, string, string];
+  const trust = ["--trust", c2pa, "--trust", verify];
+
+  it("uses --tsa, and suggests it only when it is missing", async () => {
+    const withTsa = io(corpus);
+    expect(await main(["inspect", gemini, ...trust, "--tsa", tsa], withTsa.io)).toBe(0);
+    expect(withTsa.out()).toMatch(/timestamp {4}from a trusted time-stamp authority/);
+    expect(withTsa.out()).not.toMatch(/will read as untrusted/);
+    const without = io(corpus);
+    expect(await main(["inspect", gemini, ...trust], without.io)).toBe(0);
+    expect(without.out()).toMatch(/timestamp {4}from an untrusted time-stamp authority/);
+    expect(without.out()).toMatch(/\(add the C2PA TSA trust list with --tsa\)/);
+    // A list that does not hold the authority: the hint would only repeat what the user did.
+    const wrongList = io(corpus);
+    expect(await main(["inspect", gemini, ...trust, "--tsa", verify], wrongList.io)).toBe(0);
+    expect(wrongList.out()).toMatch(/timestamp {4}from an untrusted time-stamp authority/);
+    expect(wrongList.out()).not.toMatch(/--tsa\)/);
+  });
+
+  it("names the right reason when a timestamp is not checked", async () => {
+    const none = io(corpus);
+    expect(await main(["inspect", google], none.io)).toBe(0);
+    expect(none.out()).toMatch(/timestamp {4}authority not checked \(no trust policy\)/);
+  });
+
+  it("names --tsa when its file is not a usable certificate list", async () => {
+    const d = await mkdtemp(join(tmpdir(), "pp-tsa-"));
+    await writeFile(join(d, "bad.pem"), "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
+    const bad = io(d);
+    expect(await main(["inspect", gemini, ...trust, "--tsa", "bad.pem"], bad.io)).toBe(2);
+    expect(bad.err()).toMatch(/--tsa hold a certificate block that does not parse/);
   });
 });

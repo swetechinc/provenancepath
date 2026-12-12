@@ -206,3 +206,9 @@ A review of the Round 8 pull request found 3 important issues and 4 small ones, 
 - Dropping the Gemini file's expiry date would have broken CI on 2027-02-20 in the run without the TSA list, which still expires. The corpus now has an after-expiry result for that run only.
 - Smaller: the `timestamp` expectation skips outputs with no valid credential instead of passing them as "none", a bad PEM file gives a usage error instead of a stack trace, and every corpus file is now checked without the TSA list too.
 
+
+A second review, before merging, found 2 important issues and 5 small ones, all fixed:
+
+- No test showed that the TSA list from a config or from `--tsa` reached the verifier: the tests used the fixture signer, which adds no timestamp, so they passed with the list or without it. Tests now run a pipeline and `inspect` on the real Gemini and Google files, and each fails if the list is dropped. A test of a setting has to use an input whose result depends on that setting.
+- `inspect` chose the reason a timestamp was not checked from the trust result, so an expired claim version 2 file with no trust policy was blamed on claim version 1. The reason now comes from the trust policy and the claim version.
+- Smaller: the `--tsa` hint no longer shows when `--tsa` was given; a certificate block that does not parse is refused, and the error names the option that holds it (before, the engine dropped it without a word); the library refuses `timestampAnchors` without a trust policy, like the CLI and the config; the HTML report shows the timestamp; and the compatibility table had the wrong verdict for the bad-signature sample.

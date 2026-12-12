@@ -287,7 +287,7 @@ function stepDetail(s: StepRecord): string {
     const v = o.verification;
     const m = v.activeManifest;
     rows.push(
-      `<p class="facts">${htmlEscape(`${o.carrier.format.toUpperCase()}, ${o.carrier.size} bytes · presence ${v.presence} · integrity ${v.integrity} · trust ${v.trust}`)}${
+      `<p class="facts">${htmlEscape(`${o.carrier.format.toUpperCase()}, ${o.carrier.size} bytes · presence ${v.presence} · integrity ${v.integrity} · trust ${v.trust}${v.timestamp ? ` · timestamp ${v.timestamp}` : ""}`)}${
         m ? htmlEscape(` · manifest ${m.label}${m.signer?.commonName ? ` signed by ${m.signer.commonName}` : ""}`) : ""
       }</p>`,
     );

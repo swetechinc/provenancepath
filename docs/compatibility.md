@@ -79,7 +79,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 | Gemini app (October 2026) | untrusted | trusted | verified → verified; without the list, untrusted from 2027-02-20 |
 | Google C2PA 2.2 samples (certificates expired) | untrusted | trusted | untrusted (expired) → verified |
 | Nikon camera (2022) | none | none | untrusted → untrusted |
-| C2PA sample with a bad timestamp (`adobe-20220124-E-sig-CA`) | invalid (`timeStamp.mismatch`) | invalid | untrusted → untrusted |
+| C2PA sample with a bad signature (`adobe-20220124-E-sig-CA`) | invalid (`timeStamp.mismatch`) | invalid | broken → broken (`claimSignature.mismatch`) |
 
 ## What this means for a platform
 

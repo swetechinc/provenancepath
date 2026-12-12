@@ -188,7 +188,7 @@ export const configSchema = z
         timestampAnchors: z.union([z.string(), z.array(z.string()).min(1)]).optional(),
       })
       .strict()
-      .refine((t) => !t.timestampAnchors || t.anchors || t.allowedList, { message: "timestampAnchors needs anchors or allowedList: a timestamp only matters once the signer is trusted" })
+      .refine((t) => !t.timestampAnchors || t.anchors || t.allowedList, { message: "timestampAnchors needs anchors or allowedList: a timestamp only matters for a signer you trust, and the fixtures' test signer adds none" })
       .optional(),
     /** Steps that reach the network (http) run only when this is true. */
     allowNetwork: z.boolean().default(false),

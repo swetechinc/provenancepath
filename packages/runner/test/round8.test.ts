@@ -92,3 +92,23 @@ describe.skipIf(![google, ...lists].every(existsSync))("time-stamp authority tru
     expect(withTsa.credentialProblems).toBeUndefined();
   });
 });
+
+describe.skipIf(![google, join(corpus, "gemini-app.jpg"), ...lists].every(existsSync))("time-stamp authority trust in a pipeline run", () => {
+  const config = (timestampAnchors: boolean) =>
+    parseConfig(
+      {
+        version: 1,
+        trust: { anchors: ["C2PA-TRUST-LIST.pem", "verify-anchors.pem"], ...(timestampAnchors ? { timestampAnchors: "C2PA-TSA-TRUST-LIST.pem" } : {}) },
+        inputs: [{ files: ["google-genai-2.2-a.jpg", "gemini-app.jpg"] }],
+        pipelines: [{ name: "keep", steps: [{ name: "copy", use: "copy" }], expect: [{ id: "timestamp", timestamp: ["trusted"], verdict: ["verified"] }] }],
+      },
+      corpus,
+    );
+
+  it("passes the list from the config to the verifier", async () => {
+    const withTsa = await run(config(true));
+    expect(withTsa.cases.map((c) => c.expectations[0]!.status)).toEqual(["pass", "pass"]);
+    const without = await run(config(false));
+    expect(without.cases.map((c) => c.expectations[0]!.status)).toEqual(["fail", "fail"]);
+  });
+});
