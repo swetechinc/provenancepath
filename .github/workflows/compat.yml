@@ -28,7 +28,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             imagemagick libvips-tools python3-pil ffmpeg libjpeg-turbo-progs webp libimage-exiftool-perl optipng \
-            libavif-bin libheif-examples libheif-plugin-x265 libheif-plugin-aomenc gpac
+            libavif-bin libheif-examples libheif-plugin-x265 libheif-plugin-aomenc
+          # GPAC (MP4Box) is not packaged for every Ubuntu release; the matrix leaves it out without it.
+          sudo apt-get install -y --no-install-recommends gpac || echo "MP4Box not available"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Run the matrix

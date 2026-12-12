@@ -27,7 +27,9 @@ jobs:
       - name: Install ImageMagick, jpegtran, OptiPNG, ExifTool, avifenc, FFmpeg and MP4Box (used by the integration tests; ImageMagick 6 and 7 differ)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick libjpeg-turbo-progs optipng libimage-exiftool-perl libavif-bin ffmpeg gpac
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick libjpeg-turbo-progs optipng libimage-exiftool-perl libavif-bin ffmpeg
+          # GPAC (MP4Box) is not packaged for every Ubuntu release; its tests skip without it.
+          sudo apt-get install -y --no-install-recommends gpac || echo "MP4Box not available; skipping its tests"
           (magick -version || convert -version) | head -1
       - run: pnpm install --frozen-lockfile
       - run: pnpm build

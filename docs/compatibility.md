@@ -93,7 +93,7 @@ Freshly signed JPEG, PNG and AVIF fixtures on Ubuntu 24.04. In AVIF and HEIC the
 
 ## MP4 video, 2026-12-12
 
-A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubuntu 24.04. In MP4 the manifest store is a `uuid` box near the start of the file, and the credential's hash covers the file's boxes, including the movie box that says where each frame sits. ProvenancePath reads each track's sample tables and hashes every coded frame and audio packet in order, and separately how they are shown (codec settings, rotation, each frame's timing, the edit list), so it can tell a remux from an edit without re-encoding from a re-encode.
+A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubuntu 24.04. In MP4 the manifest store is a `uuid` box near the start of the file, and the credential's hash covers the file's boxes, including the movie box that says where each frame sits. ProvenancePath reads each track's sample tables and hashes every coded frame and audio packet in order, and separately how they are shown (codec settings, rotation, each frame's timing, the edit list), so it can tell a remux from an edit without re-encoding from a re-encode. The MP4Box rows were measured with GPAC 2.2.1 built for this machine; the scheduled run includes them only where GPAC can be installed from the runner's package archive.
 
 | Tool | Operation | MP4 | Diagnosis |
 |---|---|---|---|
