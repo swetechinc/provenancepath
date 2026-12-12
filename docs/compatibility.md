@@ -93,7 +93,7 @@ Freshly signed JPEG, PNG and AVIF fixtures on Ubuntu 24.04. In AVIF and HEIC the
 
 ## MP4 video, 2026-12-12
 
-A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubuntu 24.04. In MP4 the manifest store is a `uuid` box near the start of the file, and the credential's hash covers the file's boxes, including the movie box that says where each frame sits. ProvenancePath reads each track's sample tables and hashes every coded frame and audio packet in order, so it can tell a remux from a cut from a re-encode.
+A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubuntu 24.04. In MP4 the manifest store is a `uuid` box near the start of the file, and the credential's hash covers the file's boxes, including the movie box that says where each frame sits. ProvenancePath reads each track's sample tables and hashes every coded frame and audio packet in order, and separately how they are shown (codec settings, rotation, each frame's timing, the edit list), so it can tell a remux from an edit without re-encoding from a re-encode.
 
 | Tool | Operation | MP4 | Diagnosis |
 |---|---|---|---|
@@ -101,8 +101,9 @@ A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubunt
 | FFmpeg 6.1.1 | `-c copy` (remux) | ➖ removed | container only, frames unchanged |
 | FFmpeg 6.1.1 | `-c copy -movflags +faststart` | ➖ removed | container only, frames unchanged |
 | FFmpeg 6.1.1 | `-c copy`, fragmented MP4 | ➖ removed | container only, frames unchanged |
-| FFmpeg 6.1.1 | `-t 1 -c copy` (cut) | ➖ removed | `stripped-and-cut`: video 15 of 30 frames kept, audio shortened |
-| FFmpeg 6.1.1 | `-an -c copy` (drop audio) | ➖ removed | `stripped-and-cut`: video unchanged, audio track removed |
+| FFmpeg 6.1.1 | `-t 1 -c copy` (cut) | ➖ removed | `stripped-and-edited`: video 15 of 30 frames kept, audio 17 of 33 samples kept |
+| FFmpeg 6.1.1 | `-an -c copy` (drop audio) | ➖ removed | `stripped-and-edited`: video unchanged, audio track removed |
+| FFmpeg 6.1.1 | `-ss 0.5 -c copy`, `-itsscale 0.5`, `-display_rotation 90` (not in the matrix) | ➖ removed | `stripped-and-edited`: same frames, shown differently |
 | FFmpeg 6.1.1 | re-encode video, copy audio | ➖ removed | `stripped-and-reencoded`, audio untouched |
 | qt-faststart (FFmpeg 6.1.1) | move the movie box to the front | ⚠️ kept, now invalid | container rewrite, frames unchanged |
 | MP4Box (GPAC) 2.2.1 | `-add -new` (remux) | ➖ removed | container only, frames unchanged |
@@ -113,7 +114,7 @@ A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubunt
 
 - **Every FFmpeg command drops the credential, even a plain `-c copy`.** FFmpeg does not copy unknown `uuid` boxes. Nothing about the frames changes, so a pipeline that only remuxes or adds fast start loses the label for no reason. Sign after the last remux.
 - **The tools that keep the store break it.** qt-faststart, MP4Box interleaving and ExifTool move the movie box or the media data and leave the manifest where it was, so the file reads as tampered although no frame changed. ProvenancePath reports these as a container rewrite with the video and audio unchanged.
-- **A cut without re-encoding is named as a cut.** ProvenancePath hashes each group of frames that starts at a keyframe, so a trim with `-c copy` shows which frames were kept, and a dropped audio track shows as removed. A configuration that rules out `stripped-and-reencoded` also catches `stripped-and-cut`.
+- **An edit without re-encoding is named as an edit.** ProvenancePath keeps a short hash of each frame and audio packet, so a trim with `-c copy` shows which frames were kept, and a dropped audio track shows as removed. A start trim with `-ss`, a speed change or a rotation keeps every frame but changes how they are shown, and is reported as such, not as "unchanged". New content spliced onto a cut, or audio replaced next to a cut video, reads as a re-encode. A configuration that rules out `stripped-and-reencoded` also catches `stripped-and-edited`.
 - Not measured: YouTube, Vimeo and social platforms, which need an account and transcode on upload; HLS and DASH packagers; MOV and other ISO BMFF video brands besides MP4.
 
 ## Timestamps on real AI images, 2026-12-12
@@ -144,5 +145,5 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 
 - Fixtures are small synthetic images, and one 2-second synthetic clip, signed by a test CA. Results are about how the tool treats the container, which does not depend on the picture.
 - "Every pixel identical" compares the stored samples, the EXIF orientation and, for animations, the frame timing; a changed colour profile is reported on its own. Animated PNGs, Lab and other colour spaces that sharp converts on decode, and float samples are not compared. It does no colour management, so a profile conversion counts as a change even when it looks the same. Encoders that change the colour under fully transparent pixels (`cwebp -lossless` without `-exact`) count as a change too.
-- For MP4, a cut is recognised when every kept group of frames, except a final partial one, matches the original's groups in order. A cut that keeps less than one whole group, and any track over 2,000,000 samples, fall back to "changed". A track longer than 4096 keyframe groups is still hashed, but a cut in it reads as a re-encode.
+- For MP4, a cut is recognised when the kept frames are a run of the original's, byte for byte and with the same codec settings. Tracks over 100,000 samples are still hashed, but a cut in them reads as a re-encode, and files with more than 2,000,000 samples in all are hashed as one block of media data. Timing is compared in microseconds and ignores the first and last frame's duration and an edit list that hides at most one frame at either end, because muxers write those differently for the same stream; a change smaller than that is not reported. Samples kept in another file (an external data reference) are not followed.
 - One operation per tool, with default settings. Tools have flags that change this (for example ExifTool can be told to leave JUMBF alone, and ImageMagick can strip profiles); test your exact command with a `command` step.

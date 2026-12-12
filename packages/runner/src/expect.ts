@@ -204,8 +204,8 @@ export function evaluateExpectations(expectations: Expectation[], ctx: Expectati
 const REFINES: Readonly<Record<string, string>> = {
   "carried-lossless": "carried-reencoded",
   "stripped-lossless": "stripped-and-reencoded",
-  "carried-cut": "carried-reencoded",
-  "stripped-and-cut": "stripped-and-reencoded",
+  "carried-edited": "carried-reencoded",
+  "stripped-and-edited": "stripped-and-reencoded",
 };
 
 function excludes(causeNot: readonly string[], cause: string): boolean {

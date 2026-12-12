@@ -65,8 +65,8 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 ## Round 10: MP4 video
 
 - MP4 fixtures: a signed 2-second H.264 and AAC clip in every fixture case.
-- Each track's frames and audio packets are hashed through its sample tables, so a remux, fast start or fragmented MP4 reads as unchanged media, and a trim or a dropped track without re-encoding is named (`stripped-and-cut`, `carried-cut`).
-- Stripping rewrites the chunk offsets (`stco`, `co64`), fragment base offsets and the fragment index, so a stripped MP4 still plays.
+- Each track's frames and audio packets are hashed through its sample tables, with how they are shown (codec settings, rotation, timing, edit list) hashed beside them. A remux, fast start or fragmented MP4 reads as unchanged media; a trim, a speed change, a rotation or a dropped track without re-encoding is named (`stripped-and-edited`, `carried-edited`).
+- Stripping rewrites the chunk offsets (`stco`, `co64`), encryption data offsets (`saio`), fragment base offsets and the fragment index, so a stripped MP4 still plays.
 - FFmpeg, qt-faststart, MP4Box and ExifTool on MP4 in the tool matrix: FFmpeg drops the credential even on a plain remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it.
 - Next: MOV, audio-only files and an HLS or DASH packager, and a release candidate when you say so.
 

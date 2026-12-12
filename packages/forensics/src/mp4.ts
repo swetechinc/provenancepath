@@ -7,13 +7,15 @@ import type { TrackSummary } from "@provenancepath/core";
  * every sample stays byte for byte the same. Hashing each track's samples in
  * decode order, found through the sample tables (or the fragments' trun
  * boxes), tells those container changes apart from a re-encode, and the
- * per-keyframe groups tell a cut (a trim without re-encoding) from both.
+ * per-sample hashes tell a cut (a trim without re-encoding) from both. A
+ * second hash covers how the samples are shown (codec settings, rotation,
+ * timing, edit list), so a speed change or a rotation is not "unchanged".
  */
 
 /** Past this many samples in a file, the tables are not followed (the caller hashes mdat instead). */
 const MAX_SAMPLES = 2_000_000;
-/** Group hashes kept per track, for recognising a cut. Longer tracks keep none. */
-export const MAX_GROUPS = 4096;
+/** Tracks up to this many samples keep a short hash per sample, for recognising a cut. */
+export const MAX_SAMPLE_HASHES = 100_000;
 
 interface Box {
   type: string;
@@ -49,17 +51,36 @@ const child = (buf: Uint8Array, dv: DataView, box: Box, type: string, skip = 0):
 };
 
 const fourcc = (buf: Uint8Array, at: number) => String.fromCharCode(buf[at]!, buf[at + 1]!, buf[at + 2]!, buf[at + 3]!);
+const hex = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("hex");
 
 interface Sample {
   offset: number;
   size: number;
-  sync: boolean;
+  /** Decode duration, in the track's timescale. */
+  dur: number;
+  /** Composition offset (presentation time minus decode time). */
+  cto: number;
+  /** Which sample description (stsd entry) the sample uses, from 1. */
+  sdi: number;
+}
+
+interface Edit {
+  /** In the movie timescale; 0 in a fragmented file means "to the end". */
+  duration: number;
+  /** In the track timescale; -1 for an empty edit (a delay). */
+  mediaTime: number;
+  rate: number;
 }
 
 interface Track {
   id: number;
   handler: string;
   codec: string;
+  timescale: number;
+  movieTimescale: number;
+  /** A hash of what decides how the samples are decoded and shown, apart from timing. */
+  setup: string;
+  edits: Edit[] | undefined;
   samples: Sample[];
 }
 
@@ -67,7 +88,22 @@ function need(box: Box, at: number, n: number) {
   if (at + n > box.end) throw new Bad("table overruns its box");
 }
 
-/** Samples of a regular (non-fragmented) track, from stsz/stz2, stco/co64, stsc and stss. */
+/** Expand a run-length table (stts, ctts) to one value per sample. */
+function runs(buf: Uint8Array, dv: DataView, box: Box | undefined, count: number, signed: boolean): number[] | undefined {
+  if (!box) return undefined;
+  need(box, box.body, 8);
+  const n = dv.getUint32(box.body + 4);
+  need(box, box.body + 8, n * 8);
+  const out: number[] = [];
+  for (let i = 0; i < n && out.length < count; i++) {
+    const k = dv.getUint32(box.body + 8 + i * 8);
+    const v = signed ? dv.getInt32(box.body + 12 + i * 8) : dv.getUint32(box.body + 12 + i * 8);
+    for (let j = 0; j < k && out.length < count; j++) out.push(v);
+  }
+  return out;
+}
+
+/** Samples of a regular (non-fragmented) track, from stsz/stz2, stco/co64, stsc, stts and ctts. */
 function tableSamples(buf: Uint8Array, dv: DataView, stbl: Box, budget: { left: number }): Sample[] {
   const sizes: number[] = [];
   const stsz = child(buf, dv, stbl, "stsz");
@@ -115,20 +151,17 @@ function tableSamples(buf: Uint8Array, dv: DataView, stbl: Box, budget: { left: 
   const stsc = child(buf, dv, stbl, "stsc");
   if (!stsc) throw new Bad("no sample-to-chunk table");
   need(stsc, stsc.body, 8);
-  const runs = dv.getUint32(stsc.body + 4);
-  need(stsc, stsc.body + 8, runs * 12);
-  const perChunk: Array<[number, number]> = [];
-  for (let i = 0; i < runs; i++) perChunk.push([dv.getUint32(stsc.body + 8 + i * 12), dv.getUint32(stsc.body + 12 + i * 12)]);
-
-  let sync: Set<number> | undefined;
-  const stss = child(buf, dv, stbl, "stss");
-  if (stss) {
-    need(stss, stss.body, 8);
-    const n = dv.getUint32(stss.body + 4);
-    need(stss, stss.body + 8, n * 4);
-    sync = new Set();
-    for (let i = 0; i < n; i++) sync.add(dv.getUint32(stss.body + 8 + i * 4));
+  const nRuns = dv.getUint32(stsc.body + 4);
+  need(stsc, stsc.body + 8, nRuns * 12);
+  const perChunk: Array<[number, number, number]> = [];
+  for (let i = 0; i < nRuns; i++) {
+    const at = stsc.body + 8 + i * 12;
+    perChunk.push([dv.getUint32(at), dv.getUint32(at + 4), dv.getUint32(at + 8)]);
   }
+
+  const durs = runs(buf, dv, child(buf, dv, stbl, "stts"), sizes.length, false);
+  const ctts = child(buf, dv, stbl, "ctts");
+  const ctos = runs(buf, dv, ctts, sizes.length, ctts ? buf[ctts.body] === 1 : false);
 
   const out: Sample[] = [];
   let s = 0;
@@ -137,9 +170,10 @@ function tableSamples(buf: Uint8Array, dv: DataView, stbl: Box, budget: { left: 
     // The run that covers chunk c+1 (stsc counts chunks from 1, runs in order).
     while (r + 1 < perChunk.length && perChunk[r + 1]![0] <= c + 1) r++;
     const n = r >= 0 ? perChunk[r]![1] : 0;
+    const sdi = r >= 0 ? perChunk[r]![2] : 1;
     let offset = chunks[c]!;
     for (let k = 0; k < n && s < sizes.length; k++, s++) {
-      out.push({ offset, size: sizes[s]!, sync: sync ? sync.has(s + 1) : true });
+      out.push({ offset, size: sizes[s]!, dur: durs?.[s] ?? 0, cto: ctos?.[s] ?? 0, sdi });
       offset += sizes[s]!;
     }
   }
@@ -152,8 +186,18 @@ function sizesOrEmpty(buf: Uint8Array, dv: DataView, stbl: Box): boolean {
   return !child(buf, dv, stbl, "stco") && !child(buf, dv, stbl, "co64");
 }
 
+interface Trex {
+  sdi: number;
+  dur: number;
+  size: number;
+  flags: number;
+}
+
 /** Samples in movie fragments (moof/traf/trun), appended to their tracks in file order. */
-function fragmentSamples(buf: Uint8Array, dv: DataView, moof: Box, tracks: Map<number, Track>, trex: Map<number, { size: number; flags: number }>, budget: { left: number }) {
+function fragmentSamples(buf: Uint8Array, dv: DataView, moof: Box, tracks: Map<number, Track>, trex: Map<number, Trex>, budget: { left: number }) {
+  // Without an explicit base or default-base-is-moof, a traf's data starts
+  // where the previous traf's data ended (the first at the moof itself).
+  let implicit = moof.start;
   for (const traf of children(buf, dv, moof.body, moof.end)) {
     if (traf.type !== "traf") continue;
     const tfhd = child(buf, dv, traf, "tfhd");
@@ -161,33 +205,36 @@ function fragmentSamples(buf: Uint8Array, dv: DataView, moof: Box, tracks: Map<n
     need(tfhd, tfhd.body, 8);
     const flags = dv.getUint32(tfhd.body) & 0xffffff;
     const id = dv.getUint32(tfhd.body + 4);
+    const defaults = trex.get(id) ?? { sdi: 1, dur: 0, size: 0, flags: 0 };
     let at = tfhd.body + 8;
-    let base = moof.start;
+    let base = flags & 0x20000 ? moof.start : implicit;
     if (flags & 0x1) {
       need(tfhd, at, 8);
       base = Number(dv.getBigUint64(at));
       at += 8;
     }
-    if (flags & 0x2) at += 4;
-    if (flags & 0x8) at += 4;
-    const defaults = trex.get(id) ?? { size: 0, flags: 0 };
+    let sdi = defaults.sdi;
+    let defDur = defaults.dur;
     let defSize = defaults.size;
     let defFlags = defaults.flags;
-    if (flags & 0x10) {
+    const field = (bit: number, set: (v: number) => void) => {
+      if (!(flags & bit)) return;
       need(tfhd, at, 4);
-      defSize = dv.getUint32(at);
+      set(dv.getUint32(at));
       at += 4;
-    }
-    if (flags & 0x20) {
-      need(tfhd, at, 4);
-      defFlags = dv.getUint32(at);
-    }
+    };
+    field(0x2, (v) => (sdi = v));
+    field(0x8, (v) => (defDur = v));
+    field(0x10, (v) => (defSize = v));
+    field(0x20, (v) => (defFlags = v));
+    void defFlags;
     const track = tracks.get(id);
     if (!track) throw new Bad("fragment for an unknown track");
     let next = base;
     for (const trun of children(buf, dv, traf.body, traf.end)) {
       if (trun.type !== "trun") continue;
       need(trun, trun.body, 8);
+      const v1 = buf[trun.body] === 1;
       const tf = dv.getUint32(trun.body) & 0xffffff;
       const count = dv.getUint32(trun.body + 4);
       if (count > budget.left) throw new Bad("too many samples");
@@ -199,34 +246,107 @@ function fragmentSamples(buf: Uint8Array, dv: DataView, moof: Box, tracks: Map<n
         offset = base + dv.getInt32(q);
         q += 4;
       }
-      let firstFlags: number | undefined;
-      if (tf & 0x4) {
-        need(trun, q, 4);
-        firstFlags = dv.getUint32(q);
-        q += 4;
-      }
-      const per = ((tf & 0x100 ? 4 : 0) + (tf & 0x200 ? 4 : 0) + (tf & 0x400 ? 4 : 0) + (tf & 0x800 ? 4 : 0)) as number;
+      if (tf & 0x4) q += 4;
+      const per = (tf & 0x100 ? 4 : 0) + (tf & 0x200 ? 4 : 0) + (tf & 0x400 ? 4 : 0) + (tf & 0x800 ? 4 : 0);
       need(trun, q, count * per);
       for (let i = 0; i < count; i++) {
-        if (tf & 0x100) q += 4;
+        let dur = defDur;
+        if (tf & 0x100) {
+          dur = dv.getUint32(q);
+          q += 4;
+        }
         let size = defSize;
         if (tf & 0x200) {
           size = dv.getUint32(q);
           q += 4;
         }
-        let sflags = i === 0 && firstFlags !== undefined ? firstFlags : defFlags;
-        if (tf & 0x400) {
-          sflags = dv.getUint32(q);
+        if (tf & 0x400) q += 4;
+        let cto = 0;
+        if (tf & 0x800) {
+          cto = v1 ? dv.getInt32(q) : dv.getUint32(q);
           q += 4;
         }
-        if (tf & 0x800) q += 4;
-        // sample_is_non_sync_sample is bit 16 of the sample flags.
-        track.samples.push({ offset, size, sync: (sflags & 0x10000) === 0 });
+        track.samples.push({ offset, size, dur, cto, sdi });
         offset += size;
       }
       next = offset;
     }
+    implicit = next;
   }
+}
+
+/** Child boxes of a sample entry that a remux may add, drop or rewrite without changing what is shown. */
+const ENTRY_NOISE = new Set(["btrt"]);
+
+/** The parts of an esds box that decide decoding: object type, stream type and decoder config. */
+function esdsKey(b: Uint8Array): string {
+  let p = 4;
+  const len = () => {
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = b[p++]!;
+      n = (n << 7) | (c & 0x7f);
+      if (!(c & 0x80)) break;
+    }
+    return n;
+  };
+  try {
+    if (b[p++] !== 3) throw 0;
+    len();
+    p += 2;
+    const f = b[p++]!;
+    if (f & 0x80) p += 2;
+    if (f & 0x40) p += 1 + b[p]!;
+    if (f & 0x20) p += 2;
+    if (b[p++] !== 4) throw 0;
+    const dcdEnd = len() + p;
+    const oti = b[p]!;
+    const stream = b[p + 1]! >> 2;
+    p += 13;
+    let dsi = "";
+    if (p < dcdEnd && b[p] === 5) {
+      p++;
+      const n = len();
+      if (p + n > b.length) throw 0;
+      dsi = hex(b.subarray(p, p + n));
+    }
+    return `esds:${oti}:${stream}:${dsi}`;
+  } catch {
+    return `esds:${hex(b)}`;
+  }
+}
+
+/** Fixed header length of the common sample entry kinds, before their child boxes. */
+function entryHeader(handler: string, body: Uint8Array): number | undefined {
+  if (handler === "vide") return body.length >= 78 ? 78 : undefined;
+  // Version 0 sound entries only; QuickTime's version 1 and 2 add fields.
+  if (handler === "soun") return body.length >= 28 && body[8] === 0 && body[9] === 0 ? 28 : undefined;
+  return undefined;
+}
+
+/** The sample descriptions, with what a remux may rewrite (encoder name, bitrate boxes) left out. */
+function stsdKey(buf: Uint8Array, dv: DataView, stsd: Box, handler: string): string {
+  const parts: string[] = [];
+  for (const e of children(buf, dv, stsd.body + 8, stsd.end)) {
+    const body = buf.subarray(e.body, e.end);
+    const head = entryHeader(handler, body);
+    if (head === undefined) {
+      parts.push(`${e.type}:${hex(body)}`);
+      continue;
+    }
+    const fixed = new Uint8Array(body.subarray(0, head));
+    if (handler === "vide") fixed.fill(0, 42, 74); // compressorname
+    const kids: string[] = [];
+    for (const k of children(buf, dv, e.body + head, e.end)) {
+      if (ENTRY_NOISE.has(k.type)) continue;
+      const kb = buf.subarray(k.body, k.end);
+      // Square pixels are the default whether or not pasp says so.
+      if (k.type === "pasp" && kb.length >= 8 && dv.getUint32(k.body) === dv.getUint32(k.body + 4)) continue;
+      kids.push(k.type === "esds" ? esdsKey(kb) : `${k.type}:${hex(kb)}`);
+    }
+    parts.push(`${e.type}:${hex(fixed)}:${kids.sort().join(",")}`);
+  }
+  return parts.join(";");
 }
 
 function readTracks(buf: Uint8Array): Track[] | undefined {
@@ -235,6 +355,10 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
   const moov = top.find((b) => b.type === "moov");
   if (!moov) return undefined;
   const budget = { left: MAX_SAMPLES };
+  const mvhd = child(buf, dv, moov, "mvhd");
+  if (!mvhd) throw new Bad("no mvhd");
+  need(mvhd, mvhd.body, 24);
+  const movieTimescale = dv.getUint32(mvhd.body + (buf[mvhd.body] === 1 ? 20 : 12));
   const tracks = new Map<number, Track>();
   const order: Track[] = [];
   for (const trak of children(buf, dv, moov.body, moov.end)) {
@@ -242,30 +366,62 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
     const tkhd = child(buf, dv, trak, "tkhd");
     const mdia = child(buf, dv, trak, "mdia");
     if (!tkhd || !mdia) throw new Bad("track without tkhd or mdia");
-    need(tkhd, tkhd.body, 24);
-    const id = dv.getUint32(tkhd.body + (buf[tkhd.body] === 1 ? 20 : 12));
+    const tv1 = buf[tkhd.body] === 1;
+    // tkhd ends with the matrix (36 bytes), width and height (4 each).
+    need(tkhd, tkhd.body, tv1 ? 96 : 84);
+    const id = dv.getUint32(tkhd.body + (tv1 ? 20 : 12));
+    const enabled = buf[tkhd.body + 3]! & 0x1;
+    const matrix = hex(buf.subarray(tkhd.end - 44, tkhd.end - 8));
+    const size = hex(buf.subarray(tkhd.end - 8, tkhd.end));
+    const mdhd = child(buf, dv, mdia, "mdhd");
     const hdlr = child(buf, dv, mdia, "hdlr");
-    const stbl = (() => {
-      const minf = child(buf, dv, mdia, "minf");
-      return minf && child(buf, dv, minf, "stbl");
-    })();
-    if (!hdlr || !stbl) throw new Bad("track without hdlr or stbl");
+    const minf = child(buf, dv, mdia, "minf");
+    const stbl = minf && child(buf, dv, minf, "stbl");
+    if (!hdlr || !stbl || !mdhd) throw new Bad("track without mdhd, hdlr or stbl");
     need(hdlr, hdlr.body, 12);
+    need(mdhd, mdhd.body, 24);
+    const timescale = dv.getUint32(mdhd.body + (buf[mdhd.body] === 1 ? 20 : 12));
+    if (timescale === 0) throw new Bad("zero timescale");
+    const handler = fourcc(buf, hdlr.body + 8);
+    // Samples kept in another file can change without this file changing.
+    const dinf = minf && child(buf, dv, minf, "dinf");
+    const dref = dinf && child(buf, dv, dinf, "dref");
+    if (dref) for (const d of children(buf, dv, dref.body + 8, dref.end)) if (d.end - d.body < 4 || !(buf[d.body + 3]! & 0x1)) throw new Bad("external data reference");
     const stsd = child(buf, dv, stbl, "stsd");
     let codec = "?";
     if (stsd && stsd.body + 16 <= stsd.end) codec = fourcc(buf, stsd.body + 12);
-    const t: Track = { id, handler: fourcc(buf, hdlr.body + 8), codec, samples: tableSamples(buf, dv, stbl, budget) };
+    const setup = [`enabled:${enabled}`, `matrix:${matrix}`, handler === "vide" ? `size:${size}` : "", stsd ? stsdKey(buf, dv, stsd, handler) : ""].join("|");
+    let edits: Edit[] | undefined;
+    const edts = child(buf, dv, trak, "edts");
+    const elst = edts && child(buf, dv, edts, "elst");
+    if (elst) {
+      need(elst, elst.body, 8);
+      const v1 = buf[elst.body] === 1;
+      const n = dv.getUint32(elst.body + 4);
+      const w = v1 ? 20 : 12;
+      need(elst, elst.body + 8, n * w);
+      edits = [];
+      for (let i = 0; i < n; i++) {
+        const at = elst.body + 8 + i * w;
+        edits.push(
+          v1
+            ? { duration: Number(dv.getBigUint64(at)), mediaTime: Number(dv.getBigInt64(at + 8)), rate: dv.getInt32(at + 16) }
+            : { duration: dv.getUint32(at), mediaTime: dv.getInt32(at + 4), rate: dv.getInt32(at + 8) },
+        );
+      }
+    }
+    const t: Track = { id, handler, codec, timescale, movieTimescale, setup, edits, samples: tableSamples(buf, dv, stbl, budget) };
     if (tracks.has(id)) throw new Bad("duplicate track id");
     tracks.set(id, t);
     order.push(t);
   }
-  const trex = new Map<number, { size: number; flags: number }>();
+  const trex = new Map<number, Trex>();
   const mvex = child(buf, dv, moov, "mvex");
   if (mvex) {
     for (const b of children(buf, dv, mvex.body, mvex.end)) {
       if (b.type !== "trex") continue;
       need(b, b.body, 24);
-      trex.set(dv.getUint32(b.body + 4), { size: dv.getUint32(b.body + 16), flags: dv.getUint32(b.body + 20) });
+      trex.set(dv.getUint32(b.body + 4), { sdi: dv.getUint32(b.body + 8), dur: dv.getUint32(b.body + 12), size: dv.getUint32(b.body + 16), flags: dv.getUint32(b.body + 20) });
     }
   }
   for (const b of top) if (b.type === "moof") fragmentSamples(buf, dv, b, tracks, trex, budget);
@@ -273,6 +429,55 @@ function readTracks(buf: Uint8Array): Track[] | undefined {
 }
 
 const KIND: Record<string, TrackSummary["kind"]> = { vide: "video", soun: "audio", text: "text", sbtl: "text", subt: "text" };
+
+const us = (v: number, timescale: number) => Math.round((v * 1e6) / timescale);
+
+/**
+ * When and how fast each sample is shown, independent of the timescale: each
+ * sample's duration and composition offset, in microseconds, and the part of
+ * the track the edit list shows. The first and last samples' durations are
+ * left out, and an edit list that hides at most one sample at either end
+ * counts as showing everything, because muxers write those differently for the
+ * same stream (encoder priming, the last audio packet, and FFmpeg's fragmented
+ * MP4, which has no edit list and lengthens the first frame instead).
+ */
+function timing(t: Track): string {
+  const n = t.samples.length;
+  if (n === 0) return "";
+  let dts = 0;
+  let earliest = Infinity;
+  let latest = -Infinity;
+  let maxDur = 0;
+  let minCto = Infinity;
+  for (const s of t.samples) {
+    const p = dts + s.cto;
+    earliest = Math.min(earliest, p);
+    latest = Math.max(latest, p + s.dur);
+    maxDur = Math.max(maxDur, s.dur);
+    minCto = Math.min(minCto, s.cto);
+    dts += s.dur;
+  }
+  const h = createHash("sha256");
+  t.samples.forEach((s, i) => h.update(`${i === 0 || i === n - 1 ? "-" : us(s.dur, t.timescale)} ${us(s.cto - minCto, t.timescale)}\n`));
+  const span = latest - earliest;
+  let edit = "all";
+  const e = t.edits ?? [];
+  const solid = e.filter((x) => x.mediaTime !== -1);
+  if (e.length === 1 && solid.length === 1 && solid[0]!.rate === 0x10000) {
+    const start = solid[0]!.mediaTime - earliest;
+    const len = solid[0]!.duration === 0 ? span - start : (solid[0]!.duration * t.timescale) / t.movieTimescale;
+    const from = start <= maxDur && start >= 0 ? 0 : start;
+    const to = Math.abs(span - (start + len)) <= maxDur ? span : start + len;
+    if (from !== 0 || to !== span) edit = `${Math.round(us(from, t.timescale) / 1000)}-${Math.round(us(to, t.timescale) / 1000)}ms`;
+  } else if (e.length > 0) {
+    edit = e.map((x) => `${Math.round((x.duration * 1000) / t.movieTimescale)}ms@${x.mediaTime === -1 ? "empty" : Math.round(us(x.mediaTime - earliest, t.timescale) / 1000)}x${x.rate}`).join(",");
+  }
+  h.update(`edit ${edit}\n`);
+  return h.digest("hex");
+}
+
+/** Hex characters per sample in sampleHashes. */
+const SAMPLE_HASH = 8;
 
 /**
  * One summary per track, or undefined when the file has no movie box or its
@@ -299,20 +504,14 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
 
   return tracks.map((t) => {
     const all = createHash("sha256");
-    const groups: string[] = [];
-    let group: ReturnType<typeof createHash> | undefined;
+    const keep = t.samples.length <= MAX_SAMPLE_HASHES;
+    const each: string[] = [];
     for (const s of t.samples) {
       const bytes = buf.subarray(s.offset, s.offset + s.size);
       all.update(`${s.size}\n`);
       all.update(bytes);
-      if (s.sync || !group) {
-        if (group) groups.push(group.digest("hex").slice(0, 16));
-        group = createHash("sha256");
-      }
-      group.update(`${s.size}\n`);
-      group.update(bytes);
+      if (keep) each.push(createHash("sha256").update(`${s.sdi}\n`).update(bytes).digest("hex").slice(0, SAMPLE_HASH));
     }
-    if (group) groups.push(group.digest("hex").slice(0, 16));
     const summary: TrackSummary = {
       id: t.id,
       kind: KIND[t.handler] ?? "other",
@@ -320,24 +519,26 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
       codec: t.codec,
       samples: t.samples.length,
       sha256: all.digest("hex"),
+      presentation: createHash("sha256").update(`${t.setup}\n${timing(t)}`).digest("hex"),
+      setup: createHash("sha256").update(t.setup).digest("hex").slice(0, 16),
     };
-    // Groups start at each sync sample (a keyframe). Audio samples are all sync,
-    // so a group is one sample and the list would be long and of little use.
-    if (summary.kind === "video" && groups.length <= MAX_GROUPS) summary.groups = groups;
+    // Kept out of JSON reports: up to 800 KB per track, and only needed to compare two files.
+    if (keep) Object.defineProperty(summary, "sampleHashes", { value: each.join(""), enumerable: false });
     return summary;
   });
 }
 
-/** A hash of every track's samples, independent of track order and ids. */
+/** A hash of every track's samples and how they are shown, independent of track order and ids. */
 export function tracksEssence(tracks: TrackSummary[]): string {
   const h = createHash("sha256");
-  for (const line of tracks.map((t) => `${t.kind}:${t.codec}:${t.sha256}`).sort()) h.update(line + "\n");
+  for (const line of tracks.map((t) => `${t.kind}:${t.codec}:${t.sha256}:${t.presentation ?? ""}`).sort()) h.update(line + "\n");
   return h.digest("hex");
 }
 
 /**
  * Subtract `delta` from every absolute media offset at or past `from`: chunk
- * offsets (stco, co64) and explicit fragment base offsets (tfhd). Used when a
+ * offsets (stco, co64), auxiliary information offsets in the movie box (saio),
+ * explicit fragment base offsets (tfhd) and the fragment index (tfra). Used when a
  * box before the media data is removed. Throws on a table it can't follow, so
  * a caller never writes a file whose samples point at the wrong bytes.
  */
@@ -355,6 +556,27 @@ export function shiftMp4Offsets(buf: Uint8Array, from: number, delta: number): v
         const minf = mdia && child(buf, dv, mdia, "minf");
         const stbl = minf && child(buf, dv, minf, "stbl");
         if (!stbl) fail("a track has no sample table");
+        // Sample auxiliary information (encryption data) in the movie box is found by absolute offset too.
+        const saio = child(buf, dv, stbl!, "saio");
+        if (saio) {
+          need(saio, saio.body, 4);
+          const v1 = buf[saio.body] === 1;
+          let at = saio.body + 4 + (buf[saio.body + 3]! & 0x1 ? 8 : 0);
+          need(saio, at, 4);
+          const n = dv.getUint32(at);
+          at += 4;
+          const w = v1 ? 8 : 4;
+          need(saio, at, n * w);
+          for (let i = 0; i < n; i++, at += w) {
+            if (w === 4) {
+              const v = dv.getUint32(at);
+              if (v >= from) dv.setUint32(at, v - delta);
+            } else {
+              const v = dv.getBigUint64(at);
+              if (v >= BigInt(from)) dv.setBigUint64(at, v - BigInt(delta));
+            }
+          }
+        }
         for (const type of ["stco", "co64"] as const) {
           const t = child(buf, dv, stbl!, type);
           if (!t) continue;

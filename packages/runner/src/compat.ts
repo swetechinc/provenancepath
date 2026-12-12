@@ -223,10 +223,10 @@ export function outcomeOf(c: CaseResult): Pick<CompatCell, "outcome" | "cause" |
     case "stripped-container-only":
     case "stripped-lossless":
     case "stripped-and-reencoded":
-    case "stripped-and-cut":
+    case "stripped-and-edited":
       return { outcome: "removed", ...base };
     case "carried-reencoded":
-    case "carried-cut":
+    case "carried-edited":
     case "carried-lossless":
     case "carried-container-rewritten":
     case "carried-modified":

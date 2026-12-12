@@ -21,7 +21,7 @@ describe.skipIf(!hasFfmpeg)("cli on MP4", () => {
     lines.length = 0;
     await main(["diff", "fx/mp4/captured.mp4", "cut.mp4"], io);
     const out = lines.join("");
-    expect(out).toMatch(/stripped-and-cut/);
+    expect(out).toMatch(/stripped-and-edited/);
     expect(out).toMatch(/video and audio changed/);
     expect(out).toMatch(/tracks: video cut 30 → 15/);
   }, 60_000);

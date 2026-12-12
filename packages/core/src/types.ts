@@ -174,13 +174,22 @@ export interface TrackSummary {
   /** The sample entry type from stsd, such as avc1, hvc1 or mp4a. */
   codec: string;
   samples: number;
-  /** Hash of every sample in decode order. */
+  /** Hash of every sample's bytes in decode order. */
   sha256: string;
   /**
-   * For video: a short hash of each group of samples that starts at a keyframe,
-   * in order. A cut without re-encoding keeps a run of these. Left out for long tracks.
+   * Hash of how the samples are decoded and shown: codec settings (stsd, with
+   * encoder names and bitrate boxes left out), rotation, enabled flag, each
+   * sample's timing and the edit list. Same samples with a different
+   * presentation means a speed change, rotation, crop or trim without re-encoding.
    */
-  groups?: string[];
+  presentation?: string;
+  /** Hash of the presentation without timing and edit list, which a cut changes. */
+  setup?: string;
+  /**
+   * A short hash of each sample, concatenated, for tracks up to 100,000 samples.
+   * Not enumerable, so JSON reports leave it out.
+   */
+  sampleHashes?: string;
 }
 
 export interface CarrierReport {
@@ -254,11 +263,11 @@ export type Cause =
   | "stripped-container-only" // carrier removed, coded image data identical
   | "stripped-lossless" // carrier removed, image re-compressed but the decoded pixels are identical
   | "stripped-and-reencoded" // carrier removed, image re-encoded or transformed
-  | "stripped-and-cut" // carrier removed, video cut without re-encoding (a run of the input's frames)
+  | "stripped-and-edited" // carrier removed, video edited without re-encoding (frames cut, a track dropped or added, or shown differently)
   | "carried-container-rewritten" // manifest bytes kept, image data identical, but bytes moved: data hash broke
   | "carried-lossless" // manifest bytes kept, image re-compressed with identical pixels: still reads as tampered
   | "carried-reencoded" // manifest bytes kept, image re-encoded: credential now reads as tampered
-  | "carried-cut" // manifest bytes kept, video cut without re-encoding: credential now reads as tampered
+  | "carried-edited" // manifest bytes kept, video edited without re-encoding: credential now reads as tampered
   | "carried-modified" // manifest bytes themselves changed and no longer validate
   | "re-signed" // new manifest that keeps the previous one as an ingredient
   | "replaced" // a different credential with no link to the previous one
@@ -297,12 +306,12 @@ export interface Diagnosis {
 export interface TrackChange {
   kind: TrackSummary["kind"];
   /**
-   * same: every sample identical. cut: a run of the input's keyframe groups, not
-   * re-encoded. shorter: fewer samples that can't be matched (audio is cut
-   * sample by sample, so a cut and a re-encode look alike). changed: different
-   * samples. removed / added: the track is only on one side.
+   * same: every sample and its presentation identical. presentation: the same
+   * samples, shown differently (timing, rotation, codec settings, edit list).
+   * cut: a run of the input's samples, not re-encoded. changed: different
+   * samples (re-encoded or replaced). removed, added: a track gone or new.
    */
-  change: "same" | "cut" | "shorter" | "changed" | "removed" | "added";
+  change: "same" | "presentation" | "cut" | "changed" | "removed" | "added";
   codec: { from?: string; to?: string };
   samples: { from?: number; to?: number };
 }

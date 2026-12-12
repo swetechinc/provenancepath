@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { compareTracks, diagnose, formatTrackChanges, type Observation, type TrackSummary } from "@provenancepath/core";
 import { generateFixtures } from "@provenancepath/fixtures";
-import { inspect, MAX_GROUPS, mp4Tracks, parseBmff, shiftMp4Offsets, stripBmff, stripC2pa, tracksEssence } from "@provenancepath/forensics";
+import { inspect, MAX_SAMPLE_HASHES, mp4Tracks, parseBmff, shiftMp4Offsets, stripBmff, stripC2pa, tracksEssence } from "@provenancepath/forensics";
 import { observe, parseConfig, run } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
@@ -34,9 +34,9 @@ function movie(samples: Uint8Array[], table: (mdatData: number) => Uint8Array[],
     const trak = box(
       "trak",
       full("tkhd", 0, 3, u32(0), u32(0), u32(1), Buffer.alloc(68)),
-      box("mdia", full("hdlr", 0, 0, u32(0), enc(handler), Buffer.alloc(13)), box("minf", stbl)),
+      box("mdia", full("mdhd", 0, 0, u32(0), u32(0), u32(1000), u32(0), u32(0)), full("hdlr", 0, 0, u32(0), enc(handler), Buffer.alloc(13)), box("minf", stbl)),
     );
-    return box("moov", trak);
+    return box("moov", full("mvhd", 0, 0, u32(0), u32(0), u32(1000), u32(0), Buffer.alloc(80)), trak);
   };
   const probe = build(0);
   const head = cat(ftyp, ...before, probe);
@@ -53,13 +53,14 @@ describe("MP4 sample tables", () => {
   const b = enc("BBBBBB");
   const plain = (extra: Uint8Array[] = []) => movie([a, b], (off) => [stsc1(2), stsz([4, 6]), stco([off]), ...extra]);
 
-  it("reads a track's samples, codec and keyframe groups", () => {
-    const t = mp4Tracks(plain([full("stss", 0, 0, u32(2), u32(1), u32(2))]))!;
+  it("reads a track's samples, codec and a short hash per sample", () => {
+    const t = mp4Tracks(plain())!;
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ id: 1, kind: "video", handler: "vide", codec: "avc1", samples: 2 });
-    expect(t[0]!.groups).toHaveLength(2);
-    // With no stss every sample is a keyframe as well.
-    expect(mp4Tracks(plain())![0]!.groups).toEqual(t[0]!.groups);
+    expect(t[0]!.sampleHashes).toHaveLength(16);
+    expect(t[0]!.presentation).toMatch(/^[0-9a-f]{64}$/);
+    // The per-sample hashes stay out of JSON reports.
+    expect(JSON.stringify(t[0])).not.toMatch(/sampleHashes/);
   });
 
   it("hashes the same samples the same way whatever the layout", () => {
@@ -103,13 +104,26 @@ describe("MP4 sample tables", () => {
     }
   });
 
-  it("caps keyframe groups on long tracks", () => {
-    const n = MAX_GROUPS + 1;
-    const one = enc("x");
-    const f = movie(Array(n).fill(one), (off) => [full("stsc", 0, 0, u32(1), u32(1), u32(n), u32(1)), full("stsz", 0, 0, u32(1), u32(n)), stco([off])]);
+  it("keeps no per-sample hashes for very long tracks", () => {
+    const n = MAX_SAMPLE_HASHES + 1;
+    const f = movie([Buffer.alloc(n, 1)], (off) => [full("stsc", 0, 0, u32(1), u32(1), u32(n), u32(1)), full("stsz", 0, 0, u32(1), u32(n)), stco([off])]);
     const t = mp4Tracks(f)![0]!;
     expect(t.samples).toBe(n);
-    expect(t.groups).toBeUndefined();
+    expect(t.sampleHashes).toBeUndefined();
+  });
+
+  it("refuses samples kept in another file", () => {
+    const f = movie([a, b], (off) => [stsc1(2), stsz([4, 6]), stco([off])]);
+    const dinf = box("dinf", full("dref", 0, 0, u32(1), full("url ", 0, 0, enc("http://x/y\0"))));
+    const at = Buffer.from(f).indexOf("minf") + 4;
+    const grown = Buffer.from(cat(f.subarray(0, at), dinf, f.subarray(at)));
+    // Grow the boxes that now hold dinf.
+    for (const t of ["moov", "trak", "mdia", "minf"]) {
+      const p = grown.indexOf(t) - 4;
+      grown.writeUInt32BE(grown.readUInt32BE(p) + dinf.length, p);
+    }
+    expect(mp4Tracks(new Uint8Array(grown))).toBeUndefined();
+    expect(mp4Tracks(f)).toBeDefined();
   });
 
   it("strips the credential from a movie and moves its chunk offsets", () => {
@@ -118,6 +132,10 @@ describe("MP4 sample tables", () => {
     const out = stripBmff(signed);
     expect(parseBmff(out).boxes.map((x) => x.type)).toEqual(["ftyp", "moov", "mdat"]);
     expect(mp4Tracks(out)).toEqual(before);
+    // Encryption data found by absolute offset (saio) moves too.
+    const saioFile = movie([a, b], (off) => [stsc1(2), stsz([4, 6]), stco([off]), full("saio", 0, 0, u32(1), u32(off + 4))], "vide", "avc1", [c2paBox]);
+    const moved = Buffer.from(stripBmff(saioFile));
+    expect(moved.readUInt32BE(moved.indexOf("saio") + 12)).toBe(moved.readUInt32BE(moved.indexOf("stco") + 12) + 4);
     // A table that runs past its box is refused rather than half-updated.
     const bad = movie([a, b], (off) => [stsc1(2), stsz([4, 6]), full("stco", 0, 0, u32(5), u32(off))], "vide", "avc1", [c2paBox]);
     expect(() => stripBmff(bad)).toThrow(/sample offsets/);
@@ -140,22 +158,35 @@ describe("MP4 sample tables", () => {
 });
 
 describe("track comparison", () => {
-  const v = (groups: string[], samples = groups.length * 10, sha256 = groups.join("")): TrackSummary => ({ id: 1, kind: "video", handler: "vide", codec: "avc1", samples, sha256, groups });
-  const au = (samples: number, sha256: string, codec = "mp4a"): TrackSummary => ({ id: 2, kind: "audio", handler: "soun", codec, samples, sha256 });
+  const h = (...ids: number[]) => ids.map((i) => i.toString(16).padStart(8, "0")).join("");
+  const tr = (kind: TrackSummary["kind"], ids: number[], extra: Partial<TrackSummary> = {}): TrackSummary => {
+    const t: TrackSummary = { id: 1, kind, handler: kind === "video" ? "vide" : "soun", codec: kind === "video" ? "avc1" : "mp4a", samples: ids.length, sha256: ids.join(","), presentation: "p", setup: "s", ...extra };
+    Object.defineProperty(t, "sampleHashes", { value: h(...ids), enumerable: false, configurable: true });
+    return t;
+  };
+  const video = tr("video", [1, 2, 3, 4, 5, 6]);
+  const audio = tr("audio", [11, 12, 13, 14, 15, 16, 17, 18]);
+  const changes = (after: TrackSummary[]) => compareTracks([video, audio], after).map((t) => `${t.kind}:${t.change}`);
 
-  it("names a cut, a dropped track, a re-encode and a new track", () => {
-    const base = [v(["g1", "g2", "g3"]), au(40, "aud")];
-    expect(compareTracks(base, [v(["g2", "g3"]), au(30, "aud2")]).map((t) => t.change)).toEqual(["cut", "shorter"]);
-    // The last group of a cut may end between keyframes.
-    expect(compareTracks(base, [v(["g1", "gX"], 15), au(40, "aud")]).map((t) => t.change)).toEqual(["same", "cut"]);
-    expect(compareTracks(base, [base[0]!]).map((t) => t.change)).toEqual(["same", "removed"]);
-    expect(compareTracks(base, [v(["h1", "h2", "h3"]), au(40, "aud")]).map((t) => t.change)).toEqual(["same", "changed"]);
-    expect(compareTracks([base[0]!], base).map((t) => t.change)).toEqual(["same", "added"]);
-    // Groups out of order are not a cut.
-    expect(compareTracks(base, [v(["g3", "g1"])])[0]!.change).toBe("changed");
-    // Fewer audio samples in another codec is a re-encode, not a shortening.
-    expect(compareTracks(base, [base[0]!, au(30, "x", "Opus")])[1]!.change).toBe("changed");
-    expect(formatTrackChanges(compareTracks(base, [v(["g2", "g3"]), au(30, "aud2")]))).toBe("video cut 30 → 20 (avc1), audio shorter 40 → 30 (mp4a)");
+  it("names a cut, a dropped track, a re-encode, a new track and a presentation change", () => {
+    expect(changes([tr("video", [2, 3, 4]), tr("audio", [12, 13, 14, 15])])).toEqual(["video:cut", "audio:cut"]);
+    expect(changes([video])).toEqual(["video:same", "audio:removed"]);
+    expect(changes([tr("video", [7, 8, 9]), audio])).toEqual(["video:changed", "audio:same"]);
+    expect(changes([video, audio, tr("audio", [99])])).toEqual(["video:same", "audio:same", "audio:added"]);
+    expect(changes([tr("video", [1, 2, 3, 4, 5, 6], { presentation: "rotated" }), audio])).toEqual(["video:presentation", "audio:same"]);
+    expect(formatTrackChanges(compareTracks([video, audio], [tr("video", [2, 3, 4]), tr("audio", [11, 12, 13, 14, 15, 16, 17, 18], { presentation: "x" })]))).toBe(
+      "video cut 6 → 3 (avc1), audio shown differently (mp4a)",
+    );
+  });
+
+  it("does not call new content, reordered samples or new codec settings a cut", () => {
+    expect(changes([tr("video", [3, 1]), audio])).toEqual(["video:changed", "audio:same"]);
+    expect(changes([tr("video", [1, 2, 99]), audio])).toEqual(["video:changed", "audio:same"]);
+    expect(changes([tr("video", [2, 3], { setup: "cropped" }), audio])).toEqual(["video:changed", "audio:same"]);
+    // A run must start on a whole sample hash, not in the middle of one.
+    const shifted = tr("video", [1]);
+    Object.defineProperty(shifted, "sampleHashes", { value: h(1, 2).slice(4, 12) });
+    expect(changes([shifted, audio])).toEqual(["video:changed", "audio:same"]);
   });
 });
 
@@ -188,7 +219,6 @@ describe.skipIf(!hasFfmpeg)("MP4 with real tools", () => {
       ["video", "avc1", 30],
       ["audio", "mp4a", 33],
     ]);
-    expect(t[0]!.groups).toHaveLength(3);
   });
 
   it("calls a remux, fast start and fragmenting a container change", async () => {
@@ -207,10 +237,10 @@ describe.skipIf(!hasFfmpeg)("MP4 with real tools", () => {
     ffmpeg(["-i", file("in.mp4"), "-an", "-c", "copy", file("mute.mp4")]);
     ffmpeg(["-i", file("in.mp4"), "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy", file("re.mp4")]);
     const cut = diagnose(before, await observeFile("cut.mp4"));
-    expect(cut.cause).toBe("stripped-and-cut");
-    expect(cut.trackChanges!.find((t) => t.kind === "video")!.change).toBe("cut");
+    expect(cut.cause).toBe("stripped-and-edited");
+    expect(cut.trackChanges!.map((t) => `${t.kind}:${t.change}`)).toEqual(["video:cut", "audio:cut"]);
     const mute = diagnose(before, await observeFile("mute.mp4"));
-    expect(mute.cause).toBe("stripped-and-cut");
+    expect(mute.cause).toBe("stripped-and-edited");
     expect(mute.summary).toMatch(/audio track removed/);
     const re = diagnose(before, await observeFile("re.mp4"));
     expect(re.cause).toBe("stripped-and-reencoded");
@@ -235,24 +265,42 @@ describe.skipIf(!hasFfmpeg)("MP4 with real tools", () => {
       ),
     );
     const c = r.cases[0]!;
-    expect(c.steps[0]!.diagnosis?.cause).toBe("stripped-and-cut");
+    expect(c.steps[0]!.diagnosis?.cause).toBe("stripped-and-edited");
     expect(c.status).toBe("fail");
   }, 60_000);
 
-  it("only calls a step a cut when nothing was re-encoded", async () => {
+  it("names an edit without re-encoding, and tells it from a re-encode", async () => {
+    const cases: Array<[string, string[], string, RegExp]> = [
+      ["ss.mp4", ["-ss", "0.5", "-i", file("in.mp4"), "-map", "0", "-c", "copy"], "stripped-and-edited", /video: same frames, shown differently/],
+      ["speed.mp4", ["-itsscale", "0.5", "-i", file("in.mp4"), "-map", "0", "-c", "copy"], "stripped-and-edited", /video: same frames, shown differently/],
+      ["rot.mp4", ["-display_rotation", "90", "-i", file("in.mp4"), "-map", "0", "-c", "copy"], "stripped-and-edited", /audio unchanged/],
+      ["crop.mp4", ["-i", file("in.mp4"), "-map", "0", "-c", "copy", "-bsf:v", "h264_metadata=crop_right=80:crop_bottom=60"], "stripped-and-edited", /shown differently/],
+      ["remute.mp4", ["-i", file("in.mp4"), "-map", "0", "-t", "1", "-c:v", "copy", "-af", "volume=0", "-c:a", "aac"], "stripped-and-reencoded", /re-encoded/],
+      ["frag-implicit.mp4", ["-i", file("in.mp4"), "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov+omit_tfhd_offset"], "stripped-container-only", /without changing/],
+    ];
+    for (const [n, args, cause, summary] of cases) {
+      ffmpeg([...args, file(n)]);
+      const d = diagnose(before, await observeFile(n));
+      expect([n, d.cause]).toEqual([n, cause]);
+      expect(d.summary).toMatch(summary);
+    }
+  }, 60_000);
+
+  it.skipIf(!hasMp4Box)("calls new content spliced onto a cut a re-encode, not a cut", async () => {
+    ffmpeg(["-i", file("in.mp4"), "-map", "0:v", "-t", "0.66", "-c", "copy", file("s1.mp4")]);
+    ffmpeg(["-f", "lavfi", "-i", "mandelbrot=size=160x120:rate=15", "-t", "1.2", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "100", "-an", file("s2.mp4")]);
+    expect(spawnSync("MP4Box", ["-quiet", "-add", file("s1.mp4"), "-cat", file("s2.mp4"), "-new", file("splice.mp4")]).status).toBe(0);
+    const d = diagnose(before, await observeFile("splice.mp4"));
+    expect(d.trackChanges!.find((t) => t.kind === "video")!.change).toBe("changed");
+    expect(d.cause).toBe("stripped-and-reencoded");
+  }, 60_000);
+
+  it("does not compare a track hash with a media data hash", async () => {
     const stripped = await observe("strip", stripC2pa(signed), verifier);
-    const [video, audio] = before.carrier.tracks!;
-    const g = video!.groups!;
-    const at = (tracks: TrackSummary[]) => diagnose(before, { ...stripped, carrier: { ...stripped.carrier, tracks, essenceSha256: tracksEssence(tracks) } });
-    const cutVideo = { ...video!, samples: 20, sha256: "cut", groups: g.slice(1) };
-    const newVideo = { ...video!, sha256: "new", groups: g.map((x) => `${x}!`) };
-    expect(at([cutVideo, { ...audio!, samples: 20, sha256: "short" }]).cause).toBe("stripped-and-cut");
-    expect(at([video!]).cause).toBe("stripped-and-cut");
-    expect(at([newVideo, { ...audio!, samples: 20, sha256: "short" }]).cause).toBe("stripped-and-reencoded");
-    // Video re-encoded while audio was dropped: still a re-encode.
-    expect(at([newVideo]).cause).toBe("stripped-and-reencoded");
-    expect(at([audio!, video!]).cause).toBe("stripped-container-only");
-    expect(at([cutVideo]).summary).toMatch(/without re-encoding it \(video: 20 of 30 frames kept, audio track removed\)/);
+    const { tracks: _t, ...noTracks } = stripped.carrier;
+    void _t;
+    const d = diagnose(before, { ...stripped, carrier: { ...noTracks, essenceSha256: "0".repeat(64) } });
+    expect(d.essenceChanged).toBeNull();
   });
 
   it("strips the credential and leaves a file that decodes to the same frames", async () => {

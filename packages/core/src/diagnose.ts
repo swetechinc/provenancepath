@@ -22,8 +22,11 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const ca = prev.carrier;
   const cb = next.carrier;
 
+  // An MP4 whose tables could be read is hashed by track; one whose tables could
+  // not is hashed by mdat. The two hashes can't be compared.
+  const sameKind = !!ca.tracks === !!cb.tracks;
   const essenceChanged =
-    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format ? ca.essenceSha256 !== cb.essenceSha256 : null;
+    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format && sameKind ? ca.essenceSha256 !== cb.essenceSha256 : null;
   const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
   const profileNote = profileChanged ? ` It also ${!next.pixels?.icc ? "removed" : !prev.pixels?.icc ? "added" : "changed"} the colour profile, so the picture may display differently.` : "";
@@ -34,16 +37,13 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const trackChanges = ca.tracks && cb.tracks && ca.format === cb.format ? compareTracks(ca.tracks, cb.tracks) : undefined;
   const isVideo = ca.format === "mp4" && cb.format === "mp4";
   const media = isVideo ? "video and audio" : "image data";
-  // An edit without re-encoding: frames cut from a video track or whole tracks
-  // dropped, every other track untouched. Audio can't be matched sample by
-  // sample, so a shorter audio track counts only beside a cut video track.
-  const videoCut = !!trackChanges?.some((t) => t.kind === "video" && t.change === "cut");
-  const cut =
+  // An edit without re-encoding: every track kept as it was, cut to a run of its
+  // own samples, shown differently, dropped or added, and at least one kept.
+  const edited =
     !!trackChanges &&
-    trackChanges.some((t) => t.change === "cut" || t.change === "removed") &&
-    trackChanges.some((t) => t.change === "same" || t.change === "cut") &&
-    trackChanges.every((t) => t.change === "same" || t.change === "cut" || t.change === "removed" || (t.change === "shorter" && videoCut));
-
+    trackChanges.some((t) => t.change !== "same") &&
+    trackChanges.some((t) => t.change === "same" || t.change === "cut" || t.change === "presentation") &&
+    trackChanges.every((t) => t.change !== "changed");
   const base = {
     from: prev.step,
     to: next.step,
@@ -104,19 +104,21 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "The pixels are identical, so this is a lossless optimizer or converter. Configure it to keep the C2PA carrier if it can; otherwise run it before signing, or sign its output with the input as a parent ingredient.",
       );
     }
-    if (cut) {
+    if (edited) {
       return out(
-        "stripped-and-cut",
+        "stripped-and-edited",
         "error",
-        `"${next.step}" edited the video without re-encoding it (${describeCut(trackChanges!)}) and dropped the credential.`,
-        "A cut or a dropped track makes a new asset. Sign the output with the input attached as a parent ingredient (c2pa.opened plus c2pa.edited), or keep and serve the original alongside it.",
+        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) and dropped the credential.`,
+        "A cut, a retimed or rotated track, or a dropped track makes a new asset. Sign the output with the input attached as a parent ingredient (c2pa.opened plus c2pa.edited), or keep and serve the original alongside it.",
       );
     }
     return out(
       "stripped-and-reencoded",
       "error",
       `"${next.step}" re-encoded the ${isVideo ? "media" : "image"}${conv}${trackNote(trackChanges)} and dropped the credential.`,
-      "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
+      isVideo
+        ? "A re-encoded video needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.transcoded or c2pa.edited), or keep and serve the original alongside it."
+        : "A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.",
     );
   }
 
@@ -178,12 +180,12 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "Run lossless optimizers before signing, not after. Otherwise remove the stale manifest and sign the optimized file with the input as a parent ingredient.",
       );
     }
-    if (cut) {
+    if (edited) {
       return out(
-        "carried-cut",
+        "carried-edited",
         "error",
-        `"${next.step}" edited the video without re-encoding it (${describeCut(trackChanges!)}) but kept the old manifest, which describes the whole video. The credential now reads as tampered.`,
-        "Remove the stale manifest from the cut and sign a new one with the input as a parent ingredient (c2pa.opened plus c2pa.edited).",
+        `"${next.step}" edited the video without re-encoding it (${describeEdit(trackChanges!)}) but kept the old manifest, which describes the original. The credential now reads as tampered.`,
+        "Remove the stale manifest from the edited file and sign a new one with the input as a parent ingredient (c2pa.opened plus c2pa.edited).",
       );
     }
     return out(
@@ -214,77 +216,72 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
  * pair the rest by kind in order and say what changed.
  */
 export function compareTracks(before: TrackSummary[], after: TrackSummary[]): TrackChange[] {
-  const out: TrackChange[] = [];
-  const left = [...before];
+  const found = new Map<TrackSummary, TrackChange>();
   const right = [...after];
-  for (const b of before) {
-    const i = right.findIndex((a) => a.sha256 === b.sha256 && a.kind === b.kind);
-    if (i < 0) continue;
-    const [a] = right.splice(i, 1);
-    left.splice(left.indexOf(b), 1);
-    out.push({ kind: b.kind, change: "same", codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
-  }
-  for (const b of left) {
-    const i = right.findIndex((a) => a.kind === b.kind);
-    if (i < 0) {
-      out.push({ kind: b.kind, change: "removed", codec: { from: b.codec }, samples: { from: b.samples } });
-      continue;
+  const take = (match: (b: TrackSummary, a: TrackSummary) => boolean, c: (b: TrackSummary, a: TrackSummary) => TrackChange["change"]) => {
+    for (const b of before) {
+      if (found.has(b)) continue;
+      const i = right.findIndex((a) => a.kind === b.kind && match(b, a));
+      if (i < 0) continue;
+      const [a] = right.splice(i, 1);
+      found.set(b, { kind: b.kind, change: c(b, a!), codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
     }
-    const [a] = right.splice(i, 1);
-    const change = b.codec === a!.codec && isCut(b, a!) ? "cut" : b.codec === a!.codec && a!.samples < b.samples && b.kind !== "video" ? "shorter" : "changed";
-    out.push({ kind: b.kind, change, codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
-  }
-  for (const a of right) out.push({ kind: a.kind, change: "added", codec: { to: a.codec }, samples: { to: a.samples } });
-  return out;
+  };
+  take((b, a) => a.sha256 === b.sha256, (b, a) => (a.presentation === b.presentation ? "same" : "presentation"));
+  take((b, a) => isCut(b, a), () => "cut");
+  take(() => true, () => "changed");
+  // In the input's track order, then any new tracks.
+  return [
+    ...before.map((b) => found.get(b) ?? { kind: b.kind, change: "removed" as const, codec: { from: b.codec }, samples: { from: b.samples } }),
+    ...right.map((a) => ({ kind: a.kind, change: "added" as const, codec: { to: a.codec }, samples: { to: a.samples } })),
+  ];
 }
 
+/** Hex characters per sample in TrackSummary.sampleHashes. */
+const SAMPLE_HASH = 8;
+
 /**
- * Whether `after` keeps a run of `before`'s keyframe groups in order. Every
- * group but the last must match a consecutive run; the last may be cut short
- * (a cut can end between keyframes), so it is not compared.
+ * Whether `after` holds a run of `before`'s samples, in order and byte for
+ * byte, with the same codec settings: a trim without re-encoding.
  */
 function isCut(before: TrackSummary, after: TrackSummary): boolean {
-  const bg = before.groups;
-  const ag = after.groups;
-  if (!bg || !ag || ag.length === 0 || after.samples >= before.samples) return false;
-  const whole = ag.length === 1 ? ag : ag.slice(0, -1);
-  const last = ag[ag.length - 1]!;
-  for (let start = 0; start + whole.length <= bg.length; start++) {
-    if (!whole.every((g, k) => bg[start + k] === g)) continue;
-    if (ag.length === 1) return true;
-    // The last group is either the next one, whole, or a part of it; never another group.
-    const next = bg[start + whole.length];
-    if (last === next || !bg.includes(last)) return true;
-  }
+  const whole = before.sampleHashes;
+  const part = after.sampleHashes;
+  if (!whole || !part || before.codec !== after.codec || before.setup !== after.setup) return false;
+  if (part.length === 0 || part.length >= whole.length) return false;
+  for (let i = whole.indexOf(part); i >= 0; i = whole.indexOf(part, i + 1)) if (i % SAMPLE_HASH === 0) return true;
   return false;
 }
 
-function describeCut(changes: TrackChange[]): string {
-  const parts = changes.map((t) => {
-    const n = (x?: number) => x ?? 0;
-    switch (t.change) {
-      case "cut":
-        return `${t.kind}: ${n(t.samples.to)} of ${n(t.samples.from)} frames kept`;
-      case "same":
-        return `${t.kind} unchanged`;
-      case "shorter":
-        return `${t.kind} shortened`;
-      case "removed":
-        return `${t.kind} track removed`;
-      default:
-        return `${t.kind} changed`;
-    }
-  });
-  return parts.join(", ");
+function describeEdit(changes: TrackChange[]): string {
+  return changes
+    .map((t) => {
+      const unit = t.kind === "video" ? "frames" : "samples";
+      switch (t.change) {
+        case "cut":
+          return `${t.kind}: ${t.samples.to ?? 0} of ${t.samples.from ?? 0} ${unit} kept`;
+        case "presentation":
+          return `${t.kind}: same ${unit}, shown differently (timing, rotation, crop or edit list)`;
+        case "same":
+          return `${t.kind} unchanged`;
+        case "removed":
+          return `${t.kind} track removed`;
+        case "added":
+          return `${t.kind} track added`;
+        default:
+          return `${t.kind} changed`;
+      }
+    })
+    .join(", ");
 }
 
-/** One short line per diagnosis: "video cut 10 → 7, audio shortened 45 → 23 (mp4a)". */
+/** One short line per diagnosis: "video cut 10 → 7 (avc1), audio same (mp4a)". */
 export function formatTrackChanges(changes: TrackChange[]): string {
   return changes
     .map((t) => {
       const codec = t.codec.from && t.codec.to && t.codec.from !== t.codec.to ? ` (${t.codec.from} → ${t.codec.to})` : ` (${t.codec.from ?? t.codec.to})`;
       const n = t.samples.from !== undefined && t.samples.to !== undefined && t.samples.from !== t.samples.to ? ` ${t.samples.from} → ${t.samples.to}` : "";
-      return `${t.kind} ${t.change}${n}${codec}`;
+      return `${t.kind} ${t.change === "presentation" ? "shown differently" : t.change}${n}${codec}`;
     })
     .join(", ");
 }
