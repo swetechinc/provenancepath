@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **QuickTime MOV**: read, stripped, tampered and diagnosed like MP4, with signed MOV fixtures (`fixtures --formats mov`). MOV to MP4 with `-c copy` reads as unchanged media.
+- **Streaming**: a `package` step runs FFmpeg HLS, MP4Box DASH or your own packager and verifies the stream it writes (init segment plus segments), with the number of segments that carry a C2PA box. It reads only inside the packager's output directory and refuses live, encrypted and MPEG-TS streams. A signed fragmented MP4 fixture (`--cases fragmented`).
+- **Tool matrix**: MOV, MOV to MP4, HLS and DASH packaging. Both packagers drop the credential.
+- **Fixes**: video and audio are compared by when they start relative to each other, so HLS of video with B-frames reads as packaged, not edited, while a 40 ms delay still reads as an edit; when separate audio was not read, the summary says so; a DASH SegmentTemplate split across levels is merged; QuickTime version 2 PCM entries are compared by their format flags too; an unspecified colour box no longer counts as a change in how video is shown; output piped into a command that stops reading early (`| head`) no longer crashes the CLI.
+
 ## 0.1.0-rc.1 (release candidate, not yet published)
 
 The first release: a testing framework that runs signed media through the steps your platform uses, verifies the credential after every step with the official C2PA engine, and says which step lost or broke it, why, and how to fix it.

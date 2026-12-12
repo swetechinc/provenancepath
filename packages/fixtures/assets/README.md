@@ -10,4 +10,12 @@ ffmpeg -f lavfi -i testsrc2=size=160x120:rate=15:duration=2 \
   -map_metadata -1 -fflags +bitexact -flags:v +bitexact -flags:a +bitexact -shortest base.mp4
 ```
 
-It is generated content with no third-party material, released under the project's Apache-2.0 licence. It is kept in the package so making fixtures needs no video encoder.
+`base.mov` and `base-fragmented.mp4` hold the same video and audio in a QuickTime MOV and in a fragmented MP4:
+
+```sh
+ffmpeg -i base.mp4 -map 0 -c copy -f mov -fflags +bitexact -map_metadata -1 base.mov
+ffmpeg -i base.mp4 -map 0 -c copy -movflags +frag_keyframe+empty_moov+default_base_moof \
+  -fflags +bitexact -map_metadata -1 base-fragmented.mp4
+```
+
+They are generated content with no third-party material, released under the project's Apache-2.0 licence. They are kept in the package so making fixtures needs no video encoder.

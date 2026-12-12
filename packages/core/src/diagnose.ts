@@ -1,4 +1,5 @@
 import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit, TrackChange, TrackSummary } from "./types.js";
+import { isMovie } from "./types.js";
 
 /**
  * Explain what a pipeline step did to a Content Credential.
@@ -11,12 +12,22 @@ import type { Cause, Diagnosis, Observation, Severity, StructuralChange, Structu
  * bytes survived but an APP0 segment was inserted before them" leads to a very
  * different fix than "the image was re-encoded and the manifest copied over".
  */
+const STREAM_FIX =
+  "A segmented stream needs a C2PA-aware packager or signer: C2PA puts the manifest in the init segment, with a Merkle tree over the media segments, and a proof in each segment. Sign while packaging, or sign the init segment and segments after packaging. Signing the file before packaging does not carry over.";
+
+/** What the step said about its output that the file itself can't. */
+export interface DiagnoseContext {
+  /** The output is a stream read back from a packager. `kinds` lists the track kinds read, when video and audio were separate renditions and only some were read. */
+  stream?: { kinds?: Array<"video" | "audio"> };
+}
+
 /**
  * Why the credential changed between `prev` and `next`. `earlier` holds the
  * observations before `prev`, so a re-sign whose parent is an older asset
  * (for example `parent: original` after a resize) is recognised as such.
  */
-export function diagnose(prev: Observation, next: Observation, earlier: Observation[] = []): Diagnosis {
+
+export function diagnose(prev: Observation, next: Observation, earlier: Observation[] = [], context: DiagnoseContext = {}): Diagnosis {
   const a = prev.verification;
   const b = next.verification;
   const ca = prev.carrier;
@@ -25,8 +36,10 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   // An MP4 whose tables could be read is hashed by track; one whose tables could
   // not is hashed by mdat. The two hashes can't be compared.
   const sameKind = !!ca.tracks === !!cb.tracks;
-  const essenceChanged =
-    ca.essenceSha256 && cb.essenceSha256 && ca.format === cb.format && sameKind ? ca.essenceSha256 !== cb.essenceSha256 : null;
+  // MP4 and QuickTime hash the same samples the same way, so a remux between them compares too.
+  const comparable = ca.format === cb.format || (isMovie(ca.format) && isMovie(cb.format) && !!ca.tracks && !!cb.tracks);
+  let essenceChanged =
+    ca.essenceSha256 && cb.essenceSha256 && comparable && sameKind ? ca.essenceSha256 !== cb.essenceSha256 : null;
   const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
   const profileNote = profileChanged ? ` It also ${!next.pixels?.icc ? "removed" : !prev.pixels?.icc ? "added" : "changed"} the colour profile, so the picture may display differently.` : "";
@@ -34,9 +47,27 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
   const structuralChanges = diffStructure(ca.structure, cb.structure);
-  const trackChanges = ca.tracks && cb.tracks && ca.format === cb.format ? compareTracks(ca.tracks, cb.tracks) : undefined;
-  const isVideo = ca.format === "mp4" && cb.format === "mp4";
+  // MP4 and QuickTime share their sample tables, so a remux between them compares track by track.
+  const isVideo = isMovie(ca.format) && isMovie(cb.format);
+  const read = context.stream?.kinds;
+  // A track's start is measured against the first video track; when only some renditions were read, that reference may be missing.
+  let trackChanges = ca.tracks && cb.tracks && (ca.format === cb.format || isVideo) ? compareTracks(ca.tracks, cb.tracks, { sync: !read }) : undefined;
+  // A stream whose video and audio are separate renditions was read one rendition at a time:
+  // a track kind that wasn't read is not missing, so compare only what was.
+  if (read && trackChanges && isVideo)
+    trackChanges = trackChanges.filter((t) => !((t.kind === "video" || t.kind === "audio") && !read.includes(t.kind) && t.change === "removed"));
+  // The essence hash covers each track's samples and timing; whether the tracks
+  // still start together is only known from comparing them, so the track
+  // comparison decides for movies.
+  if (trackChanges && isVideo && essenceChanged !== null) {
+    const avTracks = trackChanges.filter((t) => t.kind === "video" || t.kind === "audio");
+    essenceChanged = (avTracks.length ? avTracks : trackChanges).some((t) => t.change !== "same");
+  }
   const media = isVideo ? "video and audio" : "image data";
+  // Video or audio that the input has but that sits in a rendition that wasn't read.
+  const unread = read ? (["video", "audio"] as const).filter((k) => !read.includes(k) && ca.tracks?.some((t) => t.kind === k)) : [];
+  // A stream put back together from an init segment and media segments.
+  const stream = isVideo && (context.stream !== undefined || cb.structure.some((u) => u.id === "styp"));
   // An edit without re-encoding: every track kept as it was, cut to a run of its
   // own samples, shown differently, dropped or added, and at least one kept.
   // Only video and audio count where there are any: muxers add and drop chapter,
@@ -92,11 +123,19 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   // The credential is gone.
   if (!hasCredential) {
     // A decoded difference outranks the essence hash, which can miss how a file assembles its picture.
+    if (essenceChanged === false && pixelsChanged !== true && stream) {
+      return out(
+        "stripped-container-only",
+        "error",
+        `"${next.step}" packaged the video for streaming without changing the coded ${unread.length ? `${read!.join(" and ")} (the ${unread.join(" and ")} is a separate rendition and was not compared)` : "video and audio"}, but the stream carries no credential.`,
+        STREAM_FIX,
+      );
+    }
     if (essenceChanged === false && pixelsChanged !== true) {
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" removed the C2PA carrier without changing the coded ${media}.${profileNote}`,
+        `"${next.step}" removed the C2PA carrier without changing the coded ${media}${formatChanged ? ` (it moved them from ${formatChanged.from.toUpperCase()} to ${formatChanged.to.toUpperCase()})` : ""}.${profileNote}`,
         `The coded ${media} ${isVideo ? "are" : "is"} byte-identical, so either the step only rewrote metadata or it re-encoded with the same encoder settings. If it only rewrites metadata, configure it to keep the C2PA carrier. If it decodes and re-encodes, sign the output with the input as a parent ingredient.`,
       );
     }
@@ -175,7 +214,9 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         "carried-container-rewritten",
         "error",
         `"${next.step}" kept the manifest and the ${media}, but rewrote the container${where}, so the ${isVideo ? "content hash" : "data hash"} no longer lines up. The credential now reads as tampered.${profileNote}`,
-        isVideo
+        stream
+          ? STREAM_FIX
+          : isVideo
           ? "Run fast-start, interleaving and tag edits before signing, not after, or re-sign the output with the input as a parent ingredient. Moving the movie box or media data changes what the content hash covers."
           : "Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the output with the input as a parent ingredient.",
       );
@@ -225,7 +266,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
  * Match tracks by their sample hashes first (a remux may renumber them), then
  * pair the rest by kind in order and say what changed.
  */
-export function compareTracks(before: TrackSummary[], after: TrackSummary[]): TrackChange[] {
+export function compareTracks(before: TrackSummary[], after: TrackSummary[], options: { sync?: boolean } = {}): TrackChange[] {
+  const sync = options.sync ?? true;
   const found = new Map<TrackSummary, TrackChange>();
   const right = [...after];
   const take = (match: (b: TrackSummary, a: TrackSummary) => boolean, c: (b: TrackSummary, a: TrackSummary) => TrackChange["change"]) => {
@@ -237,7 +279,7 @@ export function compareTracks(before: TrackSummary[], after: TrackSummary[]): Tr
       found.set(b, { kind: b.kind, change: c(b, a!), codec: { from: b.codec, to: a!.codec }, samples: { from: b.samples, to: a!.samples } });
     }
   };
-  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation, () => "same");
+  take((b, a) => a.sha256 === b.sha256 && a.presentation === b.presentation && (!sync || sameStart(b, a)), () => "same");
   take((b, a) => a.sha256 === b.sha256, () => "presentation");
   take((b, a) => isCut(b, a), () => "cut");
   take(() => true, () => "changed");
@@ -246,6 +288,22 @@ export function compareTracks(before: TrackSummary[], after: TrackSummary[]): Tr
     ...before.map((b) => found.get(b) ?? { kind: b.kind, change: "removed" as const, codec: { from: b.codec }, samples: { from: b.samples } }),
     ...right.map((a) => ({ kind: a.kind, change: "added" as const, codec: { to: a.codec }, samples: { to: a.samples } })),
   ];
+}
+
+/** Starts within this many milliseconds are the same (rounding between timescales). */
+const START_SLACK_MS = 2;
+
+/**
+ * Whether two tracks with the same samples start at the same time relative to
+ * the video: equal, or for audio moved by exactly its first packet, which one
+ * muxer shows as encoder priming and another hides.
+ */
+function sameStart(b: TrackSummary, a: TrackSummary): boolean {
+  if (b.start === undefined || a.start === undefined) return b.start === a.start;
+  const d = Math.abs(a.start - b.start);
+  if (d <= START_SLACK_MS) return true;
+  const p = b.firstSampleMs;
+  return p !== undefined && p === a.firstSampleMs && Math.abs(d - p) <= START_SLACK_MS;
 }
 
 /** Hex characters per sample in TrackSummary.sampleHashes. */
@@ -272,7 +330,7 @@ function describeEdit(changes: TrackChange[]): string {
         case "cut":
           return `${t.kind}: ${t.samples.to ?? 0} of ${t.samples.from ?? 0} ${unit} kept`;
         case "presentation":
-          return `${t.kind}: same ${unit}, shown differently (timing, rotation, crop or edit list)`;
+          return `${t.kind}: same ${unit}, shown differently (codec settings, timing, rotation, crop or edit list)`;
         case "same":
           return `${t.kind} unchanged`;
         case "removed":

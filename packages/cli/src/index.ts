@@ -2,7 +2,7 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
-import { ALL_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
+import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
@@ -25,9 +25,9 @@ Usage:
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
   provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
-  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4] [--cases <list>] [--seed <n>]
+  provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
-  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4] [--json <file>] [--markdown <file>]
+  provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov] [--json <file>] [--markdown <file>]
       Measure what each image and video tool installed here does to a credential.
 
 Report kinds: ${REPORTERS.join(", ")}.
@@ -217,9 +217,9 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
   const cases = values.cases?.split(",").map((s) => s.trim()) as FixtureCase[] | undefined;
   const badF = formats?.filter((f) => !KNOWN_FORMATS.includes(f)) ?? [];
-  const badC = cases?.filter((c) => !ALL_CASES.includes(c)) ?? [];
+  const badC = cases?.filter((c) => !KNOWN_CASES.includes(c)) ?? [];
   if (badF.length) return fail(io, `unknown format: ${badF.join(", ")} (use ${KNOWN_FORMATS.join(", ")})`);
-  if (badC.length) return fail(io, `unknown case: ${badC.join(", ")} (use ${ALL_CASES.join(", ")})`);
+  if (badC.length) return fail(io, `unknown case: ${badC.join(", ")} (use ${KNOWN_CASES.join(", ")})`);
   const seed = values.seed ? Number(values.seed) : undefined;
   if (seed !== undefined && !Number.isInteger(seed)) return fail(io, "--seed must be an integer");
   const index = await generateFixtures({ outDir, ...(formats ? { formats } : {}), ...(cases ? { cases } : {}), ...(seed !== undefined ? { seed } : {}) });

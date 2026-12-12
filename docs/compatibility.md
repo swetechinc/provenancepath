@@ -115,7 +115,28 @@ A freshly signed 2-second H.264 and AAC clip (`fixtures --formats mp4`) on Ubunt
 - **Every FFmpeg command drops the credential, even a plain `-c copy`.** FFmpeg does not copy unknown `uuid` boxes. Nothing about the frames changes, so a pipeline that only remuxes or adds fast start loses the label for no reason. Sign after the last remux.
 - **The tools that keep the store break it.** qt-faststart, MP4Box interleaving and ExifTool move the movie box or the media data and leave the manifest where it was, so the file reads as tampered although no frame changed. ProvenancePath reports these as a container rewrite with the video and audio unchanged.
 - **An edit without re-encoding is named as an edit.** ProvenancePath keeps a short hash of each frame and audio packet, so a trim with `-c copy` shows which frames were kept, and a dropped audio track shows as removed. A start trim with `-ss`, a speed change or a rotation keeps every frame but changes how they are shown, and is reported as such, not as "unchanged". New content spliced onto a cut, or audio replaced next to a cut video, reads as a re-encode. A configuration that rules out `stripped-and-reencoded` also catches `stripped-and-edited`.
-- Not measured: YouTube, Vimeo and social platforms, which need an account and transcode on upload; HLS and DASH packagers; MOV and other ISO BMFF video brands besides MP4.
+- Not measured: YouTube, Vimeo and social platforms, which need an account and transcode on upload. MOV and HLS and DASH packaging are in the next section.
+
+## MOV and streaming, 2026-12-12
+
+The same clip as a QuickTime MOV (`fixtures --formats mov`), plus HLS and DASH packaging of both, on Ubuntu 24.04 with FFmpeg 6.1.1, MP4Box (GPAC) 2.2.1 and ExifTool 12.76. The C2PA engine signs and verifies MOV the way it does MP4. A packaging row runs the packager, then reads its playlist back and verifies the init segment followed by the media segments, which is what a player decodes. The `-frag` rows are MP4 only.
+
+| Tool | Operation | MP4 | MOV | Diagnosis |
+|---|---|---|---|---|
+| Byte copy (control) | copy | ✅ kept | ✅ kept | |
+| FFmpeg 6.1.1 | `-c copy` (remux), fast start, cut, drop audio, re-encode | ➖ removed | ➖ removed | as for MP4 |
+| FFmpeg 6.1.1 | MOV to MP4, `-c copy` | · | ➖ removed | container only, frames unchanged |
+| FFmpeg 6.1.1 | HLS, fMP4 segments, `-c copy` | ➖ removed | ➖ removed | container only, no C2PA box in the init segment or any segment |
+| qt-faststart (FFmpeg 6.1.1) | move the movie box to the front | ⚠️ kept, now invalid | ⚠️ kept, now invalid | container rewrite, frames unchanged |
+| MP4Box (GPAC) 2.2.1 | `-add -new` (remux) | ➖ removed | ➖ removed | MP4: container only. MOV: `stripped-and-edited`, the audio's decoder configuration was dropped |
+| MP4Box (GPAC) 2.2.1 | `-inter 250` | ⚠️ kept, now invalid | ⚠️ kept, now invalid | MP4: container rewrite. MOV: `carried-edited`, the audio's decoder configuration was dropped |
+| MP4Box (GPAC) 2.2.1 | DASH, 1-second segments | ➖ removed | ➖ removed | container only, no C2PA box in the init segment or any segment |
+| ExifTool 12.76 | set one tag / `-all=` | ⚠️ kept, now invalid / ➖ removed | ⚠️ kept, now invalid / ➖ removed | as for MP4 |
+
+- **MOV behaves like MP4, and converting between them changes nothing in the media.** FFmpeg writes the same frames and audio packets into a MOV with QuickTime's own wrapping (a version 1 sound entry, a `wave` box around the AAC configuration, a channel layout, vendor fields in the video entry). ProvenancePath reads past that wrapping, so MOV to MP4 with `-c copy` is reported as a container change that dropped the credential, not as an edit.
+- **Both packagers drop the credential, even with `-c copy`.** FFmpeg's HLS muxer and MP4Box's DASH segmenter write a new init segment without the C2PA box, and no segment carries one. A credential on the source file cannot survive packaging: C2PA puts a stream's manifest in the init segment, with a Merkle tree over the segments and a proof in each, so the stream has to be signed when or after it is packaged.
+- **MP4Box loses a MOV's AAC configuration whenever it rewrites the file** (remux, interleave or fragment). It rewrites the QuickTime `wave` box without the `esds` box that holds the decoder configuration. FFmpeg still decodes the same audio, so ProvenancePath reports the track as the same samples shown differently, but another player may not.
+- **The edit lists FFmpeg writes into an HLS init segment keep the sync.** It shows the audio's first (priming) packet instead of hiding it, and delays every track by the video's reorder delay when it has B-frames, or the video by that packet when it has none. ProvenancePath compares when each track starts relative to the video: a track that moves by more than 2 ms reads as an edit, even at 40 ms, except audio moved by exactly its first packet (priming shown in one file, hidden in the other). The whole presentation may start up to a quarter of a second later. Tested with 25, 29.97 and 30 fps video, with and without B-frames, 44.1 and 48 kHz audio, muxed and separate audio, and 1 and 3 second segments.
 
 ## Timestamps on real AI images, 2026-12-12
 
@@ -138,6 +159,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
 - **Converting to AVIF or HEIC drops it, whatever the encoder.** Sign the converted file with the upload as its parent ingredient.
 - **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
+- **Streaming packagers drop it, and signing the source does not help.** FFmpeg HLS and MP4Box DASH write no C2PA box. Use a packager or signer that signs the init segment and segments, and test it with a `package` step.
 - **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 

@@ -75,8 +75,10 @@ async function version(file: string, args: string[], pattern: RegExp): Promise<s
 const ALL: FixtureFormat[] = ["jpeg", "png", "webp"];
 /** ALL plus AVIF, for tools that read AVIF (a C2PA store there is a uuid box, as in HEIC and MP4). */
 const WITH_AVIF: FixtureFormat[] = [...ALL, "avif"];
-/** WITH_AVIF plus MP4, for tools that read both images and video. */
-const WITH_MP4: FixtureFormat[] = [...WITH_AVIF, "mp4"];
+/** MP4 and QuickTime MOV. */
+const VIDEO: FixtureFormat[] = ["mp4", "mov"];
+/** WITH_AVIF plus video, for tools that read both images and video. */
+const WITH_MP4: FixtureFormat[] = [...WITH_AVIF, ...VIDEO];
 const FF = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}"];
 const cmd = (run: string[], outputExt?: string) => ({ use: "command", with: { run, ...(outputExt ? { outputExt } : {}) } });
 const PILLOW_RESIZE = "import sys;from PIL import Image;im=Image.open(sys.argv[1]);im.resize((max(1,im.width//2),max(1,im.height//2))).save(sys.argv[2])";
@@ -132,17 +134,19 @@ export const COMPAT_TOOLS: CompatTool[] = [
     probe: () => version("ffmpeg", ["-version"], /ffmpeg version (\S+)/),
     operations: async () => [
       { id: "resize", label: "scale=iw/2", formats: ALL, step: cmd([...FF, "-vf", "scale=iw/2:-2", "-frames:v", "1", "{output}"]) },
-      { id: "remux", label: "-c copy (remux)", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"]) },
-      { id: "faststart", label: "-c copy -movflags +faststart", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "+faststart", "{output}"]) },
+      { id: "remux", label: "-c copy (remux)", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"]) },
+      { id: "faststart", label: "-c copy -movflags +faststart", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "+faststart", "{output}"]) },
       {
         id: "fragment",
         label: "-c copy, fragmented MP4",
         formats: ["mp4"],
         step: cmd([...FF, "-map", "0", "-c", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "{output}"]),
       },
-      { id: "cut", label: "-t 1 -c copy (cut)", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-t", "1", "-c", "copy", "{output}"]) },
-      { id: "drop-audio", label: "-an -c copy (drop audio)", formats: ["mp4"], step: cmd([...FF, "-an", "-c", "copy", "{output}"]) },
-      { id: "transcode", label: "re-encode video, copy audio", formats: ["mp4"], step: cmd([...FF, "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy", "{output}"]) },
+      { id: "cut", label: "-t 1 -c copy (cut)", formats: VIDEO, step: cmd([...FF, "-map", "0", "-t", "1", "-c", "copy", "{output}"]) },
+      { id: "drop-audio", label: "-an -c copy (drop audio)", formats: VIDEO, step: cmd([...FF, "-an", "-c", "copy", "{output}"]) },
+      { id: "transcode", label: "re-encode video, copy audio", formats: VIDEO, step: cmd([...FF, "-map", "0", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "copy", "{output}"]) },
+      { id: "to-mp4", label: "MOV to MP4, -c copy", formats: ["mov"], step: cmd([...FF, "-map", "0", "-c", "copy", "{output}"], "mp4") },
+      { id: "hls", label: "HLS, fMP4 segments (-c copy)", formats: VIDEO, step: { use: "package", with: { packager: "ffmpeg-hls", segmentSeconds: 1 } } },
     ],
   },
   {
@@ -150,16 +154,17 @@ export const COMPAT_TOOLS: CompatTool[] = [
     name: "qt-faststart",
     // It has no version flag; it prints its usage, and ships with FFmpeg.
     probe: async () => ((await version("qt-faststart", [], /(usage)/i)) ? ((await version("ffmpeg", ["-version"], /ffmpeg version (\S+)/)) ?? "?") : undefined),
-    operations: async () => [{ id: "faststart", label: "move moov to the front", formats: ["mp4"], step: cmd(["qt-faststart", "{input}", "{output}"]) }],
+    operations: async () => [{ id: "faststart", label: "move moov to the front", formats: VIDEO, step: cmd(["qt-faststart", "{input}", "{output}"]) }],
   },
   {
     id: "mp4box",
     name: "MP4Box (GPAC)",
     probe: () => version("MP4Box", ["-version"], /GPAC version ([\w.]+)/),
     operations: async () => [
-      { id: "remux", label: "-add -new (remux)", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-add", "{input}", "-new", "{output}"]) },
-      { id: "interleave", label: "-inter 250", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-inter", "250", "{input}", "-out", "{output}"]) },
+      { id: "remux", label: "-add -new (remux)", formats: VIDEO, step: cmd(["MP4Box", "-quiet", "-add", "{input}", "-new", "{output}"]) },
+      { id: "interleave", label: "-inter 250", formats: VIDEO, step: cmd(["MP4Box", "-quiet", "-inter", "250", "{input}", "-out", "{output}"]) },
       { id: "fragment", label: "-frag 500", formats: ["mp4"], step: cmd(["MP4Box", "-quiet", "-frag", "500", "{input}", "-out", "{output}"]) },
+      { id: "dash", label: "DASH, 1 s segments", formats: VIDEO, step: { use: "package", with: { packager: "mp4box-dash", segmentSeconds: 1 } } },
     ],
   },
   {
@@ -320,9 +325,13 @@ function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL):
   return words[(small ?? large ?? cells[0]!).outcome];
 }
 
-const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"], ["mp4", "MP4"]];
-/** JPEG, PNG and WebP always, AVIF and MP4 when they were measured, so a run without them keeps the old table. */
-const columnsOf = (r: CompatReport) => COLUMN.filter(([f]) => (f !== "avif" && f !== "mp4") || r.cells.some((c) => c.format === f));
+const COLUMN: Array<[FixtureFormat, string]> = [["jpeg", "JPEG"], ["png", "PNG"], ["webp", "WebP"], ["avif", "AVIF"], ["mp4", "MP4"], ["mov", "MOV"]];
+/** A column for every format that was measured; the three core image formats always, unless the run measured video only. */
+const columnsOf = (r: CompatReport) => {
+  const measured = (f: FixtureFormat) => r.cells.some((c) => c.format === f);
+  const images = r.cells.length === 0 || r.cells.some((c) => c.format !== "mp4" && c.format !== "mov");
+  return COLUMN.filter(([f]) => measured(f) || (images && (f === "jpeg" || f === "png" || f === "webp")));
+};
 
 export function renderCompatMarkdown(r: CompatReport): string {
   const columns = columnsOf(r);

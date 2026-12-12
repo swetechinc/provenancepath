@@ -68,7 +68,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Each track's frames and audio packets are hashed through its sample tables, with how they are shown (codec settings, rotation, timing, edit list) hashed beside them. A remux, fast start or fragmented MP4 reads as unchanged media; a trim, a speed change, a rotation or a dropped track without re-encoding is named (`stripped-and-edited`, `carried-edited`).
 - Stripping rewrites the chunk offsets (`stco`, `co64`), encryption data offsets (`saio`), fragment base offsets and the fragment index, so a stripped MP4 still plays.
 - FFmpeg, qt-faststart, MP4Box and ExifTool on MP4 in the tool matrix: FFmpeg drops the credential even on a plain remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it.
-- Next: MOV, audio-only files and an HLS or DASH packager, and a release candidate when you say so.
+- Next: MOV, audio-only files and an HLS or DASH packager, and a release candidate when you say so. (MOV and packaging: Round 11.)
 
 ## Release candidate 0.1.0-rc.1
 
@@ -77,6 +77,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - `scripts/pack-smoke.sh`, run in CI, packs every package as it would be published, installs the `provenancepath` package alone into an empty project with npm, with its dependencies resolved to the other tarballs, and runs the installed command through the re-sign example. A test checks that only that package declares the command.
 - A release workflow publishes on a version tag only. An unprivileged job checks the tag against every package version, runs the tests and packs the tarballs; a second job in the protected `npm` environment publishes those tarballs with `--ignore-scripts`, dependencies first, skipping any already published. Third-party install scripts never run next to the npm token. See [releasing](releasing.md) and the [changelog](../CHANGELOG.md).
 - Not done: publishing. It needs an npm organization and token, and a tag, which are a maintainer's decision.
+
+## Round 11: MOV and streaming
+
+- QuickTime MOV: read, stripped and tampered like MP4, with signed MOV fixtures. QuickTime's sound entry versions, `wave` box, default channel layouts and video entry vendor fields are read past, so MOV to MP4 with `-c copy` reads as unchanged media.
+- A signed fragmented MP4 fixture (`fixtures --cases fragmented`).
+- A `package` step that runs FFmpeg HLS, MP4Box DASH or your own packager, reads the HLS playlist or DASH manifest back (master playlists, byte ranges, SegmentTemplate with `$Number$` or `$Time$` and a SegmentTimeline, SegmentList, SegmentBase, BaseURL), verifies init segment plus segments, and counts C2PA boxes in each. Paths must stay inside the packager's output; MPEG-TS and encrypted streams are refused with a reason.
+- MOV and both packagers in the tool matrix: both packagers drop the credential; MP4Box interleaving a MOV drops its AAC configuration.
+- Not done: checking stream reading against a stream signed with per-segment Merkle proofs. The C2PA engine used here cannot sign one, and the reference command-line tool that can (`c2patool`) was not installed for this round. Next: that, audio-only files, and publishing when you say so.
 
 ## Later
 

@@ -223,7 +223,7 @@ describe.skipIf(!hasFfmpeg)("MP4 with real tools", () => {
 
   it("signs every fixture case and each gets the verdict it promises", async () => {
     const r = await run(parseConfig({ version: 1, inputs: [{ fixtures: "fixtures" }], pipelines: [{ name: "copy", steps: [{ name: "copy", use: "copy" }] }] }, dir));
-    expect(r.cases.length).toBe(8);
+    expect(r.cases.length).toBe(9); // the 8 cases every format has, plus fragmented
     for (const c of r.cases) expect([c.input.id, c.original?.verdict]).toEqual([c.input.id, c.input.expectedVerdict]);
   }, 60_000);
 
