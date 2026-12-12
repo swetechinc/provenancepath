@@ -1,0 +1,534 @@
+{
+  "schema": "provenancepath.baseline/v1",
+  "createdAt": "2026-12-11T23:19:09.550Z",
+  "cases": {
+    "upload-keep-metadata/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-keep-metadata/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-keep-metadata/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-keep-metadata/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-keep-metadata/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-keep-metadata/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-keep-metadata/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-original/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "upload-original/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "upload-original/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "upload-original/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "upload-original/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "upload-original/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "upload-original/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "upload-original/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "upload-original/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-original/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "upload-resize/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-resize/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-resize/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-resize/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-container-only",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    },
+    "upload-resize/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "upload-resize/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "upload-resize/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "upload"
+    }
+  }
+}

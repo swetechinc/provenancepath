@@ -1,0 +1,60 @@
+name: Service examples
+
+# Runs the Next.js Image, Thumbor and upload-server examples against real
+# running services, and compares the results with each example's committed
+# baseline. Fails when a service breaks credentials differently than recorded,
+# or stops breaking them (then the baseline and the example's README need
+# updating). The results are in the job summary.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    name: Next.js, Thumbor, upload server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install the upload server
+        working-directory: examples/upload-server
+        run: npm ci --no-audit --no-fund
+      - name: Install and build the Next.js app
+        working-directory: examples/nextjs-image
+        run: |
+          npm ci --no-audit --no-fund
+          npx next build
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Install Thumbor
+        working-directory: examples/thumbor
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --quiet -r requirements.txt
+      - name: Run the examples against their baselines
+        run: scripts/service-examples.sh
+        env:
+          THUMBOR: ${{ github.workspace }}/examples/thumbor/.venv/bin/thumbor
+          NEXT_TELEMETRY_DISABLED: "1"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: service-examples
+          path: out/services/

@@ -8,3 +8,5 @@ reports/
 .corpus/
 examples/*/fixtures/
 .next/
+.venv/
+out/

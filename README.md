@@ -112,7 +112,7 @@ After every step ProvenancePath also records:
 The tests run on generated fixtures, but they are also checked against real files and real services:
 
 - **A pinned corpus of real signed files** ([corpus/corpus.json](corpus/corpus.json)): images from Bing Image Creator and ChatGPT, a Nikon camera image, C2PA conformance samples with broken signatures, data and links, an MP4 and a HEIC. CI downloads them, checks their hashes and checks the result for each. This is how ProvenancePath learned that an expired signing certificate is a trust problem and not tampering, that a failed ingredient signature must be reported even when the active manifest is fine, and that Bing labels its images as AI-generated only in free text, so tools that read the IPTC type miss it.
-- **Real services** ([examples](examples)): a Next.js app, Thumbor and a small upload server, each with a config and what we measured. All of them except a plain upload dropped the credential and the AI label, for test fixtures and for the real Bing and ChatGPT images.
+- **Real services** ([examples](examples)): a Next.js app, Thumbor and a small upload server, each with a config and what we measured. All of them except a plain upload dropped the credential and the AI label, for test fixtures and for the real Bing and ChatGPT images. CI starts all three on every pull request and compares the results with a committed baseline, so a change in what they do is caught.
 
 To verify real files you need real trust anchors. Pass the [C2PA trust list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list) and, for older files, the interim list that the Content Authenticity Initiative's Verify site uses. `--trust` and `--allowed` can be given more than once, and so can `trust.anchors` in a config:
 
@@ -127,9 +127,10 @@ provenancepath inspect .corpus/bing_creator_cloud_surfing_puppy.jpg \
 ```sh
 provenancepath test --baseline provenancepath.baseline.json --update-baseline   # record today's results, commit the file
 provenancepath test --baseline provenancepath.baseline.json                     # later: exit 1 only on regressions
+provenancepath test --baseline provenancepath.baseline.json --strict-baseline   # or: exit 1 on any difference
 ```
 
-A regression is a case that now fails and did not, or now fails at a different step or for a different cause. Known failures still appear in every report (as `skipped` in JUnit) and fixed ones are listed, so you can tighten the baseline as you go.
+A regression is a case that now fails and did not, or now fails at a different step, for a different cause, or with a different final verdict. `--strict-baseline` also fails when a case is fixed, passes with a different final verdict, is new, or no longer runs; use it to watch a service you don't control. `--update-baseline` refuses to record a run in which any case errored, so a service that was down never becomes the expected result. Known failures still appear in every report (as `skipped` in JUnit) and fixed ones are listed, so you can tighten the baseline as you go.
 
 ### GitHub Action
 

@@ -35,6 +35,10 @@ export interface BaselineComparison {
   fixed: BaselineChange[];
   /** In the baseline but not in this run. */
   missing: string[];
+  /** Passing in both, but ending with a different verdict (say, broken became missing). Fails only a strict comparison. */
+  changed: BaselineChange[];
+  /** Passing now and not in the baseline. Fails only a strict comparison. */
+  added: string[];
 }
 
 function entry(c: CaseResult): BaselineEntry {
@@ -54,18 +58,22 @@ export function makeBaseline(report: RunReport): Baseline {
 }
 
 export function compareBaseline(report: RunReport, baseline: Baseline): BaselineComparison {
-  const out: BaselineComparison = { regressions: [], known: [], fixed: [], missing: [] };
+  const out: BaselineComparison = { regressions: [], known: [], fixed: [], missing: [], changed: [], added: [] };
   const seen = new Set<string>();
   for (const c of report.cases) {
     seen.add(c.id);
     const now = entry(c);
     const was = baseline.cases[c.id];
     const failing = now.status !== "pass";
+    // Older baselines may lack a final verdict; only compare it when recorded.
+    const sameVerdict = !was || was.finalVerdict === undefined || was.finalVerdict === now.finalVerdict;
     if (!failing) {
-      if (was && was.status !== "pass") out.fixed.push({ id: c.id, was, now });
+      if (!was) out.added.push(c.id);
+      else if (was.status !== "pass") out.fixed.push({ id: c.id, was, now });
+      else if (!sameVerdict) out.changed.push({ id: c.id, was, now });
       continue;
     }
-    const same = was && was.status === now.status && was.breakCause === now.breakCause && was.breakStep === now.breakStep;
+    const same = was && was.status === now.status && was.breakCause === now.breakCause && was.breakStep === now.breakStep && sameVerdict;
     (same ? out.known : out.regressions).push({ id: c.id, ...(was ? { was } : {}), now });
   }
   out.missing = Object.keys(baseline.cases).filter((id) => !seen.has(id));
@@ -76,6 +84,11 @@ export async function readBaseline(path: string): Promise<Baseline> {
   const b = JSON.parse(await readFile(path, "utf8")) as Baseline;
   if (b.schema !== "provenancepath.baseline/v1" || typeof b.cases !== "object") throw new Error(`${path} is not a ProvenancePath baseline`);
   return b;
+}
+
+/** Differences that a strict comparison fails on: anything but known failures and unchanged passes. */
+export function strictDifferences(c: BaselineComparison): number {
+  return c.regressions.length + c.fixed.length + c.missing.length + c.changed.length + c.added.length;
 }
 
 export async function writeBaseline(path: string, report: RunReport): Promise<Baseline> {

@@ -100,10 +100,12 @@ export function renderTerminal(report: RunReport, opts: { color?: boolean } = {}
     lines.push("");
     lines.push(bold(`Baseline ${b.path}: ${b.regressions.length} regression(s), ${b.known.length} known failure(s), ${b.fixed.length} fixed`));
     for (const r of b.regressions) {
-      const was = r.was ? `${r.was.status}${r.was.breakCause ? ` (${r.was.breakCause})` : ""}` : "not in baseline";
-      lines.push(`  ${red("regressed")} ${r.id}: was ${was}, now ${r.now.status}${r.now.breakCause ? ` (${r.now.breakCause} at ${r.now.breakStep})` : ""}`);
+      const was = r.was ? `${r.was.status}${r.was.breakCause ? ` (${r.was.breakCause})` : ""}${r.was.finalVerdict ? `, ended ${r.was.finalVerdict}` : ""}` : "not in baseline";
+      lines.push(`  ${red("regressed")} ${r.id}: was ${was}, now ${r.now.status}${r.now.breakCause ? ` (${r.now.breakCause} at ${r.now.breakStep})` : ""}${r.now.finalVerdict ? `, ended ${r.now.finalVerdict}` : ""}`);
     }
     for (const f of b.fixed) lines.push(`  ${green("fixed")} ${f.id}`);
+    for (const c of b.changed ?? []) lines.push(`  ${yellow("changed")} ${c.id}: still passes, but ended ${c.now.finalVerdict} instead of ${c.was?.finalVerdict}`);
+    if (b.added?.length) lines.push(dim(`  ${b.added.length} passing case(s) are not in the baseline`));
     if (b.missing.length) lines.push(dim(`  ${b.missing.length} baseline case(s) did not run`));
   }
   const s = report.summary;
@@ -207,7 +209,7 @@ export function renderMarkdown(report: RunReport): string {
   if (report.baseline) {
     const b = report.baseline;
     lines.push("");
-    lines.push(`Baseline \`${mdCell(b.path)}\`: **${b.regressions.length} regression(s)**, ${b.known.length} known failure(s), ${b.fixed.length} fixed.`);
+    lines.push(`Baseline \`${mdCell(b.path)}\`: **${b.regressions.length} regression(s)**, ${b.known.length} known failure(s), ${b.fixed.length} fixed, ${b.changed?.length ?? 0} passing with another verdict, ${b.added?.length ?? 0} new, ${b.missing.length} missing.`);
   }
   const regressed = new Set(report.baseline?.regressions.map((r) => r.id));
   const bad = report.cases.filter((c) => c.status !== "pass" && (!report.baseline || regressed.has(c.id)));

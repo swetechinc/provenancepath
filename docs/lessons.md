@@ -139,7 +139,7 @@ Garry asked to keep building and make sure it really works before any release. S
 
 **Limits I hit**
 
-- I ran Next.js and Thumbor on my own machine. They are not in CI yet, because each needs a service started first; the examples folder has what is needed to rerun them.
+- I ran Next.js and Thumbor on my own machine. Round 6 moved them into CI.
 - I could not get real Gemini or Adobe Firefly images with a known source and licence, so the corpus has none.
 
 **Independent review of Round 5**
@@ -155,3 +155,19 @@ A fresh review found 7 bugs, all fixed with tests in `packages/runner/test/revie
 - Two inputs could get the same id. Ids are now checked across all inputs, and a file outside the config's folder is named by file name only when that name is unique. Baselines that used `../` ids from this branch would need updating; none were released.
 
 The lesson from Round 4 held: the review found real problems my own tests did not, two of them security problems in code that handles untrusted service responses and files.
+
+## Round 6: services in CI (2026-12-11)
+
+- The service examples now run in CI against committed baselines, using ProvenancePath's own baseline feature. The check fails in both directions: when a service breaks credentials differently, and when it stops breaking them, because then the README and compatibility notes would be wrong.
+- Next.js refused to build the example inside the repo: it found the repo's pnpm lockfile and took the repo root as the workspace. The example now sets `turbopack.root` to its own folder.
+- I checked the baselines are stable by running all three services twice with no differences, and checked the failure path by pointing a pipeline at a different endpoint.
+- Every dependency is pinned, including dependencies of dependencies: npm lockfiles for the Node examples (installed with `npm ci`) and a full `pip freeze` for Thumbor. A new release of a service then shows up as a deliberate baseline update, not a surprise.
+- A second review of the CI script found that recording a baseline while a service was down would have saved a baseline full of errors, and that cases dropped from a run never failed it. Both are fixed: a baseline is only written when every case ran, and a missing case fails the check. It also asked whether stopping `npx next start` stops Next.js. It didn't: a server from my first run was still running. The script now starts the `next` binary directly, and refuses to start when a port is already taken, since the health check would otherwise reach the wrong server.
+
+A second, full review of the Round 6 pull request found one important gap and eight small ones, all fixed:
+
+- The baseline ignored the final verdict. A service that started turning `broken` into `missing` would have matched, as would a passing case whose result changed. A failing case now regresses when its final verdict changes too, and the new `--strict-baseline` flag fails on any difference at all: regressions, fixed cases, passing cases with another verdict, new cases and missing ones. The service check uses it, since there we want to hear about every change in a service we don't control.
+- `--update-baseline` itself now refuses to record a run in which any case errored, so the check no longer depends on the script running the tests twice.
+- Smaller fixes: the Next.js example's `start` script listens on 127.0.0.1 only, the upload server caps uploads at 50 MB and says it is a test fixture, the workflow uses Python 3.13 (the version the Thumbor pins came from) and does not keep the checkout token, and the READMEs explain the upload server's 4 known failures and why its PNG "resize" cases are only re-encodes.
+
+The lesson: a regression check is only as good as what it compares. "Same status, same cause" looked complete until I asked what else a service could change without the check noticing.

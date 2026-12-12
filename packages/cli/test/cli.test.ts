@@ -121,4 +121,32 @@ describe("cli", () => {
     expect(reg.out()).toMatch(/1 regression/);
     expect(reg.out()).toContain(failingId);
   });
+  it("--strict-baseline fails on any difference, and an errored run is never recorded", async () => {
+    await writeFile(
+      join(dir, "strict.yml"),
+      ["version: 1", "inputs: [{ fixtures: ./fx }]", "pipelines:", "  - name: thumb", "    steps: [{ name: resize, use: sharp, with: { resize: { width: 64 } } }]", "    expect: [{ id: survives, verdict: [verified] }]"].join("\n"),
+    );
+    expect(await main(["test", "-c", "strict.yml", "--strict-baseline"], io(dir).io)).toBe(2);
+    expect(await main(["test", "-c", "strict.yml", "--baseline", "s.json", "--update-baseline", "--strict-baseline"], io(dir).io)).toBe(2);
+    expect(await main(["test", "-c", "strict.yml", "--baseline", "s.json", "--update-baseline"], io(dir).io)).toBe(0);
+    expect(await main(["test", "-c", "strict.yml", "--baseline", "s.json", "--strict-baseline"], io(dir).io)).toBe(0);
+    // A case in the baseline that did not run passes a plain comparison but not a strict one.
+    const b = JSON.parse(await readFile(join(dir, "s.json"), "utf8"));
+    b.cases["gone"] = { status: "pass" };
+    await writeFile(join(dir, "s.json"), JSON.stringify(b));
+    expect(await main(["test", "-c", "strict.yml", "--baseline", "s.json"], io(dir).io)).toBe(0);
+    const strict = io(dir);
+    expect(await main(["test", "-c", "strict.yml", "--baseline", "s.json", "--strict-baseline"], strict.io)).toBe(1);
+    expect(strict.out()).toMatch(/1 baseline case\(s\) did not run/);
+
+    // A service that is down errors every case; --update-baseline must not record that.
+    await writeFile(
+      join(dir, "down.yml"),
+      ["version: 1", "allowNetwork: true", "inputs: [{ fixtures: ./fx }]", "pipelines:", "  - name: up", "    steps: [{ name: upload, use: http, with: { url: \"http://127.0.0.1:9/upload\", field: file } }]", "    expect: [{ id: survives, verdict: [verified] }]"].join("\n"),
+    );
+    const down = io(dir);
+    expect(await main(["test", "-c", "down.yml", "--baseline", "down.json", "--update-baseline"], down.io)).toBe(1);
+    expect(down.err()).toMatch(/errored, so the baseline was not written/);
+    await expect(readFile(join(dir, "down.json"), "utf8")).rejects.toThrow();
+  });
 });

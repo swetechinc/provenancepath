@@ -37,7 +37,11 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Several trust lists at once (C2PA trust list plus the interim Verify list); certificate and ingredient problems reported apart from tampering; free-text AI labels.
 - AVIF fixtures, and AVIF, HEIC and MP4 forensics; GIF, TIFF and SVG recognised.
 - `http` steps for services that fetch by URL, measured on Next.js Image, Thumbor and an upload server ([compatibility.md](compatibility.md#services-2026-12-11)).
-- Next: run the service examples in CI, a decoded-pixel comparison for lossless tools, real Gemini and Firefly samples, and a release candidate when you say so.
+- Next: a decoded-pixel comparison for lossless tools, real Gemini and Firefly samples, and a release candidate when you say so.
+
+## Round 6: services in CI
+
+- A workflow starts Next.js 16.5.1, Thumbor 7.8.0 and the sharp upload server on every pull request, runs each example and compares it with a committed baseline (288 cases). It fails when a service breaks credentials differently, stops breaking them, or a recorded case no longer runs, so the docs can't go stale.
 
 ## Later
 
