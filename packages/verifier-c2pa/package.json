@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@provenancepath/core": "workspace:*",
+    "@provenancepath/forensics": "workspace:*",
     "@contentauth/c2pa-node": "0.12.3"
   },
   "publishConfig": {

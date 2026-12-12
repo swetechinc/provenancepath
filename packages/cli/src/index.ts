@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readBaseline, run, writeBaseline } from "@provenancepath/runner";
+import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, StreamError, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
@@ -25,6 +25,8 @@ Usage:
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
   provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
+      A file may be an HLS playlist (.m3u8) or DASH manifest (.mpd): the stream is read from its folder,
+      and a stream signed segment by segment is checked segment by segment.
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov] [--json <file>] [--markdown <file>]
@@ -123,6 +125,12 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
   }
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
   if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} samples`).join("; ")}`);
+  const sp = v.segmentProofs;
+  if (sp) {
+    lines.push(`  segments     ${sp.segments} media segments, ${sp.withProof} with a proof; ${sp.status === "valid" ? `each matches the signed Merkle tree (${sp.assertion ?? "BMFF hash"}), once and in order` : "the stream does not match its manifest"}`);
+    for (const p of sp.problems.slice(0, 10)) lines.push(`  segment !    ${p.message}`);
+    if (sp.problems.length > 10) lines.push(`  segment !    and ${sp.problems.length - 10} more`);
+  }
   if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
   if (v.timestamp) {
@@ -162,8 +170,8 @@ async function cmdInspect(args: string[], io: Io): Promise<number> {
   const { verifier, ...policy } = await verifierFor(values, io);
   const results = [];
   for (const p of positionals) {
-    const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
-    const obs = await observe(p, bytes, verifier);
+    const asset = await readAsset(resolve(io.cwd, p));
+    const obs = await observe(p, asset.bytes, verifier, asset.stream);
     const verdict = deriveVerdict(obs.verification);
     const history = credentialHistory(obs.verification);
     results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(history.length ? { history } : {}), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
@@ -178,10 +186,14 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
   if (positionals.length !== 2) return fail(io, "diff needs exactly two files: <before> <after>");
   const { verifier } = await verifierFor(values, io);
   const [a, b] = positionals as [string, string];
-  const before = await observe(a, new Uint8Array(await readFile(resolve(io.cwd, a))), verifier);
-  const after = await observe(b, new Uint8Array(await readFile(resolve(io.cwd, b))), verifier);
+  const read = async (p: string) => {
+    const asset = await readAsset(resolve(io.cwd, p));
+    return { asset, obs: await observe(p, asset.bytes, verifier, asset.stream) };
+  };
+  const { obs: before } = await read(a);
+  const { asset: afterAsset, obs: after } = await read(b);
   const verdicts = deriveVerdicts([before, after]);
-  const d = diagnose(before, after);
+  const d = diagnose(before, after, [], afterAsset.stream ? { stream: {} } : {});
   if (values.json) {
     io.stdout(JSON.stringify({ before: { file: a, verdict: verdicts[0] }, after: { file: b, verdict: verdicts[1] }, diagnosis: d }, null, 2) + "\n");
   } else {
@@ -298,6 +310,7 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
     loaded = await loadConfig(resolve(io.cwd, values.config));
   } catch (e) {
     if (e instanceof ConfigError) return fail(io, e.message);
+    if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     throw e;
   }
   let report: import("@provenancepath/runner").RunReport;
@@ -380,6 +393,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     }
     if (err.code === "ENOENT") return fail(io, err.message);
     if (e instanceof ConfigError) return fail(io, e.message);
+    if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     throw e;
   }
 }

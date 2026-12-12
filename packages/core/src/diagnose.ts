@@ -15,6 +15,9 @@ import { isMovie } from "./types.js";
 const STREAM_FIX =
   "A segmented stream needs a C2PA-aware packager or signer: C2PA puts the manifest in the init segment, with a Merkle tree over the media segments, and a proof in each segment. Sign while packaging, or sign the init segment and segments after packaging. Signing the file before packaging does not carry over.";
 
+const SEGMENTED_FIX =
+  "A stream signed segment by segment is signed as segments: the manifest in the init segment holds a Merkle tree with one leaf per media segment. Serve the init segment and every media segment as they were signed, once each and in order. A step that rewrites, re-cuts or joins segments must sign its output as a new asset, with the signed stream as its parent ingredient.";
+
 /** What the step said about its output that the file itself can't. */
 export interface DiagnoseContext {
   /** The output is a stream read back from a packager. `kinds` lists the track kinds read, when video and audio were separate renditions and only some were read. */
@@ -104,7 +107,10 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     return out("unsupported", "warning", `The output of "${next.step}" could not be evaluated: ${b.error ?? "unsupported asset"}.`);
   }
 
-  if (ca.fileSha256 === cb.fileSha256) {
+  // The input was a stream signed segment by segment; the output is one file, even when its bytes are the joined segments.
+  const fromSegments = a.segmentProofs?.status === "valid" && !b.segmentProofs && context.stream === undefined;
+
+  if (ca.fileSha256 === cb.fileSha256 && !fromSegments) {
     return out("unchanged", "ok", `"${next.step}" passed the asset through byte for byte.`);
   }
 
@@ -122,12 +128,20 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   // The credential is gone.
   if (!hasCredential) {
+    if (fromSegments && essenceChanged === false && pixelsChanged !== true) {
+      return out(
+        "stripped-container-only",
+        "error",
+        `"${next.step}" turned the signed stream into one file without changing the coded video and audio, and dropped the credential.`,
+        SEGMENTED_FIX,
+      );
+    }
     // A decoded difference outranks the essence hash, which can miss how a file assembles its picture.
     if (essenceChanged === false && pixelsChanged !== true && stream) {
       return out(
         "stripped-container-only",
         "error",
-        `"${next.step}" packaged the video for streaming without changing the coded ${unread.length ? `${read!.join(" and ")} (the ${unread.join(" and ")} is a separate rendition and was not compared)` : "video and audio"}, but the stream carries no credential.`,
+        `"${next.step}" ${a.segmentProofs?.status === "valid" ? "re-packaged the signed stream" : "packaged the video for streaming"} without changing the coded ${unread.length ? `${read!.join(" and ")} (the ${unread.join(" and ")} is a separate rendition and was not compared)` : "video and audio"}, but the stream carries no credential.`,
         STREAM_FIX,
       );
     }
@@ -206,6 +220,30 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   }
 
   // Present but invalid.
+  // A stream whose segments no longer match its manifest: say which segments, whatever else changed.
+  const segs = b.segmentProofs;
+  if (segs?.status === "invalid" && storeChanged === false) {
+    const order = segs.problems.every((p) => p.code.startsWith("stream.segment."));
+    const listed = segs.problems.slice(0, 3).map((p) => p.message);
+    const more = segs.problems.length > 3 ? ` (and ${segs.problems.length - 3} more)` : "";
+    const cause: Cause = essenceChanged === false ? "carried-container-rewritten" : edited || order ? "carried-edited" : "carried-reencoded";
+    return out(
+      cause,
+      "error",
+      `"${next.step}" kept the stream's manifest, but the segments no longer match it: ${listed.join("; ")}${more}. The credential now reads as tampered.`,
+      order
+        ? "Serve every signed segment once, in the order it was signed. A player that skips, repeats or reorders segments plays a stream the manifest does not describe."
+        : SEGMENTED_FIX,
+    );
+  }
+  if (fromSegments && storeChanged === false && essenceChanged === false && pixelsChanged !== true) {
+    return out(
+      "carried-container-rewritten",
+      "error",
+      `"${next.step}" turned the signed stream into one file and kept its manifest, which signs each segment separately, so as one file the content hash no longer lines up. The credential now reads as tampered.`,
+      SEGMENTED_FIX,
+    );
+  }
   if (storeChanged === false) {
     if (essenceChanged === false && pixelsChanged !== true) {
       const moved = structuralChanges.filter((c) => c.beforeCarrier).map((c) => `${c.kind === "added" ? "+" : "-"}${c.id}`);

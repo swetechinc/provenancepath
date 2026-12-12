@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { glob } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   type Diagnosis,
   type EngineInfo,
@@ -20,7 +20,8 @@ import { inspect } from "@provenancepath/forensics";
 import { createRequire } from "node:module";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 import type { PemSigner } from "@provenancepath/fixtures";
-import { type Adapter, type AdapterContext, StepError, createAdapter } from "./adapters.js";
+import { type Adapter, type AdapterContext, MAX_OUTPUT_BYTES, StepError, createAdapter } from "./adapters.js";
+import { reassemble } from "./stream.js";
 import { ConfigError, type Expectation, type LoadedConfig, type PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
@@ -189,10 +190,32 @@ export async function resolveTrust(loaded: LoadedConfig): Promise<{ anchors?: st
   return { source: { kind: "none" } };
 }
 
-export async function observe(step: string, bytes: Uint8Array, verifier: Verifier): Promise<Observation> {
+/** Whether a path names an HLS playlist (.m3u8) or a DASH manifest (.mpd). */
+export const isPlaylist = (path: string): boolean => /\.(m3u8|mpd)$/i.test(path);
+
+/**
+ * Read an input. A file is read as is. An HLS playlist or DASH manifest is read
+ * as the stream a player would fetch: its init segment and media segments,
+ * joined as one fragmented MP4 and also kept apart, so a stream signed segment
+ * by segment can be verified segment by segment. Only the playlist's own
+ * folder is read, and only complete (VOD) playlists.
+ */
+export async function readAsset(path: string, options: { rendition?: string | number; signal?: AbortSignal } = {}): Promise<{ bytes: Uint8Array; stream?: { init: Uint8Array; segments: Uint8Array[] }; details?: Record<string, string | number> }> {
+  if (!isPlaylist(path)) return { bytes: new Uint8Array(await readFile(path)) };
+  const r = await reassemble(dirname(path), basename(path), { maxBytes: MAX_OUTPUT_BYTES, ...options });
+  return { bytes: r.bytes, stream: { init: r.init, segments: r.segments }, details: r.details };
+}
+
+/**
+ * Inspect and verify one asset. A stream read back from a packager also passes
+ * its init and media segments, so a stream signed segment by segment is
+ * checked segment by segment.
+ */
+export async function observe(step: string, bytes: Uint8Array, verifier: Verifier, stream?: { init: Uint8Array; segments: Uint8Array[] }): Promise<Observation> {
   const format: MediaFormat = sniffFormat(bytes);
   const carrier = inspect(bytes);
-  const [verification, pixels] = await Promise.all([verifier.verify(bytes, format), pixelFingerprint(bytes, format)]);
+  const verifying = stream && verifier.verifyStream ? verifier.verifyStream({ bytes, ...stream }) : verifier.verify(bytes, format);
+  const [verification, pixels] = await Promise.all([verifying, pixelFingerprint(bytes, format)]);
   return { step, carrier, verification, ...(pixels ? { pixels } : {}) };
 }
 
@@ -210,11 +233,13 @@ export async function runCase(
 ): Promise<CaseResult> {
   const started = performance.now();
   const id = `${pipeline.name}/${input.id}`;
-  const bytes = new Uint8Array(await readFile(input.path));
-  const original = await observe("original", bytes, verifier);
+  const asset = await readAsset(input.path, options.signal ? { signal: options.signal } : {});
+  const bytes = asset.bytes;
+  const original = await observe("original", bytes, verifier, asset.stream);
   const observations: Observation[] = [original];
   const steps: StepRecord[] = [];
   let current: Uint8Array = bytes;
+  let currentStream = asset.stream;
   const history = new Map<string, Uint8Array>([["original", bytes]]);
   let error: string | undefined;
   const artifactDir = options.artifactsDir ? join(options.artifactsDir, safe(pipeline.name), folderFor(input.id)) : undefined;
@@ -232,7 +257,10 @@ export async function runCase(
       const out = await adapter.run({ bytes: current, format: sniffFormat(current), history }, options.signal);
       record.durationMs = Math.round(performance.now() - t0);
       if (out.details) record.details = out.details;
-      const obs = await observe(stepConfig.name, out.bytes, verifier);
+      // The copy step hands on a stream as a stream. Any other step that writes one file, even
+      // the joined segments byte for byte, makes a file, which is verified as a file.
+      const stream = out.stream ?? (adapter.kind === "copy" && currentStream && Buffer.from(out.bytes).equals(Buffer.from(current)) ? currentStream : undefined);
+      const obs = await observe(stepConfig.name, out.bytes, verifier, stream);
       observations.push(obs);
       record.observation = obs;
       const prev = observations[observations.length - 2]!;
@@ -248,6 +276,7 @@ export async function runCase(
         record.artifact = join(artifactDir, name);
       }
       current = out.bytes;
+      currentStream = stream;
       history.set(stepConfig.name, out.bytes);
       steps.push(record);
     } catch (e) {

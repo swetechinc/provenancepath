@@ -56,6 +56,8 @@ export interface StepOutput {
   bytes: Uint8Array;
   /** Extra facts about how the step ran, kept in the report (e.g. the argv used, the HTTP status). */
   details?: Record<string, string | number>;
+  /** For a packager's output: the init segment and media segments that `bytes` joins, so a stream signed segment by segment can be checked. */
+  stream?: { init: Uint8Array; segments: Uint8Array[] };
 }
 
 export interface Adapter {
@@ -131,8 +133,8 @@ function packageAdapter(opts: Extract<StepConfig, { use: "package" }>["with"]): 
         const args = argv.map((a) => a.replaceAll("{input}", inPath).replaceAll("{outdir}", outDir));
         await execTool(args, opts.timeoutMs ?? 120_000, signal);
         try {
-          const { bytes, details } = await reassemble(outDir, playlist, { maxBytes: MAX_OUTPUT_BYTES, ...(signal ? { signal } : {}), ...(opts.rendition !== undefined ? { rendition: opts.rendition } : {}) });
-          return { bytes, details: { packager: opts.packager === "command" ? argv[0]! : opts.packager, ...details } };
+          const { bytes, init, segments, details } = await reassemble(outDir, playlist, { maxBytes: MAX_OUTPUT_BYTES, ...(signal ? { signal } : {}), ...(opts.rendition !== undefined ? { rendition: opts.rendition } : {}) });
+          return { bytes, stream: { init, segments }, details: { packager: opts.packager === "command" ? argv[0]! : opts.packager, ...details } };
         } catch (e) {
           if (e instanceof StreamError) throw new StepError(e.message, { packager: opts.packager });
           throw e;

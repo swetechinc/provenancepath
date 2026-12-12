@@ -127,7 +127,12 @@ export interface VerificationResult {
   presence: Presence;
   integrity: Integrity;
   trust: Trust;
-  /** Raw engine state, kept for audit (for c2pa-rs: Trusted, Valid, Invalid). */
+  /**
+   * Raw engine state, kept for audit (for c2pa-rs: Trusted, Valid, Invalid).
+   * For a stream signed segment by segment, the state the engine gives the
+   * init segment, with ProvenancePath's segment check in place of the BMFF
+   * hash the engine cannot check without the segments.
+   */
   engineState?: string;
   activeManifest?: ManifestSummary;
   /** Labels of every manifest in the store, oldest first as reported by the engine. */
@@ -146,14 +151,47 @@ export interface VerificationResult {
   timestamp?: TimestampTrust;
   /** Ingredients whose own manifests failed validation. The active manifest can still be valid. */
   ingredientProblems?: Array<{ title?: string; manifest?: string; failures: string[] }>;
+  /**
+   * For a stream signed segment by segment (a Merkle tree over the media
+   * segments): what checking each segment's proof against the manifest found.
+   * The engine checks the init segment; ProvenancePath checks the segments.
+   */
+  segmentProofs?: SegmentProofCheck;
   /** Set when the engine could not evaluate the asset. */
   error?: string;
   unsupported?: boolean;
 }
 
+/** The result of checking a segmented stream's per-segment proofs. */
+export interface SegmentProofCheck {
+  /** valid: the init segment and every media segment match the signed tree, each once and in order. */
+  status: "valid" | "invalid";
+  /** The hash assertion's label, e.g. c2pa.hash.bmff.v3. */
+  assertion?: string;
+  segments: number;
+  /** Media segments that carry a proof box. */
+  withProof: number;
+  problems: Array<{
+    /** A C2PA validation code (assertion.bmffHash.mismatch) or a stream code (stream.segment.missing, .duplicated, .outOfOrder). */
+    code: string;
+    message: string;
+    /** The media segment it is about, counted from 1 in playlist order. */
+    segment?: number;
+  }>;
+}
+
+/** A stream read back from a packager: the init segment and media segments, and all of them joined as one file. */
+export interface StreamParts {
+  bytes: Uint8Array;
+  init: Uint8Array;
+  segments: Uint8Array[];
+}
+
 export interface Verifier {
   readonly engine: EngineInfo;
   verify(bytes: Uint8Array, format?: MediaFormat): Promise<VerificationResult>;
+  /** Verify a segmented stream. Verifiers without it are given the joined file. */
+  verifyStream?(stream: StreamParts): Promise<VerificationResult>;
 }
 
 /* ------------------------------------------------------------------------ */

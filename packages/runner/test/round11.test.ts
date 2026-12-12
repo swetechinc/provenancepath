@@ -322,7 +322,7 @@ describe("reading a stream back", () => {
     await bad({ "e.m3u8": `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:1,\na.m4s\n${E}`, "a.m4s": seg(0) }, "e.m3u8", /encrypt/i);
     await bad({ "u.m3u8": pl("#EXTINF:1,\nhttps://example.com/a.m4s\n"), "init.mp4": init }, "u.m3u8", /not a relative path/);
     await bad({ "p.m3u8": pl("#EXTINF:1,\n../../etc/passwd\n"), "init.mp4": init }, "p.m3u8", /outside/);
-    await bad({ "m.m3u8": pl("#EXTINF:1,\ngone.m4s\n"), "init.mp4": init }, "m.m3u8", /not written/);
+    await bad({ "m.m3u8": pl("#EXTINF:1,\ngone.m4s\n"), "init.mp4": init }, "m.m3u8", /is not there/);
     await bad({ "n.m3u8": `#EXTM3U\n#EXTINF:1,\na.m4s\n${E}`, "a.m4s": seg(0) }, "n.m3u8", /no init segment/);
     await bad({ "x.txt": "hello" }, "x.txt", /neither/);
     await bad({ "live.m3u8": "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:1,\na.m4s\n", "init.mp4": init, "a.m4s": seg(0) }, "live.m3u8", /EXT-X-ENDLIST/);
@@ -340,11 +340,11 @@ describe("reading a stream back", () => {
     await writeFile(join(outside, "secret.txt"), "secret");
     const d = await stream({ "l.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:1,\nseg.m4s\n#EXTINF:1,\nup/secret.txt\n#EXT-X-ENDLIST\n`, "init.mp4": init });
     await symlink(join(outside, "secret.txt"), join(d, "seg.m4s"));
-    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the packager's output/);
+    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the stream's folder/);
     await rm(join(d, "seg.m4s"));
     await writeFile(join(d, "seg.m4s"), seg(0));
     await symlink(outside, join(d, "up"));
-    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the packager's output/);
+    await expect(read(d, "l.m3u8")).rejects.toThrow(/outside the stream's folder/);
     // A link that stays inside is fine.
     const ok = await stream({ "k.m3u8": `#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:1,\nlink.m4s\n#EXT-X-ENDLIST\n`, "init.mp4": init, "real.m4s": seg(0) });
     await symlink(join(ok, "real.m4s"), join(ok, "link.m4s"));
