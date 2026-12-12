@@ -27,7 +27,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            imagemagick libvips-tools python3-pil ffmpeg libjpeg-turbo-progs webp libimage-exiftool-perl optipng
+            imagemagick libvips-tools python3-pil ffmpeg libjpeg-turbo-progs webp libimage-exiftool-perl optipng \
+            libavif-bin libheif-examples libheif-plugin-x265 libheif-plugin-aomenc
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Run the matrix

@@ -11,7 +11,7 @@ export * from "./xmp.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
 export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replaceWebpEssence } from "./webp.js";
-export { parseBmff, inspectBmff, stripBmff, extractBmffStore, tamperBmff, replaceBmffEssence, ilocExtents, shiftIloc } from "./bmff.js";
+export { parseBmff, inspectBmff, stripBmff, extractBmffStore, tamperBmff, replaceBmffEssence, ilocExtents, itemTypes, shiftIloc } from "./bmff.js";
 
 const C2PA_STORE_UUID = Uint8Array.from([0x63, 0x32, 0x70, 0x61, 0x00, 0x11, 0x00, 0x10, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71]);
 

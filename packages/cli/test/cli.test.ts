@@ -186,6 +186,19 @@ describe.skipIf(!corpusFiles.every(existsSync))("cli timestamps on real files", 
     expect(wrongList.out()).not.toMatch(/--tsa\)/);
   });
 
+  it("shows where a credential came from", async () => {
+    const t = io(corpus);
+    expect(await main(["inspect", google, ...trust, "--tsa", tsa], t.io)).toBe(0);
+    // A transcode of an AI image whose parent was itself made from an earlier AI image: four manifests deep.
+    expect(t.out()).toMatch(/history\n {4}urn:c2pa:\S+ · signed by Google Media Processing Services/);
+    expect(t.out()).toMatch(/\n {6}parentOf: urn:c2pa:\S+ · signed by Google/);
+    expect(t.out()).toMatch(/\n {8}c2pa\.created \[trainedAlgorithmicMedia\]/);
+    const j = io(corpus);
+    expect(await main(["inspect", google, "--json"], j.io)).toBe(0);
+    const [r] = JSON.parse(j.out());
+    expect(r.history.map((e: { depth: number }) => e.depth)).toEqual([0, 1, 2, 3]);
+  });
+
   it("names the right reason when a timestamp is not checked", async () => {
     const none = io(corpus);
     expect(await main(["inspect", google], none.io)).toBe(0);

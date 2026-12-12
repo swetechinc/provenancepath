@@ -72,7 +72,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   // The credential is gone.
   if (!hasCredential) {
-    if (essenceChanged === false) {
+    // A decoded difference outranks the essence hash, which can miss how a file assembles its picture.
+    if (essenceChanged === false && pixelsChanged !== true) {
       return out(
         "stripped-container-only",
         "error",
@@ -136,7 +137,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   // Present but invalid.
   if (storeChanged === false) {
-    if (essenceChanged === false) {
+    if (essenceChanged === false && pixelsChanged !== true) {
       const moved = structuralChanges.filter((c) => c.beforeCarrier).map((c) => `${c.kind === "added" ? "+" : "-"}${c.id}`);
       const where = moved.length ? ` (${moved.join(", ")} before the manifest)` : "";
       return out(

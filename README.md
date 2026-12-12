@@ -160,12 +160,14 @@ The action builds ProvenancePath from source, runs `provenancepath test`, writes
 Other commands:
 
 ```sh
-provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, ingredients, carrier
+provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
 provenancepath fixtures ./fixtures                     # 27 test-signed files with expected results
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
 ```
+
+When a credential builds on earlier ones, `inspect` and the HTML report show its history: each manifest from the newest back to the original, who signed it, with what tool, and what it says was done. Google's C2PA 2.2 sample, for example, is a transcode of an AI image that was itself made from an earlier AI image, four manifests deep.
 
 Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `html` (one self-contained file with no scripts). Exit code 0 when everything passes, 1 when a check fails or a step errors, 2 for bad usage or config. When the config names no trust anchors and the inputs are fixtures, the fixtures' **test** anchors are used and every report says so.
 
@@ -224,7 +226,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 
 ## Scope and limits
 
-- Formats: JPEG, PNG, WebP and AVIF are tested end to end, with fixtures. HEIC and MP4 are verified and inspected, and their C2PA box can be stripped or tampered when the file keeps its offsets in `iloc` (MP4 `stco` offsets are not rewritten yet). GIF, TIFF and SVG are verified by the engine but not taken apart.
+- Formats: JPEG, PNG, WebP and AVIF are tested end to end, with fixtures; the tool matrix includes AVIF and HEIC encoders. HEIC and MP4 are verified and inspected, and their C2PA box can be stripped or tampered when the file keeps its offsets in `iloc` (MP4 `stco` offsets are not rewritten yet). GIF, TIFF and SVG are verified by the engine but not taken apart.
 - A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.

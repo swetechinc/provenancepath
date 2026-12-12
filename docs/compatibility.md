@@ -68,6 +68,29 @@ Real signed JPEGs from the [corpus](../corpus/corpus.json): Adobe Firefly, the G
 
 The first row is the one to watch: a lossless optimizer, the kind that runs in many build and CDN pipelines, makes a genuine Firefly or Gemini image read as tampered. ProvenancePath's corpus test checks this on every pull request.
 
+## AVIF and HEIC, 2026-12-12
+
+Freshly signed JPEG, PNG and AVIF fixtures on Ubuntu 24.04. In AVIF and HEIC the manifest store is a `uuid` box, not a JPEG segment, but the tools behave the same way.
+
+| Tool | Operation | JPEG | PNG | WebP | AVIF |
+|---|---|---|---|---|---|
+| Byte copy (control) | copy | ✅ kept | ✅ kept | · | ✅ kept |
+| sharp 0.35.6 (libvips 8.18.8) | re-encode | ➖ removed | ➖ removed | · | ➖ removed |
+| sharp 0.35.6 (libvips 8.18.8) | resize | ➖ removed | ➖ removed | · | ➖ removed |
+| sharp 0.35.6 (libvips 8.18.8) | resize, keepMetadata() | ➖ removed | ➖ removed | · | ➖ removed |
+| sharp 0.35.6 (libvips 8.18.8) | to AVIF, keepMetadata() | ➖ removed | ➖ removed | · | · |
+| ImageMagick 6.9.12-98 | re-encode | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | · | ➖ removed |
+| ImageMagick 6.9.12-98 | -resize 50% | ⚠️ kept, now invalid; > 64 KB store: ⚠️ kept, unreadable | ➖ removed | · | ➖ removed |
+| ExifTool 12.76 | set one tag | ⚠️ kept, now invalid | ⚠️ kept, now invalid | · | ⚠️ kept, now invalid |
+| ExifTool 12.76 | -all= | ➖ removed | ➖ removed | · | ➖ removed |
+| avifenc (libavif) 1.0.4 | to AVIF | ➖ removed | ➖ removed | · | · |
+| heif-enc (libheif) 1.17.6 | to HEIC | ➖ removed | ➖ removed | · | · |
+| heif-enc (libheif) 1.17.6 | to AVIF | ➖ removed | ➖ removed | · | · |
+
+- Every encoder that writes AVIF or HEIC (avifenc, heif-enc, sharp, ImageMagick) drops the credential, also from an AVIF input and also with sharp's `keepMetadata()`. A site that converts uploads to AVIF serves them unlabeled.
+- ExifTool keeps the AVIF store while adding an Exif item to the file, so the credential's BMFF hash fails and the image reads as tampered, exactly as with JPEG and PNG. ProvenancePath hashes the image items, and what decides how they are shown (primary item, references, properties), rather than the whole `mdat` box, so it reports this as a container rewrite with the image data unchanged. A real single-image HEIC from the c2pa-rs samples keeps the same image hash after ExifTool tags it. In an animated AVIF or HEIF sequence the frames sit outside the items, so ProvenancePath hashes the whole `mdat` there, and any tag edit reads as a change to the image data.
+- Not measured: hosted image CDNs. Cloudinary, imgix and Cloudflare Images need an account. The public proxy wsrv.nl and the imgproxy container could not be reached from the machine these measurements ran on.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
@@ -87,6 +110,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **Removing is the common case.** sharp (even with `keepMetadata()`), libvips, Pillow, FFmpeg, ImageMagick 7 and cwebp drop the credential. The output is unlabeled, not mislabeled. Fix: re-sign derivatives with the upload as a parent ingredient (the `resign` step tests this end to end).
 - **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. ProvenancePath compares decoded pixels to show that nothing in the picture changed. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
+- **Converting to AVIF or HEIC drops it, whatever the encoder.** Sign the converted file with the upload as its parent ingredient.
 - **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 

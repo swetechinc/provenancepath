@@ -55,6 +55,13 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Every result reports the timestamp (`trusted`, `untrusted`, `invalid`, `unchecked`), `inspect` warns when a verified credential has an expiry date hidden in it, and a `timestamp` expectation checks that a pipeline's own re-signed credentials will last.
 - Next: a release candidate when you say so.
 
+## Round 9: AVIF, HEIC and credential history
+
+- AVIF and HEIC in the tool matrix: avifenc, heif-enc, sharp and ImageMagick drop the credential when they write AVIF or HEIC; ExifTool breaks an AVIF credential the way it breaks a JPEG one.
+- HEIF and AVIF image data is hashed per image item, so a tool that only adds metadata reads as a container rewrite, not a re-encode.
+- A credential history in `inspect`, its JSON and the HTML report: every manifest from the newest back to the original.
+- Not done: hosted image CDNs, which need an account or a network this project's machine could not reach. Next: those, when there is an account to test with, and a release candidate when you say so.
+
 ## Later
 
 Video rewriting (MP4 `stco` offsets) and audio, remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

@@ -10,12 +10,21 @@ describe("compat", () => {
     expect(control).toHaveLength(4); // 2 formats x (small store, > 64 KB store)
     expect(control.every((c) => c.outcome === "kept" && c.cause === "unchanged")).toBe(true);
     const sharp = r.cells.filter((c) => c.tool === "sharp");
-    expect(sharp.length).toBe(3 * 4);
+    expect(sharp.length).toBe(4 * 4); // 4 operations x 2 formats x (small store, > 64 KB store)
     expect(sharp.every((c) => c.outcome === "removed")).toBe(true);
     const md = renderCompatMarkdown(r);
     expect(md).toMatch(/\| Byte copy \(control\) \| copy \| ✅ kept \| ✅ kept \| · \|/);
     expect(md).not.toMatch(/Not installed here/);
     expect(renderCompatTerminal(r)).toMatch(/resize, keepMetadata\(\)\s+jpeg: removed {2}png: removed/);
+  });
+
+  it("adds an AVIF column only when AVIF was measured", async () => {
+    const r = await runCompat({ tools: ["control"], formats: ["png", "avif"] });
+    expect(r.cells.filter((c) => c.format === "avif").every((c) => c.outcome === "kept")).toBe(true);
+    const md = renderCompatMarkdown(r);
+    expect(md).toMatch(/\| Tool \| Operation \| JPEG \| PNG \| WebP \| AVIF \|/);
+    expect(md).toMatch(/\| Byte copy \(control\) \| copy \| · \| ✅ kept \| · \| ✅ kept \|/);
+    expect(renderCompatTerminal(r)).toMatch(/copy\s+png: kept {2}avif: kept/);
   });
 
   it("reports tools that are not installed instead of failing", async () => {
