@@ -11,11 +11,11 @@ import { inspectStore } from "./jumbf.js";
 export * from "./xmp.js";
 export * from "./cbor.js";
 export { verifySegmentProofs, checkMerkleProof, bmffExclusionHash, type SegmentProofReport, type SegmentProblem, type SegmentProblemCode } from "./segments.js";
-export { mp4Tracks, tracksEssence, mediaTracks, shiftMp4Offsets, MAX_SAMPLE_HASHES } from "./mp4.js";
+export { mp4Tracks, tracksEssence, mediaTracks, shiftMp4Offsets, MAX_SAMPLE_HASHES, MAX_AUDIO_HASHES } from "./mp4.js";
 export { parseJpeg, app11Packets, reassembleJumbf, inspectJpeg, stripJpeg, extractJpegStore, tamperJpeg } from "./jpeg.js";
 export { parsePng, inspectPng, stripPng, extractPngStore, tamperPng } from "./png.js";
 export { parseWebp, inspectWebp, stripWebp, extractWebpStore, tamperWebp, replaceWebpEssence } from "./webp.js";
-export { trimAudio, MAX_AUDIO_HASHES, inspectMp3, inspectWav, inspectFlac, extractMp3Store, extractWavStore, extractFlacStore, stripMp3, stripWav, stripFlac, tamperMp3, tamperWav, tamperFlac } from "./audio.js";
+export { trimAudio, inspectMp3, inspectWav, inspectFlac, extractMp3Store, extractWavStore, extractFlacStore, stripMp3, stripWav, stripFlac, tamperMp3, tamperWav, tamperFlac } from "./audio.js";
 export { parseId3, leadingId3, type Id3Tag, type Id3Frame } from "./id3.js";
 export { parseBmff, inspectBmff, stripBmff, extractBmffStore, tamperBmff, replaceBmffEssence, ilocExtents, itemTypes, shiftIloc } from "./bmff.js";
 

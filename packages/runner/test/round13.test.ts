@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { compareTracks, deriveVerdict, diagnose, essenceNoun, isAudio, isTimed, sniffFormat, type Observation } from "@provenancepath/core";
+import { compareTracks, deriveVerdict, diagnose, essenceNoun, sampleUnit, isAudio, isTimed, sniffFormat, type Observation } from "@provenancepath/core";
 import { baseAudio, generateFixtures, KNOWN_FORMATS, syntheticWav } from "@provenancepath/fixtures";
 import { extractStore, inspect, leadingId3, stripC2pa, tamperEssence, trimAudio } from "@provenancepath/forensics";
 import { COMPAT_TOOLS, observe, parseConfig, run } from "@provenancepath/runner";
@@ -198,6 +198,42 @@ describe("signed audio fixtures and what steps do to them", () => {
     expect(derived.carrier.tracks![0]!.samples).toBe(39);
   }, 60_000);
 
+  it("runs the installed tag editors in place, as the tool matrix does, and reads what each did", async () => {
+    const expected: Record<string, string> = { id3v2: "stripped-container-only", eyed3: "carried-container-rewritten", mutagen: "carried-container-rewritten" };
+    const tools = [];
+    for (const t of COMPAT_TOOLS.filter((t) => t.id in expected)) if (await t.probe()) tools.push(t);
+    for (const t of tools) {
+      const op = (await t.operations())[0]!;
+      const r = await run(
+        parseConfig({ version: 1, inputs: [{ fixtures: "fixtures", formats: ["mp3"], cases: ["captured"] }], pipelines: [{ name: t.id, steps: [{ name: op.id, ...op.step }] }] }, dir),
+      );
+      expect([t.id, r.cases[0]!.steps[0]!.diagnosis?.cause]).toEqual([t.id, expected[t.id]]);
+      expect(r.cases[0]!.steps[0]!.diagnosis?.summary).toMatch(/blocks|frames|audio/);
+    }
+    // On M4A the tags live in the movie box, so the fix is the movie one, not "edit tags before signing" alone.
+    const mutagen = tools.find((t) => t.id === "mutagen");
+    if (mutagen) {
+      const op = (await mutagen.operations())[0]!;
+      const r = await run(parseConfig({ version: 1, inputs: [{ fixtures: "fixtures", formats: ["m4a"], cases: ["captured"] }], pipelines: [{ name: "m", steps: [{ name: op.id, ...op.step }] }] }, dir));
+      const d = r.cases[0]!.steps[0]!.diagnosis!;
+      expect(d.cause).toBe("carried-container-rewritten");
+      expect(d.remediation).toMatch(/fast-start, interleaving and tag edits/);
+    }
+  }, 120_000);
+
+  it("words a step that takes an image out of audio as an image step, and names audio units", async () => {
+    const jpegDir = await mkdtemp(join(tmpdir(), "pp-r13-j-"));
+    await generateFixtures({ outDir: jpegDir, formats: ["jpeg"], cases: ["captured"] });
+    const jpeg = stripC2pa(new Uint8Array(await readFile(join(jpegDir, "jpeg/captured.jpg"))));
+    const d = diagnose(await obs("in", await fx("mp3/captured.mp3")), await obs("cover", jpeg));
+    expect(d.summary).toMatch(/re-encoded the image/);
+    expect(d.remediation).toMatch(/A transformed image needs/);
+    const wav = await fx("wav/captured.wav");
+    expect(diagnose(await obs("in", wav), await obs("cut", trimAudio(wav, 0.5))).summary).toMatch(/audio: 100 of 200 blocks kept/);
+    expect(sampleUnit("audio", "flac")).toBe("frames");
+    expect(sampleUnit("audio", "mp4a")).toBe("samples");
+  }, 60_000);
+
   it.skipIf(!hasFfmpeg)("runs a pipeline over audio: ffmpeg's -c copy drops the credential but keeps the audio", async () => {
     const r = await run(
       parseConfig(
@@ -220,7 +256,7 @@ describe("signed audio fixtures and what steps do to them", () => {
 });
 
 describe("the tool matrix", () => {
-  it("measures audio tools on audio fixtures", async () => {
+  it("lists the audio tools and the formats each operation claims", async () => {
     const ops = await Promise.all(COMPAT_TOOLS.map(async (t) => ({ tool: t.id, ops: await t.operations() })));
     const by = (tool: string) => ops.find((o) => o.tool === tool)!.ops;
     for (const t of ["lame", "sox", "id3v2", "eyed3", "mutagen", "mp3gain", "flac"]) expect(ops.map((o) => o.tool)).toContain(t);

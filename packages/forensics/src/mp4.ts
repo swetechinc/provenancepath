@@ -16,6 +16,11 @@ import type { TrackSummary } from "@provenancepath/core";
 const MAX_SAMPLES = 2_000_000;
 /** Tracks up to this many samples keep a short hash per sample, for recognising a cut. */
 export const MAX_SAMPLE_HASHES = 100_000;
+/**
+ * The same limit for sound: audio frames are short, so a million (about seven
+ * hours of AAC or MP3, two and three-quarter hours of WAV in 10 ms blocks).
+ */
+export const MAX_AUDIO_HASHES = 1_000_000;
 
 interface Box {
   type: string;
@@ -676,7 +681,7 @@ export function mp4Tracks(buf: Uint8Array): TrackSummary[] | undefined {
   const start = starts(tracks);
   return tracks.map((t) => {
     const all = createHash("sha256");
-    const keep = t.samples.length <= MAX_SAMPLE_HASHES;
+    const keep = t.samples.length <= (t.handler === "soun" ? MAX_AUDIO_HASHES : MAX_SAMPLE_HASHES);
     const each: string[] = [];
     for (const s of t.samples) {
       const bytes = buf.subarray(s.offset, s.offset + s.size);

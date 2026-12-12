@@ -45,7 +45,7 @@ const MP4_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso
 /**
  * Tell AVIF, HEIF and MP4 apart by the ftyp box. The major brand decides when it
  * names one; compatible brands only break ties. QuickTime (`qt  `) is its own
- * format; audio-only M4A is not treated as video.
+ * format, and so is M4A (by its major brand only), which is diagnosed as audio.
  */
 function bmffFlavour(bytes: Uint8Array): MediaFormat {
   const size = ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0;

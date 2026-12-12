@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges } from "@provenancepath/core";
+import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, StreamError, writeBaseline } from "@provenancepath/runner";
@@ -124,7 +124,7 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     }
   }
   if (c.c2pa.present) lines.push(`  carrier      ${c.c2pa.ranges.length} segment(s), ${c.c2pa.storeLength} bytes, ${c.c2pa.manifestLabels.length} manifest(s)`);
-  if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} samples`).join("; ")}`);
+  if (c.tracks?.length) lines.push(`  tracks       ${c.tracks.map((t) => `${t.kind} ${t.codec}, ${t.samples} ${sampleUnit(t.kind, t.codec)}`).join("; ")}`);
   const sp = v.segmentProofs;
   if (sp) {
     lines.push(`  segments     ${sp.segments} media segments, ${sp.withProof} with a proof; ${sp.status === "valid" ? `each matches the signed Merkle tree (${sp.assertion ?? "BMFF hash"}), once and in order` : "the stream does not match its manifest"}`);

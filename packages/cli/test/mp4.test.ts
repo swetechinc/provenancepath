@@ -15,7 +15,7 @@ describe.skipIf(!hasFfmpeg)("cli on MP4", () => {
     expect(await main(["fixtures", "fx", "--formats", "mp4", "--cases", "captured"], io)).toBe(0);
     lines.length = 0;
     await main(["inspect", "fx/mp4/captured.mp4"], io);
-    expect(lines.join("")).toMatch(/tracks\s+video avc1, 30 samples; audio mp4a, 33 samples/);
+    expect(lines.join("")).toMatch(/tracks\s+video avc1, 30 frames; audio mp4a, 33 samples/);
     const cut = spawnSync("ffmpeg", ["-nostdin", "-loglevel", "error", "-y", "-i", join(dir, "fx/mp4/captured.mp4"), "-map", "0", "-t", "1", "-c", "copy", join(dir, "cut.mp4")]);
     expect(cut.status).toBe(0);
     lines.length = 0;

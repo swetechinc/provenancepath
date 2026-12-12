@@ -257,7 +257,7 @@ export interface TrackSummary {
   setup?: string;
   /**
    * A short hash of each sample, concatenated, for tracks up to 100,000 samples
-   * (1,000,000 for MP3, WAV and FLAC). Not enumerable, so JSON reports leave it out.
+   * (1,000,000 for audio tracks). Not enumerable, so JSON reports leave it out.
    */
   sampleHashes?: string;
   /**

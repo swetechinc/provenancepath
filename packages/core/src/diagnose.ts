@@ -53,8 +53,8 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   // MP4, QuickTime and M4A share their sample tables, so a remux between them compares track by track;
   // an MP3, WAV or FLAC file is one audio track and compares with its own format.
   const isVideo = isTimed(ca.format) && isTimed(cb.format) && (ca.format === cb.format || (isMovie(ca.format) && isMovie(cb.format)));
-  // Words for timed media: "audio" when neither side has a video track.
-  const timed = isTimed(ca.format) || isTimed(cb.format);
+  // Words for timed media, when both sides are timed (a poster frame or cover art taken out of one is an image): "audio" when neither has a video track.
+  const timed = isTimed(ca.format) && isTimed(cb.format);
   const audioOnly = timed && !hasVideo(ca) && !hasVideo(cb);
   const thing = audioOnly ? "audio" : "video";
   const read = context.stream?.kinds;
@@ -259,7 +259,7 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
         `"${next.step}" kept the manifest and the ${media}, but ${audioOnly ? `rewrote the tags or the container${where}` : `rewrote the container${where}`}, so the ${timed ? "content hash" : "data hash"} no longer lines up. The credential now reads as tampered.${profileNote}`,
         stream
           ? STREAM_FIX
-          : audioOnly
+          : audioOnly && !isMovie(ca.format)
           ? "Edit tags (title, artist, artwork, loudness tags) before signing, not after: the manifest's hash covers the tags as well as the audio, so any tag change after signing reads as tampering. Or re-sign the output with the input as a parent ingredient."
           : timed
           ? "Run fast-start, interleaving and tag edits before signing, not after, or re-sign the output with the input as a parent ingredient. Moving the movie box or media data changes what the content hash covers."
@@ -375,15 +375,31 @@ function isCut(before: TrackSummary, after: TrackSummary): boolean {
   return false;
 }
 
+/**
+ * What a track's samples are called: frames for video and for MP3 and FLAC
+ * audio, blocks for WAV (hashed in fixed blocks of PCM), samples otherwise
+ * (an MP4 or QuickTime sample).
+ */
+export function sampleUnit(kind: TrackSummary["kind"], codec?: string): string {
+  if (kind === "video") return "frames";
+  if (kind === "audio" && codec) {
+    if (["mp3", "mp2", "mp1", "flac"].includes(codec)) return "frames";
+    if (["pcm", "float", "adpcm"].includes(codec) || codec.startsWith("pcm-") || codec.startsWith("wav-")) return "blocks";
+  }
+  return "samples";
+}
+
 function describeEdit(changes: TrackChange[]): string {
   return changes
     .map((t) => {
-      const unit = t.kind === "video" ? "frames" : "samples";
+      const unit = sampleUnit(t.kind, t.codec.to ?? t.codec.from);
       switch (t.change) {
         case "cut":
           return `${t.kind}: ${t.samples.to ?? 0} of ${t.samples.from ?? 0} ${unit} kept`;
         case "presentation":
-          return `${t.kind}: same ${unit}, shown differently (codec settings, timing, rotation, crop or edit list)`;
+          return t.kind === "audio"
+            ? `audio: same ${unit}, played differently (codec settings, encoder delay and padding, timing or edit list)`
+            : `${t.kind}: same ${unit}, shown differently (codec settings, timing, rotation, crop or edit list)`;
         case "same":
           return `${t.kind} unchanged`;
         case "removed":

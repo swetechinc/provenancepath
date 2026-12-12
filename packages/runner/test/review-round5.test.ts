@@ -100,7 +100,7 @@ describe("format sniffing", () => {
     expect(sniffFormat(enc('<!DOCTYPE html><html><body><svg width="1"></svg>502 Bad Gateway'))).toBe("unknown");
     expect(sniffFormat(enc('<?xml version="1.0"?>\n<!-- logo -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x">\n<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe("svg");
   });
-  it("lets the major brand decide, leaves audio out and tells QuickTime apart", () => {
+  it("lets the major brand decide, keeps M4A apart and tells QuickTime apart", () => {
     expect(sniffFormat(ftypOf("heic", "avif"))).toBe("heic");
     expect(sniffFormat(ftypOf("mif1", "avif"))).toBe("avif");
     expect(sniffFormat(ftypOf("M4A ", "M4A "))).toBe("m4a");

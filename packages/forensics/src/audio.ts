@@ -3,7 +3,7 @@ import type { CarrierReport, StructureUnit, TrackSummary } from "@provenancepath
 import { mpegFrameHeader, sha256Hex } from "@provenancepath/core";
 import { id3Units, leadingId3, stripId3Stores } from "./id3.js";
 import { inspectStore } from "./jumbf.js";
-import { tracksEssence } from "./mp4.js";
+import { MAX_AUDIO_HASHES, tracksEssence } from "./mp4.js";
 import { provenanceFromXmp } from "./xmp.js";
 
 /**
@@ -15,12 +15,6 @@ import { provenanceFromXmp } from "./xmp.js";
 
 /** Hex characters per sample in sampleHashes, as for MP4 tracks. */
 const SAMPLE_HASH = 8;
-/**
- * Frames or blocks with a short hash each. Higher than for MP4, because audio
- * frames are short: two and three-quarter hours of WAV at 10 ms a block, about
- * seven hours of MP3. Longer files get no short hashes, so a cut reads as a change.
- */
-export const MAX_AUDIO_HASHES = 1_000_000;
 
 interface Frames {
   codec: string;
@@ -296,7 +290,7 @@ function riffChunks(buf: Uint8Array, problems: string[]): { chunks: Chunk[]; end
   return { chunks, end: Math.min(end, Math.max(12, p)) };
 }
 
-const WAVE_CODECS: Record<number, string> = { 1: "pcm", 3: "float", 6: "alaw", 7: "ulaw", 0x11: "adpcm", 0x55: "mp3" };
+const WAVE_CODECS: Record<number, string> = { 1: "pcm", 3: "float", 6: "pcm-alaw", 7: "pcm-ulaw", 0x11: "adpcm", 0x55: "wav-mp3" };
 
 /** Bytes of PCM per sample hash: 10 ms of audio, so a trim on a 10 ms boundary reads as a cut. */
 function wavBlock(fmt: Uint8Array | undefined): { codec: string; setup: string; block: number } {
