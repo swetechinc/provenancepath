@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -8,6 +8,7 @@ import { type MediaFormat, mimeTypeOf, sniffFormat } from "@provenancepath/core"
 import { stripC2pa, tamperEssence } from "@provenancepath/forensics";
 import { type PemSigner, signDerived } from "@provenancepath/fixtures";
 import type { StepConfig } from "./config.js";
+import { reassemble, StreamError } from "./stream.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -62,7 +63,7 @@ export interface Adapter {
   run(input: StepInput, signal?: AbortSignal): Promise<StepOutput>;
 }
 
-const EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", unknown: "bin" };
+const EXT: Record<string, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", mov: "mov", unknown: "bin" };
 
 export class StepError extends Error {
   constructor(
@@ -96,7 +97,51 @@ export function createAdapter(step: StepConfig, ctx: AdapterContext = {}): Adapt
       return imagemagickAdapter(step.with.args, step.with.outputExt, step.with.timeoutMs);
     case "http":
       return httpAdapter(step.with);
+    case "package":
+      return packageAdapter(step.with);
   }
+}
+
+/**
+ * Runs a streaming packager, then reads back the rendition a player would
+ * fetch (the init segment and every media segment, in playlist order) as one
+ * fragmented MP4, so it can be verified and compared like any other file.
+ */
+function packageAdapter(opts: Extract<StepConfig, { use: "package" }>["with"]): Adapter {
+  const seconds = String(opts.segmentSeconds);
+  const [argv, playlist] =
+    opts.packager === "ffmpeg-hls"
+      ? [
+          ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", "{input}", "-map", "0", "-c", "copy", "-f", "hls", "-hls_segment_type", "fmp4",
+            "-hls_time", seconds, "-hls_playlist_type", "vod", "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", "{outdir}/seg_%d.m4s", "{outdir}/index.m3u8"],
+          "index.m3u8",
+        ]
+      : opts.packager === "mp4box-dash"
+        ? [["MP4Box", "-quiet", "-dash", String(Math.round(opts.segmentSeconds * 1000)), "-rap", "-segment-name", "seg_", "-out", "{outdir}/manifest.mpd", "{input}"], "manifest.mpd"]
+        : [opts.run!, opts.playlist!];
+  return {
+    kind: "package",
+    async run(input, signal) {
+      const dir = await mkdtemp(join(tmpdir(), "provenancepath-"));
+      try {
+        const inPath = join(dir, `input.${EXT[input.format]}`);
+        const outDir = join(dir, "out");
+        await mkdir(outDir);
+        await writeFile(inPath, input.bytes);
+        const args = argv.map((a) => a.replaceAll("{input}", inPath).replaceAll("{outdir}", outDir));
+        await execTool(args, opts.timeoutMs ?? 120_000, signal);
+        try {
+          const { bytes, details } = await reassemble(outDir, playlist, { maxBytes: MAX_OUTPUT_BYTES, ...(opts.rendition !== undefined ? { rendition: opts.rendition } : {}) });
+          return { bytes, details: { packager: opts.packager === "command" ? argv[0]! : opts.packager, ...details } };
+        } catch (e) {
+          if (e instanceof StreamError) throw new StepError(e.message, { packager: opts.packager });
+          throw e;
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  };
 }
 
 function sharpAdapter(opts: Extract<StepConfig, { use: "sharp" }>["with"]): Adapter {
@@ -131,23 +176,8 @@ export function commandAdapter(argv: string[], outputExt?: string, timeoutMs = 6
         const outPath = join(dir, `output.${outputExt ?? EXT[input.format]}`);
         await writeFile(inPath, input.bytes);
         const args = argv.map((a) => a.replaceAll("{input}", inPath).replaceAll("{output}", outPath));
-        const [file, ...rest] = args;
-        if (!file) throw new StepError("command is empty");
-        try {
-          await execFileAsync(file, rest, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) });
-        } catch (e) {
-          const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean };
-          if (err.code === "ENOENT") throw new StepError(`command not found: ${file}`, { command: file });
-          const why =
-            err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
-              ? "was stopped after writing more than 16 MB to stdout or stderr"
-              : err.name === "AbortError"
-                ? "was cancelled"
-                : err.killed
-                  ? `timed out after ${timeoutMs} ms`
-                  : `exited with ${err.code}`;
-          throw new StepError(`${file} ${why}${err.stderr ? `: ${String(err.stderr).trim().slice(0, 500)}` : ""}`, { command: file });
-        }
+        await execTool(args, timeoutMs, signal);
+        const file = args[0]!;
         let bytes: Buffer;
         try {
           bytes = await readFile(outPath);
@@ -161,6 +191,27 @@ export function commandAdapter(argv: string[], outputExt?: string, timeoutMs = 6
       }
     },
   };
+}
+
+/** Run a tool with execFile (no shell), turning its failures into StepErrors that say what happened. */
+async function execTool(args: string[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  const [file, ...rest] = args;
+  if (!file) throw new StepError("command is empty");
+  try {
+    await execFileAsync(file, rest, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) });
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean };
+    if (err.code === "ENOENT") throw new StepError(`command not found: ${file}`, { command: file });
+    const why =
+      err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+        ? "was stopped after writing more than 16 MB to stdout or stderr"
+        : err.name === "AbortError"
+          ? "was cancelled"
+          : err.killed
+            ? `timed out after ${timeoutMs} ms`
+            : `exited with ${err.code}`;
+    throw new StepError(`${file} ${why}${err.stderr ? `: ${String(err.stderr).trim().slice(0, 500)}` : ""}`, { command: file });
+  }
 }
 
 let magickBinary: Promise<string> | undefined;

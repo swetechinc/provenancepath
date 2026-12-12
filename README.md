@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC and MP4, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, video packaged for HLS and DASH streaming, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -40,7 +40,7 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 
 ## What is different about it
 
-- **Carrier forensics.** Its own parsers for where credentials live (JPEG APP11/JUMBF, including stores split across many segments; PNG `caBX`; WebP `C2PA`; the C2PA `uuid` box in AVIF, HEIC and MP4; XMP `dcterms:provenance`). It hashes the coded image data separately from metadata, so it can tell "only metadata was rewritten" from "the image was re-encoded". For MP4 it reads each track's sample tables and hashes every frame and audio packet, and separately how they are shown (codec settings, rotation, timing, edit list), so a remux, fast start or fragmenting reads as unchanged media and a speed change or rotation does not.
+- **Carrier forensics.** Its own parsers for where credentials live (JPEG APP11/JUMBF, including stores split across many segments; PNG `caBX`; WebP `C2PA`; the C2PA `uuid` box in AVIF, HEIC, MP4 and MOV; XMP `dcterms:provenance`). It hashes the coded image data separately from metadata, so it can tell "only metadata was rewritten" from "the image was re-encoded". For MP4 it reads each track's sample tables and hashes every frame and audio packet, and separately how they are shown (codec settings, rotation, timing, edit list), so a remux, fast start, fragmenting or a MOV to MP4 conversion reads as unchanged media and a speed change or rotation does not.
 - **Step diagnosis.** For each step it names the cause (`stripped-container-only`, `stripped-lossless`, `stripped-and-edited`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-lossless`, `carried-edited`, `carried-reencoded`, `re-signed`, `replaced`, ...) with a concrete remediation. It compares the coded image data and the decoded pixels, so it can tell a metadata rewrite from a lossless re-compression from a real re-encode. A `causeNot` list that names `carried-reencoded` or `stripped-and-reencoded` also rules out its lossless kind, and the same goes for the `-edited` kinds (a video trimmed, retimed, rotated or given a dropped or added track without re-encoding), so configs written before those causes existed keep catching them.
 - **Multi-axis results.** Presence, integrity, trust and lineage are recorded separately. Verdicts (`verified`, `untrusted`, `missing`, `stripped`, `broken`, `re-signed`, `unsupported`) are derived by explicit rules. A missing credential is never treated as evidence that content is human-made.
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
@@ -86,6 +86,22 @@ thumbnail  original → upload (http) → resize (imagemagick)
 
 Every input is verified after every step. The run names the first step that lost or broke each credential, the cause, the evidence (image data changed or not, manifest bytes changed or not, segments added or removed) and a fix. Expectations apply by default only to inputs that arrived with a valid credential, so unsigned files are reported, not failed.
 
+A video pipeline that packages for streaming looks like this; both packagers drop the credential today, and the report says so with the fix:
+
+```yaml
+inputs:
+  - fixtures: ./fixtures
+    formats: [mp4, mov]
+pipelines:
+  - name: streaming
+    steps:
+      - name: hls
+        use: package
+        with: { packager: ffmpeg-hls, segmentSeconds: 2 }
+    expect:
+      - verdict: [verified, re-signed]
+```
+
 Steps:
 
 | `use` | What it runs |
@@ -96,6 +112,7 @@ Steps:
 | `command` | Any local tool; `{input}` and `{output}` become temp file paths. Runs without a shell. |
 | `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. For services that fetch images by URL (Next.js Image, Thumbor, imgproxy), `method: GET` with `serveInput: true` serves the input from a one-off local address and puts it where the url says `{input_url}`. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
 | `simulate` | `strip` or `tamper-essence`, to see how a failure is reported |
+| `package` | Packages a video for streaming with FFmpeg HLS (`packager: ffmpeg-hls`), MP4Box DASH (`mp4box-dash`) or your own packager (`command`, with `run` and `playlist`), then reads the playlist back: the init segment and media segments, in order, are verified as the file a player decodes. It reports how many segments carry a C2PA box. |
 | `resign` | Signs the current output with an earlier asset (`parent: original` or a step name) as its parent ingredient, the fix most diagnoses recommend. Keeps the parent's IPTC digital source type unless `keepSourceType: false`. Uses `with.signer: { chain, key }`, or the fixtures' **test** signer when the inputs are fixtures. |
 
 ### Lineage and AI disclosure
@@ -173,7 +190,7 @@ Other commands:
 ```sh
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
-provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats jpeg,png,webp,avif,mp4 adds video)
+provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats jpeg,png,webp,avif,mp4,mov adds video)
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image tool does to a credential
 ```
@@ -238,7 +255,8 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 
 ## Scope and limits
 
-- Formats: JPEG, PNG, WebP, AVIF and MP4 are tested end to end, with fixtures (`fixtures --formats mp4` for a signed 2-second clip); the tool matrix includes AVIF and HEIC encoders, FFmpeg, qt-faststart and MP4Box. HEIC is verified and inspected, and its C2PA box can be stripped or tampered when the file keeps its offsets in `iloc`. QuickTime MOV files are verified by the engine but not taken apart. GIF, TIFF and SVG are verified by the engine but not taken apart.
+- Formats: JPEG, PNG, WebP, AVIF, MP4 and QuickTime MOV are tested end to end, with fixtures (`fixtures --formats mp4,mov` for a signed 2-second clip, and a signed fragmented MP4); the tool matrix includes AVIF and HEIC encoders, FFmpeg, qt-faststart, MP4Box and HLS and DASH packaging. HEIC is verified and inspected, and its C2PA box can be stripped or tampered when the file keeps its offsets in `iloc`. GIF, TIFF and SVG are verified by the engine but not taken apart.
+- Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. MPEG-TS segments, encrypted streams and live playlists are refused with a reason. ProvenancePath does not sign streams, and has not yet checked its stream reading against a stream signed with per-segment C2PA proofs.
 - A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.

@@ -8,7 +8,7 @@
  * by explicit rules (see verdict.ts).
  */
 
-export type MediaFormat = "jpeg" | "png" | "webp" | "avif" | "heic" | "gif" | "tiff" | "svg" | "mp4" | "unknown";
+export type MediaFormat = "jpeg" | "png" | "webp" | "avif" | "heic" | "gif" | "tiff" | "svg" | "mp4" | "mov" | "unknown";
 
 export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
   jpeg: "image/jpeg",
@@ -20,6 +20,7 @@ export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
   tiff: "image/tiff",
   svg: "image/svg+xml",
   mp4: "video/mp4",
+  mov: "video/quicktime",
 };
 
 /**
@@ -27,7 +28,13 @@ export const MIME_TYPES: Record<Exclude<MediaFormat, "unknown">, string> = {
  * hash, store location). Other known formats are verified by the C2PA engine
  * alone, and their carrier report says so.
  */
-export const DEEP_FORMATS = ["jpeg", "png", "webp", "avif", "heic", "mp4"] as const satisfies readonly MediaFormat[];
+export const DEEP_FORMATS = ["jpeg", "png", "webp", "avif", "heic", "mp4", "mov"] as const satisfies readonly MediaFormat[];
+
+/** Movie formats: the essence is track samples, and MP4 and QuickTime compare with each other. */
+export const MOVIE_FORMATS = ["mp4", "mov"] as const satisfies readonly MediaFormat[];
+export function isMovie(format: MediaFormat): format is (typeof MOVIE_FORMATS)[number] {
+  return (MOVIE_FORMATS as readonly MediaFormat[]).includes(format);
+}
 
 /** Where the credential lives, if anywhere. */
 export type Presence = "embedded" | "remote" | "none";

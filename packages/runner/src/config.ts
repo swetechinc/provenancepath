@@ -40,7 +40,7 @@ const fixturesInput = z
   .object({
     fixtures: z.string().describe("Folder made by `provenancepath fixtures`; must hold index.json."),
     cases: z.array(z.string()).optional(),
-    formats: z.array(z.enum(["jpeg", "png", "webp", "avif", "mp4"])).optional(),
+    formats: z.array(z.enum(["jpeg", "png", "webp", "avif", "mp4", "mov"])).optional(),
   })
   .strict();
 
@@ -74,6 +74,25 @@ const commandStep = z
     timeoutMs: z.number().int().positive().optional(),
   })
   .strict();
+
+const packageStep = z
+  .object({
+    /**
+     * ffmpeg-hls: FFmpeg's HLS muxer with fragmented MP4 segments. mp4box-dash:
+     * GPAC's DASH segmenter. command: your own packager, run with {input} and
+     * {outdir}; it must write `playlist` into {outdir}.
+     */
+    packager: z.enum(["ffmpeg-hls", "mp4box-dash", "command"]),
+    segmentSeconds: z.number().positive().max(60).default(2),
+    run: z.array(z.string()).min(1).optional().describe("argv for packager: command; {input} and {outdir} are replaced. No shell is used."),
+    playlist: z.string().min(1).optional().describe("The HLS playlist or DASH manifest the command writes, relative to {outdir}."),
+    /** Which variant (HLS) or Representation (DASH) to read: its index, or its id. Defaults to a muxed one, else the first. */
+    rendition: z.union([z.string(), z.number().int().min(0)]).optional(),
+    timeoutMs: z.number().int().positive().optional(),
+  })
+  .strict()
+  .refine((p) => p.packager !== "command" || (p.run && p.playlist), { message: "packager: command needs run and playlist" })
+  .refine((p) => p.packager === "command" || (!p.run && !p.playlist), { message: "run and playlist are only for packager: command" });
 
 const imagemagickStep = z
   .object({
@@ -129,6 +148,7 @@ const step = z.discriminatedUnion("use", [
   z.object({ ...stepBase, use: z.literal("sharp"), with: sharpStep.default({}) }).strict(),
   z.object({ ...stepBase, use: z.literal("imagemagick"), with: imagemagickStep }).strict(),
   z.object({ ...stepBase, use: z.literal("command"), with: commandStep }).strict(),
+  z.object({ ...stepBase, use: z.literal("package"), with: packageStep }).strict(),
   z.object({ ...stepBase, use: z.literal("http"), with: httpStep }).strict(),
   z.object({ ...stepBase, use: z.literal("simulate"), with: simulateStep }).strict(),
   z.object({ ...stepBase, use: z.literal("resign"), with: resignStep.default({ parent: "original", actions: ["c2pa.edited"], keepSourceType: true }) }).strict(),

@@ -196,7 +196,7 @@ export async function observe(step: string, bytes: Uint8Array, verifier: Verifie
   return { step, carrier, verification, ...(pixels ? { pixels } : {}) };
 }
 
-const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", unknown: "bin" };
+const EXT: Record<MediaFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "heic", gif: "gif", tiff: "tif", svg: "svg", mp4: "mp4", mov: "mov", unknown: "bin" };
 const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").replace(/^\.+/, "_");
 /** A folder name for an input: readable, and unique even when two ids sanitize to the same string. */
 const folderFor = (id: string) => (safe(id) === id ? id : `${safe(id)}-${createHash("sha256").update(id).digest("hex").slice(0, 8)}`);

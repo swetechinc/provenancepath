@@ -316,13 +316,39 @@ function esdsKey(b: Uint8Array): string {
   }
 }
 
-/** Fixed header length of the common sample entry kinds, before their child boxes. */
+/**
+ * Fixed header length of the common sample entry kinds, before their child
+ * boxes. Sound entries come in QuickTime's three versions: 0 (also ISO's
+ * layout), 1 (16 more bytes) and 2 (a 64-byte header with a float sample rate).
+ */
 function entryHeader(handler: string, body: Uint8Array): number | undefined {
   if (handler === "vide") return body.length >= 78 ? 78 : undefined;
-  // Version 0 sound entries only; QuickTime's version 1 and 2 add fields.
-  if (handler === "soun") return body.length >= 28 && body[8] === 0 && body[9] === 0 ? 28 : undefined;
+  if (handler === "soun") {
+    if (body.length < 28) return undefined;
+    const v = (body[8]! << 8) | body[9]!;
+    const n = v === 0 ? 28 : v === 1 ? 44 : v === 2 ? 64 : undefined;
+    return n !== undefined && body.length >= n ? n : undefined;
+  }
   return undefined;
 }
+
+/** Uncompressed audio, where the sample size field decides how samples decode. */
+const PCM = new Set(["lpcm", "sowt", "twos", "in24", "in32", "fl32", "fl64", "raw ", "NONE", "ipcm", "fpcm"]);
+
+/**
+ * What a sound entry's header says about decoding, in the same words for each
+ * version: the channel count and sample rate, and the sample size for PCM.
+ * QuickTime writes AAC as version 1 and MP4 as version 0, with the same audio.
+ */
+function soundKey(type: string, dv: DataView, at: number): string {
+  const v = dv.getUint16(at + 8);
+  const [channels, rate, bits] =
+    v === 2 ? [dv.getUint32(at + 40), dv.getFloat64(at + 32), dv.getUint32(at + 48)] : [dv.getUint16(at + 16), dv.getUint32(at + 24) / 65536, dv.getUint16(at + 18)];
+  return `ch${channels}:hz${rate}${PCM.has(type) ? `:bits${bits}` : ""}`;
+}
+
+/** Child boxes of a QuickTime `wave` box that only restate the entry: the original format, a placeholder atom and the terminator. */
+const WAVE_NOISE = new Set(["frma", "mp4a", "\0\0\0\0"]);
 
 /** The sample descriptions, with what a remux may rewrite (encoder name, bitrate boxes) left out. */
 function stsdKey(buf: Uint8Array, dv: DataView, stsd: Box, handler: string): string {
@@ -337,19 +363,60 @@ function stsdKey(buf: Uint8Array, dv: DataView, stsd: Box, handler: string): str
       parts.push(`${e.type}:${hex(btrt ? body.subarray(0, tail) : body)}`);
       continue;
     }
-    const fixed = new Uint8Array(body.subarray(0, head));
-    if (handler === "vide") fixed.fill(0, 42, 74); // compressorname
-    const kids: string[] = [];
-    for (const k of children(buf, dv, e.body + head, e.end)) {
-      if (ENTRY_NOISE.has(k.type)) continue;
-      const kb = buf.subarray(k.body, k.end);
-      // Square pixels are the default whether or not pasp says so.
-      if (k.type === "pasp" && kb.length >= 8 && dv.getUint32(k.body) === dv.getUint32(k.body + 4)) continue;
-      kids.push(k.type === "esds" ? esdsKey(kb) : `${k.type}:${hex(kb)}`);
+    let fixed: string;
+    if (handler === "vide") {
+      const v = new Uint8Array(body.subarray(0, head));
+      // QuickTime's version, revision, vendor and quality fields are reserved zeros in ISO; the compressor name is a label.
+      v.fill(0, 8, 24).fill(0, 42, 74);
+      fixed = hex(v);
+    } else {
+      fixed = `${hex(body.subarray(0, 8))}:${soundKey(e.type, dv, e.body)}`;
     }
-    parts.push(`${e.type}:${hex(fixed)}:${kids.sort().join(",")}`);
+    const kids: string[] = [];
+    const add = (from: number, to: number, inWave: boolean) => {
+      for (const k of children(buf, dv, from, to)) {
+        if (ENTRY_NOISE.has(k.type) || (inWave && WAVE_NOISE.has(k.type))) continue;
+        // QuickTime keeps the decoder config inside a wave box; MP4 puts it straight in the entry.
+        if (k.type === "wave" && !inWave) {
+          add(k.body, k.end, true);
+          continue;
+        }
+        const kb = buf.subarray(k.body, k.end);
+        // Square pixels are the default whether or not pasp says so.
+        if (k.type === "pasp" && kb.length >= 8 && dv.getUint32(k.body) === dv.getUint32(k.body + 4)) continue;
+        // A colour box that says "unspecified" for primaries, transfer and matrix adds nothing; MP4Box writes one into MOV files.
+        if (k.type === "colr" && isUnspecifiedColour(kb)) continue;
+        // A mono or stereo layout tag with nothing else is what the channel count already says.
+        if (k.type === "chan" && isDefaultLayout(kb, dv, k.body, body)) continue;
+        kids.push(k.type === "esds" ? esdsKey(kb) : `${k.type}:${hex(kb)}`);
+      }
+    };
+    add(e.body + head, e.end, false);
+    // MP4Box keeps a QuickTime wave box next to its own esds, so the same config can appear twice.
+    parts.push(`${e.type}:${fixed}:${[...new Set(kids)].sort().join(",")}`);
   }
   return parts.join(";");
+}
+
+/** A colr box of type nclc or nclx whose primaries, transfer and matrix are all 2 ("unspecified"), with limited range for nclx. */
+function isUnspecifiedColour(kb: Uint8Array): boolean {
+  const type = String.fromCharCode(kb[0] ?? 0, kb[1] ?? 0, kb[2] ?? 0, kb[3] ?? 0);
+  const two = (i: number) => kb[i] === 0 && kb[i + 1] === 2;
+  const coded = two(4) && two(6) && two(8);
+  if (type === "nclc") return kb.length === 10 && coded;
+  if (type === "nclx") return kb.length === 11 && coded && (kb[10]! & 0x80) === 0;
+  return false;
+}
+
+/** A QuickTime channel layout that says only "mono" for one channel or "stereo" for two. */
+function isDefaultLayout(kb: Uint8Array, dv: DataView, at: number, entry: Uint8Array): boolean {
+  // Version and flags, the layout tag, a channel bitmap and the number of channel descriptions.
+  if (kb.length !== 16 || entry.length < 28) return false;
+  const tag = dv.getUint32(at + 4);
+  const channels = (entry[16]! << 8) | entry[17]!;
+  const v = (entry[8]! << 8) | entry[9]!;
+  if (v === 2) return false;
+  return dv.getUint32(at + 8) === 0 && dv.getUint32(at + 12) === 0 && ((tag === 0x00640001 && channels === 1) || (tag === 0x00650002 && channels === 2));
 }
 
 function readTracks(buf: Uint8Array): Track[] | undefined {
@@ -488,7 +555,14 @@ function timing(t: Track): string {
   });
   const span = latest - earliest;
   let edit = "all";
-  const e = t.edits ?? [];
+  let e = t.edits ?? [];
+  // An empty edit followed by the media, where the empty edit lasts as long as
+  // the first shown frame's composition time, puts that frame exactly where it
+  // would be with no edit list at all. FFmpeg's HLS init segments write this.
+  if (e.length === 2 && e[0]!.mediaTime === -1 && e[1]!.mediaTime !== -1) {
+    const empty = (e[0]!.duration * t.timescale) / t.movieTimescale;
+    if (Math.abs(empty - earliest) <= Math.max(1, firstShown)) e = [e[1]!];
+  }
   const solid = e.filter((x) => x.mediaTime !== -1);
   if (e.length === 1 && solid.length === 1 && solid[0]!.rate === 0x10000) {
     const start = solid[0]!.mediaTime - earliest;

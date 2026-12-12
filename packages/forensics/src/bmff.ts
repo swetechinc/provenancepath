@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { CarrierReport, MediaFormat, StructureUnit } from "@provenancepath/core";
-import { sha256Hex } from "@provenancepath/core";
+import { isMovie, sha256Hex } from "@provenancepath/core";
 import { inspectStore } from "./jumbf.js";
 import { mp4Tracks, shiftMp4Offsets, tracksEssence } from "./mp4.js";
 import { provenanceFromXmp } from "./xmp.js";
@@ -116,7 +116,7 @@ export function inspectBmff(buf: Uint8Array, format: MediaFormat): CarrierReport
   const itemEssence = meta && !boxes.some((b) => b.type === "moov") ? imageItemsHash(buf, meta) : undefined;
   // A movie's samples are found through its sample tables, so a remux or a move
   // of the movie box is not mistaken for a re-encode.
-  const tracks = format === "mp4" ? mp4Tracks(buf) : undefined;
+  const tracks = isMovie(format) ? mp4Tracks(buf) : undefined;
   if (boxes[0]?.type !== "ftyp") problems.push("the file does not start with an ftyp box");
   if (stores.length > 1) problems.push(`${stores.length} C2PA stores found; only one is allowed`);
   const store = stores[0];

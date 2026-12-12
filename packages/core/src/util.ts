@@ -39,8 +39,8 @@ const MP4_BRANDS = new Set(["isom", "iso2", "iso3", "iso4", "iso5", "iso6", "iso
 
 /**
  * Tell AVIF, HEIF and MP4 apart by the ftyp box. The major brand decides when it
- * names one; compatible brands only break ties. Audio (M4A) and QuickTime files
- * are not treated as MP4 video.
+ * names one; compatible brands only break ties. QuickTime (`qt  `) is its own
+ * format; audio-only M4A is not treated as video.
  */
 function bmffFlavour(bytes: Uint8Array): MediaFormat {
   const size = ((bytes[0]! << 24) | (bytes[1]! << 16) | (bytes[2]! << 8) | bytes[3]!) >>> 0;
@@ -51,9 +51,11 @@ function bmffFlavour(bytes: Uint8Array): MediaFormat {
   if (AVIF_BRANDS.has(major)) return "avif";
   if (HEIC_BRANDS.has(major)) return "heic";
   if (MP4_BRANDS.has(major)) return "mp4";
+  if (major === "qt  ") return "mov";
   if (compatible.some((b) => AVIF_BRANDS.has(b))) return "avif";
   if (HEIF_GENERIC.has(major) || compatible.some((b) => HEIC_BRANDS.has(b) || HEIF_GENERIC.has(b))) return "heic";
   if (compatible.some((b) => MP4_BRANDS.has(b))) return "mp4";
+  if (compatible.includes("qt  ")) return "mov";
   return "unknown";
 }
 

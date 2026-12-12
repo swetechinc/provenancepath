@@ -41,6 +41,7 @@ export function inspect(bytes: Uint8Array): CarrierReport {
     case "avif":
     case "heic":
     case "mp4":
+    case "mov":
       return withManifestHashes(inspectBmff(bytes, format));
     case "gif":
     case "tiff":
@@ -84,6 +85,7 @@ export function extractStore(bytes: Uint8Array): Uint8Array | undefined {
     case "avif":
     case "heic":
     case "mp4":
+    case "mov":
       return extractBmffStore(bytes);
     default:
       return undefined;
@@ -102,6 +104,7 @@ export function stripC2pa(bytes: Uint8Array): Uint8Array {
     case "avif":
     case "heic":
     case "mp4":
+    case "mov":
       return stripBmff(bytes);
     default:
       throw new Error("unsupported format");
@@ -120,6 +123,7 @@ export function tamperEssence(bytes: Uint8Array): Uint8Array {
     case "avif":
     case "heic":
     case "mp4":
+    case "mov":
       return tamperBmff(bytes);
     default:
       throw new Error("unsupported format");
