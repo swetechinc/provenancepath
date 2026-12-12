@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { type MediaFormat, mimeTypeOf, sniffFormat } from "@provenancepath/core";
 import { stripC2pa, tamperEssence } from "@provenancepath/forensics";
 import { type PemSigner, signDerived } from "@provenancepath/fixtures";
+import { c2paLinkFromHeader } from "@provenancepath/verifier-c2pa";
 import type { StepConfig } from "./config.js";
 import { reassemble, StreamError } from "./stream.js";
 
@@ -45,6 +46,8 @@ export interface StepInput {
   format: MediaFormat;
   /** Outputs of earlier steps, by step name ("original" included). */
   history?: ReadonlyMap<string, Uint8Array>;
+  /** The manifest store an earlier asset keeps outside its bytes (sidecar or remote), if any. */
+  detachedManifest?: (name: string) => Promise<Uint8Array | undefined>;
 }
 
 export interface AdapterContext {
@@ -338,6 +341,8 @@ function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapte
             status: res.status,
             ...(res.headers.get("content-type") ? { contentType: res.headers.get("content-type")! } : {}),
             ...(served ? { fetchedInput: served.hits() } : {}),
+            // A remote manifest named by the response rather than the file (C2PA's Link header).
+            ...(c2paLinkFromHeader(res.headers.get("link"), url) ? { c2paManifest: c2paLinkFromHeader(res.headers.get("link"), url)! } : {}),
           },
         };
       } finally {
@@ -372,13 +377,19 @@ function resignAdapter(name: string, opts: Extract<StepConfig, { use: "resign" }
       if (!signer) throw new StepError("no signer: set with.signer (chain and key), or use fixtures inputs to sign with their test signer");
       const parent = input.history?.get(opts.parent);
       if (!parent) throw new StepError(`parent "${opts.parent}" is not available`);
+      const parentManifest = await input.detachedManifest?.(opts.parent);
       let sourceTypeUri: string | undefined;
       if (opts.keepSourceType) {
         const { Reader } = await import("@contentauth/c2pa-node");
         const { offlineContext } = await import("@provenancepath/fixtures");
         const mime = mimeTypeOf(sniffFormat(parent));
         try {
-          const r = mime ? await Reader.fromAsset({ buffer: Buffer.from(parent), mimeType: mime }, offlineContext()) : null;
+          const asset = mime ? { buffer: Buffer.from(parent), mimeType: mime } : undefined;
+          const r = !asset
+            ? null
+            : parentManifest
+              ? await Reader.fromManifestDataAndAsset(Buffer.from(parentManifest), asset, offlineContext())
+              : await Reader.fromAsset(asset, offlineContext());
           const store = r?.json() as unknown as { active_manifest?: string; manifests?: Record<string, { assertions?: Array<{ label?: string; data?: { actions?: Array<{ digitalSourceType?: string }> } }> }> } | undefined;
           const active = store?.active_manifest ? store.manifests?.[store.active_manifest] : undefined;
           for (const a of active?.assertions ?? []) {
@@ -397,6 +408,7 @@ function resignAdapter(name: string, opts: Extract<StepConfig, { use: "resign" }
           parentTitle: opts.parent,
           actions: opts.actions,
           ...(sourceTypeUri ? { sourceTypeUri } : {}),
+          ...(parentManifest ? { parentManifest } : {}),
         });
       } catch (e) {
         throw new StepError(`signing failed: ${(e as Error).message.split("\n")[0]}`);

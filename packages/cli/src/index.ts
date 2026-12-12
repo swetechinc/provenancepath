@@ -1,11 +1,11 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
+import { type Observation, type RemoteManifestCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
-import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, StreamError, writeBaseline } from "@provenancepath/runner";
-import { C2paVerifier, pemText } from "@provenancepath/verifier-c2pa";
+import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, sidecarOf, StreamError, writeBaseline } from "@provenancepath/runner";
+import { C2paVerifier, pemText, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
 
 export interface Io {
   stdout: (s: string) => void;
@@ -27,6 +27,9 @@ Usage:
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
       A file may be an HLS playlist (.m3u8) or DASH manifest (.mpd): the stream is read from its folder,
       and a stream signed segment by segment is checked segment by segment.
+      A sidecar manifest next to a file (photo.c2pa or photo.jpg.c2pa) is used when the file has none embedded.
+      Remote manifests: --remote-dir <url-prefix>=<folder> reads the manifests a file links to from a folder;
+      --fetch-remote fetches them over HTTPS (public addresses only, 16 MiB, 10 s).
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
@@ -75,13 +78,31 @@ function fail(io: Io, msg: string): number {
   return EXIT.usage;
 }
 
-async function verifierFor(values: { trust?: string[]; allowed?: string[]; tsa?: string[] }, io: Io): Promise<{ verifier: C2paVerifier; trustPolicy: boolean; tsa: boolean }> {
+/** --remote-dir and --fetch-remote, as verifier options. */
+function remoteOptions(values: { "remote-dir"?: string[]; "fetch-remote"?: boolean }, io: Io): RemoteManifestOptions | undefined {
+  const directories: Record<string, string> = {};
+  for (const d of values["remote-dir"] ?? []) {
+    const at = d.lastIndexOf("=");
+    const prefix = at > 0 ? d.slice(0, at) : "";
+    if (!/^https?:\/\/[^/]+\/(.*\/)?$/.test(prefix) || at === d.length - 1) throw new ConfigError(`--remote-dir needs <url-prefix>=<folder>, with a prefix that ends in "/": ${d}`);
+    directories[prefix] = resolve(io.cwd, d.slice(at + 1));
+  }
+  if (!Object.keys(directories).length && !values["fetch-remote"]) return undefined;
+  return { ...(Object.keys(directories).length ? { directories } : {}), ...(values["fetch-remote"] ? { fetch: true } : {}) };
+}
+
+async function verifierFor(
+  values: { trust?: string[]; allowed?: string[]; tsa?: string[]; "remote-dir"?: string[]; "fetch-remote"?: boolean },
+  io: Io,
+): Promise<{ verifier: C2paVerifier; trustPolicy: boolean; tsa: boolean }> {
+  const remote = remoteOptions(values, io);
+  const remoteManifests = remote ? { remoteManifests: remote } : {};
   const read = (paths: string[] | undefined) => Promise.all((paths ?? []).map((p) => readFile(resolve(io.cwd, p), "utf8")));
   const anchors = await read(values.trust);
   const allowedList = await read(values.allowed);
   const timestampAnchors = await read(values.tsa);
   if (timestampAnchors.length && !anchors.length && !allowedList.length) throw new ConfigError("--tsa needs --trust or --allowed: a timestamp only matters once the signer is trusted");
-  if (!anchors.length && !allowedList.length) return { verifier: new C2paVerifier(), trustPolicy: false, tsa: false };
+  if (!anchors.length && !allowedList.length) return { verifier: new C2paVerifier(remoteManifests), trustPolicy: false, tsa: false };
   // Check each option on its own, so an error names the option that holds the bad file.
   for (const [flag, texts] of [["--trust", anchors], ["--allowed", allowedList], ["--tsa", timestampAnchors]] as const) {
     try {
@@ -94,11 +115,41 @@ async function verifierFor(values: { trust?: string[]; allowed?: string[]; tsa?:
     ...(anchors.length ? { trustAnchors: anchors } : {}),
     ...(allowedList.length ? { allowedList } : {}),
     ...(timestampAnchors.length ? { timestampAnchors } : {}),
+    ...remoteManifests,
   });
   return { verifier, trustPolicy: true, tsa: timestampAnchors.length > 0 };
 }
 
-const TRUST_OPTIONS = { trust: { type: "string", multiple: true }, allowed: { type: "string", multiple: true }, tsa: { type: "string", multiple: true }, json: { type: "boolean" } } as const;
+const TRUST_OPTIONS = {
+  trust: { type: "string", multiple: true },
+  allowed: { type: "string", multiple: true },
+  tsa: { type: "string", multiple: true },
+  "remote-dir": { type: "string", multiple: true },
+  "fetch-remote": { type: "boolean" },
+  json: { type: "boolean" },
+} as const;
+
+const SOURCE_TEXT: Record<NonNullable<RemoteManifestCheck["source"]>, string> = {
+  sidecar: "the sidecar file",
+  directory: "a local folder (--remote-dir)",
+  https: "its URL",
+  "link-header": "the URL in the HTTP Link header",
+};
+
+/** One line on a manifest kept outside the file. */
+function remoteLine(r: RemoteManifestCheck): string {
+  const where = r.url ?? "(no link in the file)";
+  switch (r.status) {
+    case "verified":
+      return `${where}, checked with the manifest from ${SOURCE_TEXT[r.source ?? "https"]}${r.detail ? ` (${r.detail})` : ""}`;
+    case "not-fetched":
+      return `${where}, not looked up (read it from a folder with --remote-dir <url-prefix>=<folder>, or fetch it with --fetch-remote)`;
+    case "not-c2pa":
+      return `${where}, which is not a C2PA manifest`;
+    default:
+      return `${where}, ${r.status}: ${r.detail ?? "no detail"}`;
+  }
+}
 
 function describeObservation(o: Observation, verdict: string, policy: { trustPolicy: boolean; tsa: boolean }): string {
   const v = o.verification;
@@ -131,7 +182,8 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     for (const p of sp.problems.slice(0, 10)) lines.push(`  segment !    ${p.message}`);
     if (sp.problems.length > 10) lines.push(`  segment !    and ${sp.problems.length - 10} more`);
   }
-  if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
+  if (v.remote) lines.push(`  remote       ${remoteLine(v.remote)}`);
+  else if (c.xmp.provenanceUrl) lines.push(`  remote ref   ${c.xmp.provenanceUrl}`);
   if (v.codes.failure.length) lines.push(`  failures     ${v.codes.failure.join(", ")}`);
   if (v.timestamp) {
     const ts = v.codes.informational.concat(v.codes.failure).filter((c) => c.startsWith("timeStamp.") && c !== "timeStamp.untrusted");
@@ -164,6 +216,12 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
   return lines.join("\n");
 }
 
+/** A sidecar manifest next to a file, offered to the verifier. */
+async function sidecarOptions(path: string, asset: { stream?: unknown }): Promise<VerifyOptions> {
+  const manifest = asset.stream ? undefined : await sidecarOf(path);
+  return manifest ? { manifest: { bytes: new Uint8Array(await readFile(manifest)), source: "sidecar" } } : {};
+}
+
 async function cmdInspect(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: TRUST_OPTIONS });
   if (positionals.length === 0) return fail(io, "inspect needs at least one file");
@@ -171,7 +229,7 @@ async function cmdInspect(args: string[], io: Io): Promise<number> {
   const results = [];
   for (const p of positionals) {
     const asset = await readAsset(resolve(io.cwd, p));
-    const obs = await observe(p, asset.bytes, verifier, asset.stream);
+    const obs = await observe(p, asset.bytes, verifier, asset.stream, await sidecarOptions(resolve(io.cwd, p), asset));
     const verdict = deriveVerdict(obs.verification);
     const history = credentialHistory(obs.verification);
     results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(history.length ? { history } : {}), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
@@ -188,7 +246,7 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
   const [a, b] = positionals as [string, string];
   const read = async (p: string) => {
     const asset = await readAsset(resolve(io.cwd, p));
-    return { asset, obs: await observe(p, asset.bytes, verifier, asset.stream) };
+    return { asset, obs: await observe(p, asset.bytes, verifier, asset.stream, await sidecarOptions(resolve(io.cwd, p), asset)) };
   };
   const { obs: before } = await read(a);
   const { asset: afterAsset, obs: after } = await read(b);

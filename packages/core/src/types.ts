@@ -155,7 +155,14 @@ export interface VerificationResult {
   /** Summaries of every manifest in the store (the active one included), so ingredient chains can be followed. */
   manifests?: ManifestSummary[];
   codes: ValidationCodes;
+  /** The asset's link to a remote manifest (XMP dcterms:provenance), when it has one. */
   remoteUrl?: string;
+  /**
+   * For a manifest kept outside the file (presence "remote"): where it was
+   * looked for and what was found. Set whenever the asset links to a remote
+   * manifest or a detached manifest (a sidecar) was supplied.
+   */
+  remote?: RemoteManifestCheck;
   /**
    * Problems with the signing certificate rather than with the bytes, such as
    * "expired" or "revoked". The bindings can still hold (integrity valid), but
@@ -175,6 +182,45 @@ export interface VerificationResult {
   /** Set when the engine could not evaluate the asset. */
   error?: string;
   unsupported?: boolean;
+}
+
+/** Where a manifest kept outside the file came from. */
+export type RemoteSource =
+  /** A .c2pa file next to the asset. */
+  | "sidecar"
+  /** A local folder the link's URL was mapped to. */
+  | "directory"
+  /** Fetched over HTTPS from the link's URL. */
+  | "https"
+  /** Named by an HTTP Link header (rel="c2pa-manifest") on the response that served the asset. */
+  | "link-header";
+
+export interface RemoteManifestCheck {
+  /** The URL the manifest was looked for at: the asset's own link, or an HTTP Link header's. */
+  url?: string;
+  /**
+   * verified: the manifest was found and checked against this file (integrity says whether it matches).
+   * not-fetched: remote manifests are off, or no folder is mapped to the URL.
+   * unreachable: fetching failed (network error, timeout, HTTP error, too large).
+   * refused: the URL was not followed (not https, or a private or loopback address).
+   * not-c2pa: what was found is not a C2PA manifest store.
+   */
+  status: "verified" | "not-fetched" | "unreachable" | "refused" | "not-c2pa";
+  source?: RemoteSource;
+  /** SHA-256 of the manifest store that was checked. */
+  storeSha256?: string;
+  /** SHA-256 of each manifest in that store, by label, as for an embedded store (carrier.c2pa.manifestSha256). */
+  manifestSha256?: Record<string, string>;
+  /** Why it was not verified, or a note about how it was served (e.g. an unexpected content type). */
+  detail?: string;
+}
+
+/** Extra evidence for one verification, from outside the file's own bytes. */
+export interface VerifyOptions {
+  /** A detached manifest store for this asset, such as a sidecar .c2pa file. Used when the file has no embedded manifest. */
+  manifest?: { bytes: Uint8Array; source: RemoteSource };
+  /** A remote manifest URL named outside the file, such as by an HTTP Link header. Used when the file has neither an embedded manifest nor its own link. */
+  linkUrl?: string;
 }
 
 /** The result of checking a segmented stream's per-segment proofs. */
@@ -204,9 +250,15 @@ export interface StreamParts {
 
 export interface Verifier {
   readonly engine: EngineInfo;
-  verify(bytes: Uint8Array, format?: MediaFormat): Promise<VerificationResult>;
+  verify(bytes: Uint8Array, format?: MediaFormat, options?: VerifyOptions): Promise<VerificationResult>;
   /** Verify a segmented stream. Verifiers without it are given the joined file. */
   verifyStream?(stream: StreamParts): Promise<VerificationResult>;
+  /**
+   * The manifest store kept outside the file (a sidecar, or the remote
+   * manifest its link names) that verify() would check it against, if one is
+   * found. Undefined for a file whose store is embedded or that has none.
+   */
+  detachedManifest?(bytes: Uint8Array, format?: MediaFormat, options?: VerifyOptions): Promise<Uint8Array | undefined>;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -347,6 +399,8 @@ export type Cause =
   | "re-signed" // new manifest that keeps the previous one as an ingredient
   | "replaced" // a different credential with no link to the previous one
   | "converted-to-remote" // embedded store dropped, remote pointer kept
+  | "remote-unverified" // the output links to a remote manifest that could not be fetched or read
+  | "detached-unlinked" // the input's manifest was a sidecar file, and nothing in the changed output points to one
   | "already-broken" // the input was already invalid
   | "unsupported";
 

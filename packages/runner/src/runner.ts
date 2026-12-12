@@ -10,6 +10,7 @@ import {
   type Observation,
   type Verdict,
   type Verifier,
+  type VerifyOptions,
   checkLineage,
   classifyDisclosure,
   deriveVerdicts,
@@ -18,7 +19,7 @@ import {
 } from "@provenancepath/core";
 import { inspect } from "@provenancepath/forensics";
 import { createRequire } from "node:module";
-import { C2paVerifier } from "@provenancepath/verifier-c2pa";
+import { C2paVerifier, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
 import type { PemSigner } from "@provenancepath/fixtures";
 import { type Adapter, type AdapterContext, MAX_OUTPUT_BYTES, StepError, createAdapter } from "./adapters.js";
 import { reassemble } from "./stream.js";
@@ -37,6 +38,8 @@ export interface ResolvedInput {
   /** Stable id used in reports, e.g. "jpeg-captured" or "photos/cat.jpg". */
   id: string;
   path: string;
+  /** A detached manifest for the input: a sidecar .c2pa file next to it. */
+  manifest?: string;
   /** Fixture metadata when the input came from a fixture index. */
   fixture?: { case: string; expectedVerdict: Verdict };
 }
@@ -59,7 +62,9 @@ interface FixtureIndexFile {
   schema: string;
   trustAnchors?: string;
   testSigner?: { chain: string; key: string };
-  fixtures: Array<{ id: string; format: string; case: string; file: string; expected: { verdict: Verdict } }>;
+  /** URL prefixes of the fixtures' remote manifests, mapped to folders relative to the index. */
+  remoteManifests?: Record<string, string>;
+  fixtures: Array<{ id: string; format: string; case: string; file: string; manifest?: string; expected: { verdict: Verdict } }>;
 }
 
 async function readFixtureIndex(dir: string): Promise<FixtureIndexFile> {
@@ -92,7 +97,7 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
       for (const f of index.fixtures) {
         if (input.cases && !input.cases.includes(f.case)) continue;
         if (input.formats && !input.formats.includes(f.format as "jpeg")) continue;
-        add({ id: f.id, path: join(dir, f.file), fixture: { case: f.case, expectedVerdict: f.expected.verdict } });
+        add({ id: f.id, path: join(dir, f.file), ...(f.manifest ? { manifest: join(dir, f.manifest) } : {}), fixture: { case: f.case, expectedVerdict: f.expected.verdict } });
       }
     } else {
       for (const pattern of input.files) {
@@ -100,13 +105,15 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
         const literal = await stat(abs).then((s) => s.isFile(), () => false);
         const matches: string[] = [];
         if (literal) matches.push(abs);
-        else for await (const m of glob(pattern, { cwd: loaded.baseDir })) matches.push(resolve(loaded.baseDir, m));
+        // A .c2pa file a pattern matches is a manifest, read as the sidecar of the file it sits next to.
+        else for await (const m of glob(pattern, { cwd: loaded.baseDir })) if (!/\.c2pa$/i.test(m)) matches.push(resolve(loaded.baseDir, m));
         if (matches.length === 0) throw new Error(`No files match "${pattern}"`);
         for (const m of matches.sort()) {
           if (!(await stat(m)).isFile()) continue;
           // Files outside the config's folder are named by file name, not by a ../ path.
           const rel = relative(loaded.baseDir, m).split("\\").join("/");
-          add({ id: rel, path: m });
+          const manifest = await sidecarOf(m);
+          add({ id: rel, path: m, ...(manifest ? { manifest } : {}) });
         }
       }
     }
@@ -122,6 +129,37 @@ export async function resolveInputs(loaded: LoadedConfig): Promise<ResolvedInput
   }
   for (const i of out) if (outside(i.id) && count.get(basename(i.path)) === 1) i.id = basename(i.path);
   return out;
+}
+
+/**
+ * A sidecar manifest next to a file: photo.c2pa (as c2patool writes it) or
+ * photo.jpg.c2pa. A .c2pa file is not itself an input.
+ */
+export async function sidecarOf(path: string): Promise<string | undefined> {
+  if (/\.c2pa$/i.test(path) || isPlaylist(path)) return undefined;
+  const dot = path.lastIndexOf(".");
+  const candidates = [...(dot > path.lastIndexOf("/") && dot > path.lastIndexOf("\\") ? [`${path.slice(0, dot)}.c2pa`] : []), `${path}.c2pa`];
+  for (const c of candidates) if (await stat(c).then((s) => s.isFile(), () => false)) return c;
+  return undefined;
+}
+
+/**
+ * Where remote manifests are found: the config's folders and fetching, and
+ * every fixture folder's own remote manifests.
+ */
+export async function resolveRemoteManifests(loaded: LoadedConfig): Promise<RemoteManifestOptions | undefined> {
+  const r = loaded.config.remoteManifests;
+  const directories: Record<string, string> = {};
+  for (const [prefix, folder] of Object.entries(r?.directories ?? {})) directories[prefix] = resolve(loaded.baseDir, folder);
+  for (const input of loaded.config.inputs) {
+    if (!("fixtures" in input)) continue;
+    const dir = resolve(loaded.baseDir, input.fixtures);
+    const index = await readFixtureIndex(dir);
+    for (const [prefix, folder] of Object.entries(index.remoteManifests ?? {})) directories[prefix] ??= resolve(dir, folder);
+  }
+  const fetch = r?.fetch;
+  if (!Object.keys(directories).length && !fetch) return undefined;
+  return { ...(Object.keys(directories).length ? { directories } : {}), ...(fetch ? { fetch } : {}) };
 }
 
 /** Signer for resign steps: the step's own, else the fixtures' test signer. Read once per run. */
@@ -211,10 +249,16 @@ export async function readAsset(path: string, options: { rendition?: string | nu
  * its init and media segments, so a stream signed segment by segment is
  * checked segment by segment.
  */
-export async function observe(step: string, bytes: Uint8Array, verifier: Verifier, stream?: { init: Uint8Array; segments: Uint8Array[] }): Promise<Observation> {
+export async function observe(
+  step: string,
+  bytes: Uint8Array,
+  verifier: Verifier,
+  stream?: { init: Uint8Array; segments: Uint8Array[] },
+  options: VerifyOptions = {},
+): Promise<Observation> {
   const format: MediaFormat = sniffFormat(bytes);
   const carrier = inspect(bytes);
-  const verifying = stream && verifier.verifyStream ? verifier.verifyStream({ bytes, ...stream }) : verifier.verify(bytes, format);
+  const verifying = stream && verifier.verifyStream ? verifier.verifyStream({ bytes, ...stream }) : verifier.verify(bytes, format, options);
   const [verification, pixels] = await Promise.all([verifying, pixelFingerprint(bytes, format)]);
   return { step, carrier, verification, ...(pixels ? { pixels } : {}) };
 }
@@ -235,12 +279,21 @@ export async function runCase(
   const id = `${pipeline.name}/${input.id}`;
   const asset = await readAsset(input.path, options.signal ? { signal: options.signal } : {});
   const bytes = asset.bytes;
-  const original = await observe("original", bytes, verifier, asset.stream);
+  // A sidecar belongs to the file next to it: it is offered for the original, and for any later output that is the very same file.
+  const sidecar = input.manifest && !asset.stream ? { bytes: new Uint8Array(await readFile(input.manifest)), source: "sidecar" as const } : undefined;
+  const sidecarFor = (b: Uint8Array): VerifyOptions => (sidecar && Buffer.from(b).equals(Buffer.from(bytes)) ? { manifest: sidecar } : {});
+  const original = await observe("original", bytes, verifier, asset.stream, sidecarFor(bytes));
   const observations: Observation[] = [original];
   const steps: StepRecord[] = [];
   let current: Uint8Array = bytes;
   let currentStream = asset.stream;
   const history = new Map<string, Uint8Array>([["original", bytes]]);
+  // How each earlier asset was verified, so a resign step can find a parent's detached manifest.
+  const verifyOptionsOf = new Map<string, VerifyOptions>([["original", sidecarFor(bytes)]]);
+  const detachedManifest = async (name: string): Promise<Uint8Array | undefined> => {
+    const b = history.get(name);
+    return b && verifier.detachedManifest ? verifier.detachedManifest(b, sniffFormat(b), verifyOptionsOf.get(name)) : undefined;
+  };
   let error: string | undefined;
   const artifactDir = options.artifactsDir ? join(options.artifactsDir, safe(pipeline.name), folderFor(input.id)) : undefined;
   if (artifactDir) {
@@ -254,13 +307,15 @@ export async function runCase(
     const record: StepRecord = { step: stepConfig.name, adapter: adapter.kind, durationMs: 0 };
     try {
       options.signal?.throwIfAborted();
-      const out = await adapter.run({ bytes: current, format: sniffFormat(current), history }, options.signal);
+      const out = await adapter.run({ bytes: current, format: sniffFormat(current), history, detachedManifest }, options.signal);
       record.durationMs = Math.round(performance.now() - t0);
       if (out.details) record.details = out.details;
       // The copy step hands on a stream as a stream. Any other step that writes one file, even
       // the joined segments byte for byte, makes a file, which is verified as a file.
       const stream = out.stream ?? (adapter.kind === "copy" && currentStream && Buffer.from(out.bytes).equals(Buffer.from(current)) ? currentStream : undefined);
-      const obs = await observe(stepConfig.name, out.bytes, verifier, stream);
+      const linkUrl = typeof out.details?.c2paManifest === "string" ? out.details.c2paManifest : undefined;
+      const stepOptions: VerifyOptions = { ...sidecarFor(out.bytes), ...(linkUrl ? { linkUrl } : {}) };
+      const obs = await observe(stepConfig.name, out.bytes, verifier, stream, stepOptions);
       observations.push(obs);
       record.observation = obs;
       const prev = observations[observations.length - 2]!;
@@ -278,6 +333,7 @@ export async function runCase(
       current = out.bytes;
       currentStream = stream;
       history.set(stepConfig.name, out.bytes);
+      verifyOptionsOf.set(stepConfig.name, stepOptions);
       steps.push(record);
     } catch (e) {
       record.durationMs = Math.round(performance.now() - t0);
@@ -359,6 +415,7 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
   const startedAt = new Date();
   const inputs = await resolveInputs(loaded);
   const trust = await resolveTrust(loaded);
+  const remoteManifests = await resolveRemoteManifests(loaded);
   let verifier: Verifier;
   try {
     verifier =
@@ -367,6 +424,7 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
         ...(trust.anchors ? { trustAnchors: trust.anchors } : {}),
         ...(trust.allowedList ? { allowedList: trust.allowedList } : {}),
         ...(trust.timestampAnchors ? { timestampAnchors: trust.timestampAnchors } : {}),
+        ...(remoteManifests ? { remoteManifests } : {}),
       });
   } catch (e) {
     throw new ConfigError(`trust: ${e instanceof Error ? e.message : String(e)}`);

@@ -5,7 +5,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { deriveVerdict, sha256Hex } from "@provenancepath/core";
 import { extractStore, inspect, inspectStore } from "@provenancepath/forensics";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
-import { ALL_CASES, ALL_FORMATS } from "@provenancepath/fixtures";
+import { ALL_CASES, ALL_FORMATS, DETACHED_CASES } from "@provenancepath/fixtures";
+
+const CASES = [...ALL_CASES, ...DETACHED_CASES];
 import { makeFixtureSet, type FixtureSet } from "./helpers.js";
 
 let set: FixtureSet;
@@ -15,7 +17,7 @@ beforeAll(async () => {
 
 describe("fixture factory", () => {
   it("produces the full matrix with an index and a trust anchor", () => {
-    expect(set.index.fixtures).toHaveLength(ALL_CASES.length * ALL_FORMATS.length);
+    expect(set.index.fixtures).toHaveLength(CASES.length * ALL_FORMATS.length);
     expect(set.index.warning).toMatch(/TEST certificates/);
     expect(new Set(set.index.fixtures.map((f) => f.id)).size).toBe(set.index.fixtures.length);
   });
@@ -28,11 +30,11 @@ describe("fixture factory", () => {
   });
 
   // The fixtures are only useful if the real C2PA engine agrees with what the index promises.
-  it.each(ALL_FORMATS.flatMap((fmt) => ALL_CASES.map((c) => `${fmt}-${c}`)))(
+  it.each(ALL_FORMATS.flatMap((fmt) => CASES.map((c) => `${fmt}-${c}`)))(
     "%s verifies as the index says",
     async (id) => {
       const rec = set.index.fixtures.find((f) => f.id === id)!;
-      const result = await set.verifier.verify(await set.read(id));
+      const result = await set.verifier.verify(await set.read(id), undefined, await set.options(id));
       expect({
         presence: result.presence,
         integrity: result.integrity,
@@ -114,4 +116,15 @@ describe("carrier forensics on real signed files", () => {
     expect(r.format).toBe("unknown");
     expect(r.c2pa.present).toBe(false);
   });
+});
+
+describe("default cases", () => {
+  it("leaves the remote and sidecar cases out unless they are asked for", async () => {
+    const { mkdtemp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { generateFixtures } = await import("@provenancepath/fixtures");
+    const index = await generateFixtures({ outDir: await mkdtemp(join(tmpdir(), "pp-default-")), formats: ["jpeg"] });
+    expect(index.fixtures.map((f) => f.case).sort()).toEqual([...ALL_CASES].sort());
+    expect(index.remoteManifests).toBeUndefined();
+  }, 60_000);
 });

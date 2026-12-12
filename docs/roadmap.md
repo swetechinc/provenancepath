@@ -102,6 +102,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Diagnoses name audio as audio: a tag edit after signing, a re-encode, a cut, and the fix for each.
 - Not done: Ogg, Opus and AIFF (not signed by the engine), and a WAV cut that does not start on a 10 ms boundary, which reads as re-encoded. Next: publishing when you say so.
 
+## Round 14: remote manifests
+
+- Remote manifests and sidecars verified against their manifest, read from a local folder or fetched over HTTPS with address checks on every hop (public addresses only, hosts you list, HTTPS on port 443, redirects checked, size and time capped). A folder lookup cannot leave the folder.
+- The link found where it lives: XMP `dcterms:provenance` in the file, or an HTTP `Link` header on an `http` step's response.
+- Signed `remote` and `sidecar` fixtures for every format, and a remote table in the tool matrix, measured before the diagnosis was written.
+- Diagnoses that follow the link: lost, kept on a changed file, never looked up, or a sidecar left behind.
+- Not done: `simulate: strip` does not remove the XMP link; soft bindings (watermarks), which are how C2PA finds a manifest when the link is gone. Next: publishing when you say so.
+
 ## Later
 
-Remote manifests and soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.
+Soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.

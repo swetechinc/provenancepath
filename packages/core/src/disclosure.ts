@@ -215,10 +215,12 @@ export function checkLineage(earlier: Observation | Observation[], next: Observa
   });
   if (!prev) return { lineage: "none", reason: "the new manifest lists no ingredient that is an earlier asset's manifest" };
   const parent = prev.verification.activeManifest!.label;
-  const a = prev.carrier.c2pa.manifestSha256?.[parent];
-  const b = next.carrier.c2pa.manifestSha256?.[parent];
+  // A detached store (sidecar or remote manifest) is hashed the same way when it was read.
+  const digests = (o: Observation) => o.carrier.c2pa.manifestSha256 ?? o.verification.remote?.manifestSha256;
+  const a = digests(prev)?.[parent];
+  const b = digests(next)?.[parent];
   const from = `"${prev.step}"`;
   if (!a || !b) return { lineage: "unverified", reason: `the ingredient names the manifest of ${from}, but the manifest bytes could not be compared` };
   if (a !== b) return { lineage: "broken", reason: `the ingredient names the manifest of ${from}, but the copy embedded in the output differs from it` };
-  return { lineage: "verified", reason: `the output embeds a byte-identical copy of the manifest of ${from} as an ingredient` };
+  return { lineage: "verified", reason: `the output's credential holds a byte-identical copy of the manifest of ${from} as an ingredient` };
 }

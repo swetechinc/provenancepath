@@ -7,15 +7,22 @@ describe("compat", () => {
     expect(r.schema).toBe("provenancepath.compat/v1");
     expect(r.engine).toMatch(/c2pa/);
     const control = r.cells.filter((c) => c.tool === "control");
-    expect(control).toHaveLength(4); // 2 formats x (small store, > 64 KB store)
+    expect(control).toHaveLength(6); // 2 formats x (small store, > 64 KB store, remote manifest)
     expect(control.every((c) => c.outcome === "kept" && c.cause === "unchanged")).toBe(true);
     const sharp = r.cells.filter((c) => c.tool === "sharp");
-    expect(sharp.length).toBe(4 * 4); // 4 operations x 2 formats x (small store, > 64 KB store)
-    expect(sharp.every((c) => c.outcome === "removed")).toBe(true);
+    expect(sharp.length).toBe(4 * 6); // 4 operations x 2 formats x 3 fixtures
+    expect(sharp.filter((c) => c.fixture !== "remote").every((c) => c.outcome === "removed")).toBe(true);
+    // keepMetadata keeps a JPEG's XMP, and with it the link to a remote manifest that no longer matches.
+    const keep = (f: string) => sharp.find((c) => c.operation === "resize-keep" && c.fixture === "remote" && c.format === f)!;
+    expect([keep("jpeg").outcome, keep("jpeg").cause]).toEqual(["broken", "carried-reencoded"]);
+    expect(sharp.find((c) => c.operation === "resize" && c.fixture === "remote" && c.format === "jpeg")!.outcome).toBe("removed");
     const md = renderCompatMarkdown(r);
     expect(md).toMatch(/\| Byte copy \(control\) \| copy \| ✅ kept \| ✅ kept \| · \|/);
+    expect(md).toMatch(/With a remote manifest/);
+    expect(md).toMatch(/\| resize, keepMetadata\(\) \| ⚠️ link kept, now invalid \|/);
     expect(md).not.toMatch(/Not installed here/);
     expect(renderCompatTerminal(r)).toMatch(/resize, keepMetadata\(\)\s+jpeg: removed {2}png: removed/);
+    expect(renderCompatTerminal(r)).toMatch(/remote manifest: jpeg: LINK KEPT BUT INVALID/);
   });
 
   it("adds an AVIF column only when AVIF was measured", async () => {
