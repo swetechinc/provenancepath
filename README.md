@@ -44,7 +44,7 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 - **Step diagnosis.** For each step it names the cause (`stripped-container-only`, `stripped-lossless`, `stripped-and-edited`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-lossless`, `carried-edited`, `carried-reencoded`, `re-signed`, `replaced`, ...) with a concrete remediation. It compares the coded image data and the decoded pixels, so it can tell a metadata rewrite from a lossless re-compression from a real re-encode. A `causeNot` list that names `carried-reencoded` or `stripped-and-reencoded` also rules out its lossless kind, and the same goes for the `-edited` kinds (a video trimmed, retimed, rotated or given a dropped or added track without re-encoding), so configs written before those causes existed keep catching them.
 - **Multi-axis results.** Presence, integrity, trust and lineage are recorded separately. Verdicts (`verified`, `untrusted`, `missing`, `stripped`, `broken`, `re-signed`, `unsupported`) are derived by explicit rules. A missing credential is never treated as evidence that content is human-made.
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
-- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifest fetching is off by default.
+- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifests are read from a local folder; fetching them over the network is off by default, and when turned on it goes only over HTTPS, to public addresses and the hosts you list.
 
 ## Test a pipeline
 
@@ -164,6 +164,35 @@ provenancepath inspect .corpus/gemini-app.jpg \
         timestamp: [trusted]     # trusted, untrusted, invalid, unchecked, or none (no timestamp)
 ```
 
+### Remote manifests and sidecars
+
+A credential does not have to be inside the file. A **remote manifest** is stored at an address, and the file holds only a link to it (XMP `dcterms:provenance`, or an HTTP `Link: <...>; rel="c2pa-manifest"` header on the response that served it). A **sidecar** is a manifest kept in a `.c2pa` file next to the asset, with no link at all. Both keep large manifests out of the file, and both fail in ways an embedded credential does not:
+
+- The manifest's hash covers the whole file, metadata included. ExifTool, `jpegtran -copy all`, ImageMagick 6, libvips, sharp's `keepMetadata()`, qt-faststart, MP4Box interleaving and most audio tag editors keep the link but change the file, so the link now leads to a manifest that describes another file. On a JPEG, every tool in the [matrix](docs/compatibility.md#remote-manifests-2026-12-12) that keeps the link breaks it.
+- Tools that drop XMP drop the link, and the file is left with no way back to its manifest. A sidecar is left behind the moment a step writes a new file.
+
+ProvenancePath fetches nothing by default. A file that links to a manifest reads as `remote`, unverified, and a step that ends with one reports `remote-unverified`. To check it, give it the manifests:
+
+```yaml
+remoteManifests:
+  directories:                                     # read the manifest from a local folder
+    "https://cdn.example.com/manifests/": ./manifests
+  fetch:                                           # or fetch it over HTTPS; needs allowNetwork: true
+    allowHosts: ["cdn.example.com", "*.example.org"]
+    timeoutMs: 10000
+```
+
+```sh
+provenancepath inspect photo.jpg --remote-dir https://cdn.example.com/manifests/=./manifests
+provenancepath inspect photo.jpg --fetch-remote      # any public HTTPS host
+```
+
+A folder is tried before the network. The address must start with the folder's URL prefix, and the rest of it is a path inside the folder: `..`, absolute paths and symlinks that lead out of the folder are refused. Fetching is HTTPS only, on port 443, with no user name or password in the address, and only to the hosts you list (any public host when you list none). Every redirect is checked again, only the public addresses a host name resolves to are used (loopback, private, link-local, carrier-grade NAT, documentation and IPv6 unique-local answers are dropped, and a name with no public address is refused), and the size (16 MB) and time (10 s) are capped, because the address comes from a file anyone could have made. A manifest served as anything but `application/c2pa` is still checked, and the report says how it was served.
+
+A sidecar (`photo.jpg.c2pa`, or `photo.c2pa` when `photo.jpg` is the only `photo.*` file next to it) is picked up for inputs, `inspect` and `diff` with no setting, and a step whose output is byte-for-byte the original keeps it. An `http` step's response with a `Link` header is checked against the manifest it names; a later step that makes a new file reads as `detached-unlinked`, since nothing in the file leads back to it.
+
+The diagnosis follows the link. A step that drops it reads as `stripped-*`, with "the output lost the link to it". A step that keeps it but changes the file reads as `carried-*`, with "the link now leads to a manifest that describes the input, not this file". A sidecar asset that a step changed reads as `detached-unlinked`. A `resign` step whose parent has a sidecar or remote manifest attaches that manifest to the new credential, so the history survives. The fixtures include signed `remote` and `sidecar` cases for every format; they are made only when asked for (`fixtures --cases remote,sidecar`), so existing baselines do not change.
+
 ### Adopt it on a pipeline that already loses credentials
 
 ```sh
@@ -260,7 +289,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 - Formats: JPEG, PNG, WebP, AVIF, MP4 and QuickTime MOV are tested end to end, with fixtures (`fixtures --formats mp4,mov` for a signed 2-second clip, and a signed fragmented MP4); the tool matrix includes AVIF and HEIC encoders, FFmpeg, qt-faststart, MP4Box and HLS and DASH packaging. HEIC is verified and inspected, and its C2PA box can be stripped or tampered when the file keeps its offsets in `iloc`. GIF, TIFF and SVG are verified by the engine but not taken apart.
 - Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams. Streams signed segment by segment are checked against their Merkle tree (`c2pa.hash.bmff` v2 and v3 with `merkle` maps, tested with `c2patool` 0.29.1 for HLS and DASH); fixed and variable block sizes inside one segment are refused with a reason.
 - Audio: MP3, WAV, FLAC and M4A are tested end to end, with fixtures (`fixtures --formats mp3,wav,flac,m4a`) and audio tools in the tool matrix (FFmpeg, SoX, LAME, id3v2, eyeD3, Mutagen, MP3Gain, the FLAC tools, MP4Box, ExifTool). The audio is hashed apart from its tags (MPEG frames, the PCM data in 10 ms blocks, FLAC frames, M4A samples), so a tag edit, a cut without re-encoding and a re-encode read differently. A WAV cut is recognised when it starts on a 10 ms boundary, and the last part-block of a cut is not compared, so a change in its final 10 ms goes unseen. Cuts are named for audio up to about two and a half hours of WAV or seven hours of MP3 or M4A; longer files read a cut as a change. Ogg, Opus and AIFF are not covered: the C2PA engine used here does not sign them.
-- A credential stored at a remote address is reported as `unsupported`. The library can fetch it (`remoteManifestFetch: true`); the CLI never does.
+- Remote manifests are checked only when you give a folder that holds them or turn on fetching; otherwise they read as `remote`, unverified. `simulate: strip` removes embedded stores, not the XMP link, so on a file with a remote manifest it changes nothing. A manifest fetched by the C2PA engine itself (the library's older `remoteManifestFetch: true` option) skips the address checks above; use `remoteManifests.fetch` instead.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.
 

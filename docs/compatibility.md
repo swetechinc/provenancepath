@@ -194,6 +194,62 @@ Large stores (> 64 KB) gave the same results. Not in the matrix: Ogg Vorbis and 
 - **A signed FLAC file is not a plain FLAC file.** The signer puts an ID3 tag in front of `fLaC`; FFmpeg, SoX and Mutagen read it, but the reference `flac` encoder refuses it as input. Test the FLAC tools your pipeline uses on signed files before relying on them.
 - **A cut without re-encoding is named as a cut,** for MP3, FLAC and M4A frame by frame, and for WAV when it starts on a 10 ms boundary (it may end anywhere; the final part-block is not compared). FFmpeg's `-t` and SoX's `trim` on WAV both read as cuts.
 
+## Remote manifests, 2026-12-12
+
+The same operations on files whose manifest is remote: signed with c2pa-node 0.12.3 with the manifest left out of the file (`setNoEmbed`) and a link written into XMP `dcterms:provenance` (`setRemoteUrl`), on Ubuntu 24.04 with ImageMagick 6. Each output was verified against the original manifest, read from a local folder. "Link removed" means the output no longer links to any manifest.
+
+| Tool | Operation | JPEG | PNG | WebP | AVIF | MP4 | MOV | MP3 | WAV | FLAC | M4A |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Byte copy (control) | copy | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid | ✅ link kept, valid |
+| sharp 0.35.6 (libvips 8.18.8) | re-encode | ➖ link removed | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · |
+| sharp 0.35.6 (libvips 8.18.8) | resize | ➖ link removed | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · |
+| sharp 0.35.6 (libvips 8.18.8) | resize, keepMetadata() | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · |
+| sharp 0.35.6 (libvips 8.18.8) | to AVIF, keepMetadata() | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · | · |
+| ImageMagick 6.9.12-98 | re-encode | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · |
+| ImageMagick 6.9.12-98 | -resize 50% | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · |
+| libvips CLI 8.15.1 | vips resize 0.5 | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · |
+| Pillow 13.0.0 | resize and save | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | scale=iw/2 | ➖ link removed | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | -c copy (remux) | · | · | · | · | ➖ link removed | ➖ link removed | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed |
+| FFmpeg 6.1.1-3ubuntu5 | -c copy -movflags +faststart | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | -c copy, fragmented MP4 | · | · | · | · | ➖ link removed | · | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | -t 1 -c copy (cut) | · | · | · | · | ➖ link removed | ➖ link removed | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed |
+| FFmpeg 6.1.1-3ubuntu5 | to MP3 (libmp3lame) | · | · | · | · | · | · | ⚠️ link kept, now invalid | ➖ link removed | ➖ link removed | ➖ link removed |
+| FFmpeg 6.1.1-3ubuntu5 | -an -c copy (drop audio) | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | re-encode video, copy audio | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | MOV to MP4, -c copy | · | · | · | · | · | ➖ link removed | · | · | · | · |
+| FFmpeg 6.1.1-3ubuntu5 | HLS, fMP4 segments (-c copy) | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | · |
+| qt-faststart 6.1.1-3ubuntu5 | move moov to the front | · | · | · | · | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | · | · | · | · |
+| MP4Box (GPAC) 2.2.1 | -add -new (remux) | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | ➖ link removed |
+| MP4Box (GPAC) 2.2.1 | -inter 250 | · | · | · | · | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | · | · | · | ⚠️ link kept, now invalid |
+| MP4Box (GPAC) 2.2.1 | -frag 500 | · | · | · | · | ➖ link removed | · | · | · | · | · |
+| MP4Box (GPAC) 2.2.1 | DASH, 1 s segments | · | · | · | · | ➖ link removed | ➖ link removed | · | · | · | · |
+| jpegtran 2.1.5 | -copy all -optimize (lossless) | ⚠️ link kept, now invalid | · | · | · | · | · | · | · | · | · |
+| jpegtran 2.1.5 | -copy none | ➖ link removed | · | · | · | · | · | · | · | · | · |
+| cwebp 1.3.2 | to WebP, -metadata all | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | · | · | · | · | · | · | · | · |
+| ExifTool 12.76 | set one tag | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid | ❌ error | ❌ error | ❌ error | ⚠️ link kept, now invalid |
+| ExifTool 12.76 | -all= | ➖ link removed | ➖ link removed | ➖ link removed | ➖ link removed | ➖ link removed | ➖ link removed | ❌ error | ❌ error | ❌ error | ➖ link removed |
+| LAME 3.100 | --mp3input re-encode | · | · | · | · | · | · | ⚠️ link kept, now invalid | · | · | · |
+| SoX 14.4.2 | read and write | · | · | · | · | · | · | ➖ link removed | ➖ link removed | ➖ link removed | · |
+| SoX 14.4.2 | trim 0 1 | · | · | · | · | · | · | ➖ link removed | ➖ link removed | ➖ link removed | · |
+| id3v2 0.1.12 | -t (set title) | · | · | · | · | · | · | ➖ link removed | · | · | · |
+| eyeD3 0.9.7 | --title | · | · | · | · | · | · | ⚠️ link kept, now invalid | · | · | · |
+| Mutagen 1.48.1 | set the title | · | · | · | · | · | · | ⚠️ link kept, now invalid | · | ⚠️ link kept, now invalid | ⚠️ link kept, now invalid |
+| MP3Gain 1.6.2 | -r (apply track gain) | · | · | · | · | · | · | ⚠️ link kept, now invalid | · | · | · |
+| MP3Gain 1.6.2 | -s i (write gain tags only) | · | · | · | · | · | · | ⚠️ link kept, now invalid | · | · | · |
+| FLAC tools 1.4.3 | metaflac --set-tag | · | · | · | · | · | · | · | · | ⚠️ link kept, now invalid | · |
+| FLAC tools 1.4.3 | flac -8 (re-encode) | · | · | · | · | · | · | · | · | ❌ error | · |
+| OptiPNG 0.7.8 | optimize (lossless) | · | ⚠️ link kept, now invalid | · | · | · | · | · | · | · | · |
+| avifenc (libavif) 1.0.4 | to AVIF | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · | · |
+| heif-enc (libheif) 1.17.6 | to HEIC | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · | · |
+| heif-enc (libheif) 1.17.6 | to AVIF | ➖ link removed | ➖ link removed | · | · | · | · | · | · | · | · |
+
+- **On a JPEG, every tool that keeps the link breaks it.** A remote manifest's hash covers the whole file, XMP included, so ExifTool, `jpegtran -copy all`, ImageMagick 6, libvips and sharp's `keepMetadata()` all leave a file that points at a manifest it no longer matches. An embedded credential is lost to the same tools, but some of them (sharp, libvips) at least drop it; with a remote manifest they keep the link.
+- **Video and audio remuxes drop the link,** as they drop an embedded store: FFmpeg `-c copy`, fast start with FFmpeg, fragmenting and packaging. qt-faststart and MP4Box interleaving keep it and break it.
+- **MP3 behaves differently from other audio.** The link sits in the ID3 tag, and FFmpeg, LAME, eyeD3, Mutagen and MP3Gain copy it, so it survives remuxes, cuts and re-encodes that change the audio, and the file reads as tampered. An embedded MP3 store is dropped by FFmpeg; the link to a remote one is not. id3v2 and SoX drop the link.
+- **A sidecar is lost on any write.** A `.c2pa` file next to the asset is not part of the asset, so every step that writes a new file leaves it behind. The diagnosis for that is `detached-unlinked`.
+- **Removing the link is not a fix.** Sign the output with the input as a parent ingredient and publish its manifest at an address of its own, or embed it.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
@@ -218,6 +274,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **Streaming packagers drop it, and signing the source does not help.** FFmpeg HLS and MP4Box DASH write no C2PA box. Sign the packaged stream segment by segment with the source as its parent ingredient (`c2patool -p`, see [examples/signed-stream](../examples/signed-stream)), and test it with a `package` step. Check that players and CDNs serve every signed segment, in order: the C2PA library does not.
 - **Audio tag editors break the credential they keep.** eyeD3, Mutagen, `metaflac` and MP3Gain change bytes the manifest's hash covers, and LAME copies the old manifest onto re-encoded audio. Edit tags before signing, and sign a re-encode or a cut as a new asset with the original as its parent ingredient.
 - **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.
+- **A remote manifest is only as good as the link and the file.** Tools that keep the link usually change the file, so the link leads to a manifest of a different file. Make metadata edits before signing, and test with `remoteManifests` (a local folder of the manifests) so these steps are verified, not skipped.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 
 ## Limits of this table

@@ -42,7 +42,7 @@ export interface CompatCell {
   operation: string;
   label: string;
   format: MediaFormat;
-  /** Fixture case: "captured" (small store) or "large-manifest" (store split across JPEG segments). */
+  /** Fixture case: "captured" (small store), "large-manifest" (store split across JPEG segments) or "remote" (the file holds only a link to its manifest). */
   fixture: string;
   outcome: Outcome;
   cause?: Cause;
@@ -314,7 +314,7 @@ export interface CompatOptions {
 export async function runCompat(options: CompatOptions = {}): Promise<CompatReport> {
   const dir = await mkdtemp(join(tmpdir(), "provenancepath-compat-"));
   try {
-    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest"], formats: options.formats ?? KNOWN_FORMATS });
+    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest", "remote"], formats: options.formats ?? KNOWN_FORMATS });
     const tools = COMPAT_TOOLS.filter((t) => !options.tools || options.tools.includes(t.id));
     const report: CompatReport = {
       schema: "provenancepath.compat/v1",
@@ -376,7 +376,14 @@ const PLAIN: Record<Outcome, string> = {
   other: "other",
 };
 
+/** Words for a remote manifest, where what a tool keeps or removes is the link. */
+const REMOTE_SYMBOL: Record<Outcome, string> = { ...SYMBOL, kept: "✅ link kept, valid", removed: "➖ link removed", broken: "⚠️ link kept, now invalid" };
+const REMOTE_PLAIN: Record<Outcome, string> = { ...PLAIN, kept: "link kept", removed: "link removed", broken: "LINK KEPT BUT INVALID" };
+
+const isRemote = (c: CompatCell) => c.fixture === "remote";
+
 function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL): string {
+  cells = cells.filter((c) => !isRemote(c));
   if (!cells.length) return "·";
   const small = cells.find((c) => c.fixture === "captured");
   const large = cells.find((c) => c.fixture === "large-manifest");
@@ -417,6 +424,27 @@ export function renderCompatMarkdown(r: CompatReport): string {
     const row = formats.map((f) => cellText(r.cells.filter((c) => c.tool === op.tool && c.operation === op.operation && c.format === f)));
     lines.push(`| ${t.name}${t.version && t.version !== "-" ? ` ${t.version}` : ""} | ${op.label.replaceAll("|", "\\|")} | ${row.join(" | ")} |`);
   }
+  // The same operations on a file whose manifest is remote: the file holds only a link (XMP dcterms:provenance).
+  const remote = r.cells.filter(isRemote);
+  const remoteLines: string[] = [];
+  if (remote.length) {
+    const rc = columns.filter(([f]) => remote.some((c) => c.format === f));
+    remoteLines.push(
+      "",
+      "With a remote manifest, where the file holds only a link to it (XMP `dcterms:provenance`):",
+      "",
+      `| Tool | Operation | ${rc.map(([, h]) => h).join(" | ")} |`,
+      `|---|---|${rc.map(() => "---|").join("")}`,
+    );
+    for (const op of [...new Map(remote.map((c) => [`${c.tool}/${c.operation}`, c])).values()]) {
+      const t = name.get(op.tool)!;
+      const row = rc.map(([f]) => {
+        const cell = remote.find((c) => c.tool === op.tool && c.operation === op.operation && c.format === f);
+        return cell ? REMOTE_SYMBOL[cell.outcome] : "·";
+      });
+      remoteLines.push(`| ${t.name}${t.version && t.version !== "-" ? ` ${t.version}` : ""} | ${op.label.replaceAll("|", "\\|")} | ${row.join(" | ")} |`);
+    }
+  }
   const missing = r.tools.filter((t) => !t.available).map((t) => t.name);
   return [
     `Measured ${r.generatedAt.slice(0, 10)} on ${r.platform}, Node ${r.node}, verified with ${r.engine}.`,
@@ -424,6 +452,8 @@ export function renderCompatMarkdown(r: CompatReport): string {
     ...lines,
     "",
     "✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable",
+    ...remoteLines,
+    ...(remote.length ? ["", "A remote manifest's hash covers the whole file, so a tool that keeps the link but changes anything leaves the file pointing at a manifest it no longer matches."] : []),
     ...(missing.length ? ["", `Not installed here: ${missing.join(", ")}.`] : []),
     "",
   ].join("\n");
@@ -441,6 +471,8 @@ export function renderCompatTerminal(r: CompatReport): string {
         .filter(([, s]) => s !== "·")
         .map(([f, s]) => `${f}: ${s}`);
       out.push(`  ${cells[0]!.label.padEnd(32)} ${per.join("  ")}`);
+      const remote = cells.filter(isRemote);
+      if (remote.length) out.push(`    remote manifest: ${remote.map((c) => `${c.format}: ${REMOTE_PLAIN[c.outcome]}`).join("  ")}`);
       const err = cells.find((c) => c.outcome === "error");
       if (err?.detail) out.push(`    error: ${err.detail}`);
       const causes = [...new Set(cells.filter((c) => c.outcome === "broken" || c.outcome === "unreadable").map((c) => c.cause))];

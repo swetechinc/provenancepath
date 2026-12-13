@@ -29,6 +29,8 @@ const CAUSES = [
   "re-signed",
   "replaced",
   "converted-to-remote",
+  "remote-unverified",
+  "detached-unlinked",
   "already-broken",
   "unsupported",
 ] as const;
@@ -212,6 +214,35 @@ export const configSchema = z
       .strict()
       .refine((t) => !t.timestampAnchors || t.anchors || t.allowedList, { message: "timestampAnchors needs anchors or allowedList: a timestamp only matters for a signer you trust, and the fixtures' test signer adds none" })
       .optional(),
+    /**
+     * Where to find manifests kept outside the files (remote manifests). A
+     * fixture folder's own remote manifests are found without this.
+     */
+    remoteManifests: z
+      .object({
+        /** URL prefix (ending in "/") mapped to a folder of manifest files, relative to the config. */
+        directories: z
+          .record(z.string(), z.string())
+          .refine((d) => Object.keys(d).every((k) => /^https?:\/\/[^/?#]+\/([^?#]*\/)?$/.test(k)), {
+            message: 'each key must be a URL prefix ending in /, such as "https://cdn.example.com/manifests/"',
+          })
+          .optional(),
+        /** Fetch remote manifests over HTTPS, refusing private addresses. Needs allowNetwork. */
+        fetch: z
+          .union([
+            z.boolean(),
+            z
+              .object({
+                allowHosts: z.array(z.string().min(1)).min(1).optional(),
+                timeoutMs: z.number().int().positive().max(120_000).optional(),
+                maxBytes: z.number().int().positive().optional(),
+              })
+              .strict(),
+          ])
+          .default(false),
+      })
+      .strict()
+      .optional(),
     /** Steps that reach the network (http) run only when this is true. */
     allowNetwork: z.boolean().default(false),
     inputs: z.array(z.union([fixturesInput, filesInput])).min(1),
@@ -221,7 +252,10 @@ export const configSchema = z
   .refine((c) => c.allowNetwork || c.pipelines.every((p) => p.steps.every((s) => s.use !== "http")), {
     message: "http steps send your images over the network; set allowNetwork: true to run them",
   })
-  .refine((c) => new Set(c.pipelines.map((p) => p.name)).size === c.pipelines.length, { message: "pipeline names must be unique" });
+  .refine((c) => new Set(c.pipelines.map((p) => p.name)).size === c.pipelines.length, { message: "pipeline names must be unique" })
+  .refine((c) => c.allowNetwork || !c.remoteManifests?.fetch, {
+    message: "remoteManifests.fetch follows links found inside your files over the network; set allowNetwork: true to use it",
+  });
 
 export type Config = z.infer<typeof configSchema>;
 export type StepConfig = z.infer<typeof step>;

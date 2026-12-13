@@ -1,4 +1,4 @@
-import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit, TrackChange, TrackSummary } from "./types.js";
+import type { Cause, Diagnosis, Observation, Severity, StructuralChange, StructureUnit, TrackChange, TrackSummary, VerificationResult } from "./types.js";
 import { isMovie, isTimed } from "./types.js";
 
 /**
@@ -46,8 +46,10 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
   const pixelsChanged = prev.pixels && next.pixels ? prev.pixels.sha256 !== next.pixels.sha256 : null;
   const profileChanged = prev.pixels && next.pixels ? (prev.pixels.icc ?? null) !== (next.pixels.icc ?? null) : null;
   const profileNote = profileChanged ? ` It also ${!next.pixels?.icc ? "removed" : !prev.pixels?.icc ? "added" : "changed"} the colour profile, so the picture may display differently.` : "";
-  const storeChanged =
-    ca.c2pa.storeSha256 && cb.c2pa.storeSha256 ? ca.c2pa.storeSha256 !== cb.c2pa.storeSha256 : null;
+  // A manifest kept outside the file counts as the store when it was found and checked.
+  const storeA = ca.c2pa.storeSha256 ?? (a.remote?.status === "verified" ? a.remote.storeSha256 : undefined);
+  const storeB = cb.c2pa.storeSha256 ?? (b.remote?.status === "verified" ? b.remote.storeSha256 : undefined);
+  const storeChanged = storeA && storeB ? storeA !== storeB : null;
   const formatChanged = ca.format !== cb.format ? { from: ca.format, to: cb.format } : undefined;
   const structuralChanges = diffStructure(ca.structure, cb.structure);
   // MP4, QuickTime and M4A share their sample tables, so a remux between them compares track by track;
@@ -100,13 +102,27 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     ...(formatChanged ? { formatChanged } : {}),
     ...(trackChanges ? { trackChanges } : {}),
   };
-  const out = (cause: Cause, severity: Severity, summary: string, remediation?: string): Diagnosis => ({
-    ...base,
-    cause,
-    severity,
-    summary,
-    ...(remediation ? { remediation } : {}),
-  });
+  // The input's manifest is kept outside the file, behind a link in its XMP.
+  const linkedA = a.presence === "remote" && !!(a.remoteUrl ?? ca.xmp.provenanceUrl);
+  const linkB = b.remoteUrl ?? cb.xmp.provenanceUrl;
+  const out = (cause: Cause, severity: Severity, summary: string, remediation?: string): Diagnosis => {
+    // The causes describe the file; for a remote manifest, say what happened to the link.
+    if (linkedA && cause.startsWith("stripped-")) {
+      summary += ` The input's manifest is remote, and the output lost the link to it (XMP dcterms:provenance).`;
+      remediation = `Keep the XMP packet, or at least dcterms:provenance, through this step; a remote manifest is found only through that link. ${remediation ?? ""}`.trim();
+    } else if (linkedA && b.presence === "remote" && cause.startsWith("carried-") && cause !== "carried-modified") {
+      // The manifest itself is not in the file: what was kept is the link to it.
+      summary = summary
+        .replace("kept the old manifest unchanged", "kept the link to the old manifest")
+        .replace("kept the old manifest", "kept the link to the old manifest")
+        .replace("kept the manifest and the", "kept the link to the manifest and the")
+        .replace("kept the manifest", "kept the link to the manifest");
+      summary += ` The link${linkB ? ` (${linkB})` : ""} now leads to a manifest that describes the input, not this file.`;
+      remediation =
+        "A remote manifest's hash covers the whole file, its metadata included, and the link survives most edits, so a changed file still points at the old manifest and reads as tampered. Make metadata edits before signing. After any change, sign the output with the input as a parent ingredient, publish its manifest at a URL of its own, and point the output's link there, or remove the link.";
+    }
+    return { ...base, cause, severity, summary, ...(remediation ? { remediation } : {}) };
+  };
 
   if (b.unsupported) {
     return out("unsupported", "warning", `The output of "${next.step}" could not be evaluated: ${b.error ?? "unsupported asset"}.`);
@@ -129,6 +145,18 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
 
   if (a.integrity === "invalid") {
     return out("already-broken", "warning", `The input to "${next.step}" already failed validation, so this step cannot be judged.`);
+  }
+
+  // The input's manifest was a sidecar file, or named only by the HTTP Link header that served it, and the
+  // file holds no link to it: a changed copy has nothing that leads back to it.
+  const header = a.remote?.linkFrom === "link-header";
+  if (!hasCredential && a.presence === "remote" && (a.remote?.source === "sidecar" || header) && !linkedA) {
+    return out(
+      "detached-unlinked",
+      "warning",
+      `${header ? "The input's manifest was named only by the HTTP Link header on the response that served it" : "The input's manifest is a sidecar file next to it"}, not part of the file, and nothing in the file points to it. "${next.step}" made a new file, which has no credential of its own and no link to one.`,
+      "A sidecar stays with the file only while both are kept together and unchanged. Embed the manifest, or link to it with XMP dcterms:provenance or an HTTP Link header (rel=\"c2pa-manifest\"), and sign each changed output with the input as a parent ingredient.",
+    );
   }
 
   // The credential is gone.
@@ -188,13 +216,33 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     );
   }
 
-  if (b.presence === "remote" && !cb.c2pa.present) {
-    const ref = cb.xmp.provenanceUrl ?? b.remoteUrl;
+  // The output's manifest is outside the file and could not be checked.
+  if (b.presence === "remote" && b.integrity === "not-applicable") {
+    const ref = b.remote?.url ?? linkB;
+    const why = remoteReason(b.remote);
+    if (a.presence === "embedded") {
+      return out(
+        "converted-to-remote",
+        "info",
+        `"${next.step}" dropped the embedded manifest but kept a link to a remote manifest${ref ? ` (${ref})` : ""}. ${why}, so this output was not verified.`,
+        "Make sure the remote manifest is reachable and still validates for this exact output. To check it here, map its URL to a folder (remoteManifests.directories) or turn on remoteManifests.fetch.",
+      );
+    }
+    return out(
+      "remote-unverified",
+      "warning",
+      `The output of "${next.step}" links to a remote manifest${ref ? ` (${ref})` : ""}, but ${why.charAt(0).toLowerCase()}${why.slice(1)}, so whether it still matches this file is unknown.`,
+      b.remote?.status === "not-fetched"
+        ? "Map the manifest's URL to a folder of manifests (remoteManifests.directories) or turn on remoteManifests.fetch, so the output can be checked against it."
+        : "Make sure the remote manifest is served at its URL (as application/c2pa) and that it describes this exact output.",
+    );
+  }
+  // An embedded manifest moved out of the file, to a remote manifest that still validates.
+  if (a.presence === "embedded" && b.presence === "remote" && b.integrity === "valid" && !cb.c2pa.present && a.activeManifest?.label === b.activeManifest?.label) {
     return out(
       "converted-to-remote",
-      "info",
-      `"${next.step}" ${a.presence === "remote" ? "kept" : "dropped the embedded manifest but kept"} a remote manifest reference${ref ? ` (${ref})` : ""}. It was not fetched, so this output was not verified.`,
-      "Make sure the remote manifest is reachable and still validates for this exact output.",
+      "ok",
+      `"${next.step}" moved the manifest out of the file to a remote manifest${linkB ? ` (${linkB})` : ""}, which validates for the output.`,
     );
   }
 
@@ -305,6 +353,20 @@ export function diagnose(prev: Observation, next: Observation, earlier: Observat
     `"${next.step}" changed the manifest bytes themselves and the credential no longer validates.`,
     "Check whether this step edits or re-serializes JUMBF/XMP metadata, and exclude the C2PA carrier from that processing.",
   );
+}
+
+/** Why a remote manifest was not checked, as the start of a sentence. */
+function remoteReason(r: VerificationResult["remote"]): string {
+  switch (r?.status) {
+    case "unreachable":
+      return `The manifest could not be fetched (${r.detail ?? "no detail"})`;
+    case "refused":
+      return `The link was not followed (${r.detail ?? "no detail"})`;
+    case "not-c2pa":
+      return "What the link leads to is not a C2PA manifest";
+    default:
+      return "Remote manifests are not looked up in this run";
+  }
 }
 
 /**

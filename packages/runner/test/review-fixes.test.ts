@@ -51,7 +51,7 @@ describe("verifier: errors that are not a broken credential", () => {
     const original = await observe("original", await readFile(join(dir, "fixtures", "jpeg", "captured.jpg")), verifier);
     const d = diagnose(original, { step: "cdn", carrier: inspect(out), verification: v } as Observation);
     expect(d.cause).toBe("converted-to-remote");
-    expect(d.summary).toMatch(/not fetched/);
+    expect(d.summary).toMatch(/not looked up in this run, so this output was not verified/);
   });
 
   it("a truncated file with no C2PA store has no credential, it is not broken", async () => {

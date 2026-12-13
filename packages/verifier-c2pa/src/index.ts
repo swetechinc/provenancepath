@@ -9,13 +9,18 @@ import type {
   IngredientSummary,
   ManifestSummary,
   MediaFormat,
+  RemoteManifestCheck,
   StreamParts,
   ValidationCodes,
   VerificationResult,
   Verifier,
+  VerifyOptions,
 } from "@provenancepath/core";
 import { mimeTypeOf, sha256Hex, sniffFormat } from "@provenancepath/core";
-import { extractBmffStore, verifySegmentProofs } from "@provenancepath/forensics";
+import { extractBmffStore, inspectStore, verifySegmentProofs } from "@provenancepath/forensics";
+import { type RemoteManifestOptions, resolveRemoteManifest } from "./remote.js";
+
+export * from "./remote.js";
 
 export interface C2paVerifierOptions {
   /**
@@ -35,8 +40,15 @@ export interface C2paVerifierOptions {
    */
   timestampAnchors?: string | string[];
   /**
-   * Fetch remote manifests referenced by XMP. Off by default: following URLs
-   * found inside untrusted media is a server-side request forgery risk.
+   * Where to find manifests kept outside the file: mapped local folders, and
+   * guarded HTTPS fetching. Off by default.
+   */
+  remoteManifests?: RemoteManifestOptions;
+  /**
+   * Let the engine fetch remote manifests itself, with no address checks.
+   * Off by default: following URLs found inside untrusted media is a
+   * server-side request forgery risk. Prefer remoteManifests.fetch, which
+   * refuses private addresses and limits size, time and redirects.
    */
   remoteManifestFetch?: boolean;
   /** Check certificate revocation over the network. Off by default for reproducibility. */
@@ -299,7 +311,7 @@ export class C2paVerifier implements Verifier {
     };
   }
 
-  async verify(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes)): Promise<VerificationResult> {
+  async verify(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes), options: VerifyOptions = {}): Promise<VerificationResult> {
     const base = {
       engine: this.engine,
       format,
@@ -311,19 +323,19 @@ export class C2paVerifier implements Verifier {
     if (!mimeType) {
       return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", unsupported: true, error: "unsupported media format" };
     }
+    const asset = { buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType };
     let reader: Awaited<ReturnType<typeof Reader.fromAsset>>;
     try {
-      reader = await Reader.fromAsset({ buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType }, this.context);
+      reader = await Reader.fromAsset(asset, this.context);
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const first = message.split("\n")[0]!.slice(0, 300);
-      // Only a remote reference (XMP dcterms:provenance) and remote fetching is off: nothing was verified.
+      // Only a remote reference (XMP dcterms:provenance): look for the manifest it names.
       const remote = /remote manifests? from url (\S+)/i.exec(message);
-      if (remote) {
-        return { ...base, presence: "remote", integrity: "not-applicable", trust: "not-applicable", remoteUrl: remote[1]!, error: first };
-      }
+      if (remote) return this.verifyDetached(asset, base, remote[1]!, options);
       // The container itself could not be parsed and holds no C2PA store: there is no credential to call broken.
       if (!hasJumbfStore(bytes)) {
+        if (options.manifest || options.linkUrl) return this.verifyDetached(asset, base, undefined, options);
         return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", error: first };
       }
       // The engine found a C2PA store it could not read: a damaged or foreign store.
@@ -332,13 +344,123 @@ export class C2paVerifier implements Verifier {
         presence: "embedded",
         integrity: "invalid",
         trust: "not-applicable",
-        error: message.split("\n")[0]!.slice(0, 300),
+        error: first,
       };
     }
     if (!reader) {
+      if (options.manifest || options.linkUrl) return this.verifyDetached(asset, base, undefined, options);
       return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable" };
     }
+    const embedded = reader.isEmbedded();
+    let remoteUrl: string | undefined;
+    if (!embedded) {
+      try {
+        remoteUrl = reader.remoteUrl() || undefined;
+      } catch {
+        remoteUrl = undefined;
+      }
+    }
+    return {
+      ...base,
+      ...this.summarize(reader),
+      presence: embedded ? "embedded" : "remote",
+      ...(remoteUrl ? { remoteUrl } : {}),
+      // The engine fetched the manifest itself (remoteManifestFetch).
+      ...(!embedded ? { remote: { ...(remoteUrl ? { url: remoteUrl } : {}), status: "verified" as const, source: "https" as const, detail: "fetched by the engine, without address checks" } } : {}),
+    };
+  }
 
+  async detachedManifest(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes), options: VerifyOptions = {}): Promise<Uint8Array | undefined> {
+    const mimeType = mimeTypeOf(format);
+    if (!mimeType) return undefined;
+    let url = options.linkUrl;
+    try {
+      const reader = await Reader.fromAsset({ buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType }, this.context);
+      if (reader) return undefined; // embedded (or fetched by the engine itself)
+    } catch (e) {
+      const remote = /remote manifests? from url (\S+)/i.exec(e instanceof Error ? e.message : String(e));
+      if (remote) url = remote[1]!;
+      else if (hasJumbfStore(bytes)) return undefined; // a damaged embedded store
+    }
+    if (options.manifest) return hasJumbfStore(options.manifest.bytes) ? options.manifest.bytes : undefined;
+    if (!url) return undefined;
+    try {
+      const found = await resolveRemoteManifest(url, this.options.remoteManifests);
+      return found.found && hasJumbfStore(found.bytes) ? found.bytes : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Verify against a manifest kept outside the file: a supplied sidecar, or
+   * the manifest the file's link (or an HTTP Link header) names, looked up in
+   * mapped folders or fetched over HTTPS when that is turned on.
+   */
+  private async verifyDetached(
+    asset: { buffer: Buffer; mimeType: string },
+    base: Pick<VerificationResult, "engine" | "format" | "assetSha256" | "manifestLabels" | "codes">,
+    ownUrl: string | undefined,
+    options: VerifyOptions,
+  ): Promise<VerificationResult> {
+    const url = ownUrl ?? options.linkUrl;
+    const linkFrom: RemoteManifestCheck["linkFrom"] = ownUrl ? "xmp" : "link-header";
+    // Not checked: the remote field says why.
+    const unverified = (remote: RemoteManifestCheck): VerificationResult => ({
+      ...base,
+      presence: "remote",
+      integrity: "not-applicable",
+      trust: "not-applicable",
+      ...(ownUrl ? { remoteUrl: ownUrl } : {}),
+      remote,
+    });
+    let store: Uint8Array;
+    let source: RemoteManifestCheck["source"];
+    let detail: string | undefined;
+    if (options.manifest) {
+      store = options.manifest.bytes;
+      source = options.manifest.source;
+    } else {
+      let found: Awaited<ReturnType<typeof resolveRemoteManifest>>;
+      try {
+        found = await resolveRemoteManifest(url!, this.options.remoteManifests);
+      } catch (e) {
+        found = { found: false, status: "unreachable", detail: (e as Error).message };
+      }
+      if (!found.found) return unverified({ ...(url ? { url, linkFrom } : {}), status: found.status, detail: found.detail });
+      store = found.bytes;
+      source = found.source;
+      detail = found.detail;
+    }
+    const remote = { ...(url ? { url, linkFrom } : {}), source, storeSha256: sha256Hex(store), ...(detail ? { detail } : {}) };
+    if (!hasJumbfStore(store)) return unverified({ ...remote, status: "not-c2pa", detail: "what was found is not a C2PA manifest store" });
+    let reader: InstanceType<typeof Reader>;
+    try {
+      reader = await Reader.fromManifestDataAndAsset(Buffer.from(store.buffer, store.byteOffset, store.byteLength), asset, this.context);
+    } catch (e) {
+      // A C2PA store that the engine can't read: a damaged store.
+      return {
+        ...base,
+        presence: "remote",
+        integrity: "invalid",
+        trust: "not-applicable",
+        ...(ownUrl ? { remoteUrl: ownUrl } : {}),
+        remote: { ...remote, status: "verified" },
+        error: (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 300),
+      };
+    }
+    const manifestSha256 = inspectStore(store).manifestSha256;
+    return {
+      ...base,
+      ...this.summarize(reader),
+      presence: "remote",
+      ...(ownUrl ? { remoteUrl: ownUrl } : {}),
+      remote: { ...remote, status: "verified", ...(Object.keys(manifestSha256).length ? { manifestSha256 } : {}) },
+    };
+  }
+
+  /** Everything the engine's report says, apart from where the manifest is. */
+  private summarize(reader: InstanceType<typeof Reader>): Omit<VerificationResult, "engine" | "format" | "assetSha256" | "presence"> {
     const store = reader.json() as unknown as Json;
     const activeLabel = str(store.active_manifest) ?? reader.activeLabel();
     const manifests = isObj(store.manifests) ? store.manifests : {};
@@ -357,22 +479,11 @@ export class C2paVerifier implements Verifier {
 
     const active = activeLabel && isObj(manifests[activeLabel]) ? (manifests[activeLabel] as Json) : undefined;
     const timestamp = classifyTimestamp(codes, this.hasTrustPolicy, active?.claim_version);
-    const embedded = reader.isEmbedded();
-    let remoteUrl: string | undefined;
-    if (!embedded) {
-      try {
-        remoteUrl = reader.remoteUrl() || undefined;
-      } catch {
-        remoteUrl = undefined;
-      }
-    }
     const activeSummary = active && activeLabel ? summarizeManifest(activeLabel, active) : undefined;
     const ingredientProblems = (activeSummary?.ingredients ?? [])
       .filter((i) => i.failures?.length)
       .map((i) => ({ ...(i.title ? { title: i.title } : {}), ...(i.activeManifest ? { manifest: i.activeManifest } : {}), failures: i.failures! }));
     return {
-      ...base,
-      presence: embedded ? "embedded" : "remote",
       integrity,
       trust,
       ...(engineState ? { engineState } : {}),
@@ -382,7 +493,6 @@ export class C2paVerifier implements Verifier {
         .filter((e): e is [string, Json] => isObj(e[1]))
         .map(([label, m]) => summarizeManifest(label, m)),
       codes,
-      ...(remoteUrl ? { remoteUrl } : {}),
       ...(credentialProblems.length ? { credentialProblems } : {}),
       ...(timestamp ? { timestamp } : {}),
       ...(ingredientProblems.length ? { ingredientProblems } : {}),

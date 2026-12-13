@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { Builder, Context, LocalSigner } from "@contentauth/c2pa-node";
+import { Builder, Context, LocalSigner, Reader } from "@contentauth/c2pa-node";
 
 /**
  * Signing never touches the network: c2pa-node's default Context would fetch a
@@ -53,7 +53,32 @@ function localSigner(s: PemSigner) {
 /** Sign a freshly created asset (no parent) with a c2pa.created action. */
 export async function signCreated(bytes: Uint8Array, opts: SignOptions): Promise<Buffer> {
   const { mimeType } = mime(bytes);
-  const builder = await Builder.withJsonAsync({
+  const builder = await createdBuilder(opts);
+  const out: { buffer: Buffer | null } = { buffer: null };
+  builder.sign(localSigner(opts.signer), { buffer: Buffer.from(bytes), mimeType }, out as never);
+  if (!out.buffer) throw new Error("signing produced no output");
+  return out.buffer;
+}
+
+/**
+ * Sign a freshly created asset, keeping the manifest out of the file. With a
+ * URL, the file gets a link to it (XMP dcterms:provenance) and the manifest is
+ * meant to be served there; without one, the file is unchanged and the
+ * manifest is a sidecar.
+ */
+export async function signDetached(bytes: Uint8Array, opts: SignOptions & { url?: string }): Promise<{ asset: Buffer; manifest: Buffer }> {
+  const { mimeType } = mime(bytes);
+  const builder = await createdBuilder(opts);
+  builder.setNoEmbed(true);
+  if (opts.url) builder.setRemoteUrl(opts.url);
+  const out: { buffer: Buffer | null } = { buffer: null };
+  const manifest = builder.sign(localSigner(opts.signer), { buffer: Buffer.from(bytes), mimeType }, out as never);
+  if (!out.buffer) throw new Error("signing produced no output");
+  return { asset: out.buffer, manifest: Buffer.from(manifest) };
+}
+
+async function createdBuilder(opts: SignOptions) {
+  return Builder.withJsonAsync({
     claim_generator_info: [CLAIM_GENERATOR],
     title: opts.title ?? "fixture",
     assertions: [
@@ -71,10 +96,6 @@ export async function signCreated(bytes: Uint8Array, opts: SignOptions): Promise
       ...(opts.extraAssertions ?? []),
     ],
   } as never, offlineContext());
-  const out: { buffer: Buffer | null } = { buffer: null };
-  builder.sign(localSigner(opts.signer), { buffer: Buffer.from(bytes), mimeType }, out as never);
-  if (!out.buffer) throw new Error("signing produced no output");
-  return out.buffer;
 }
 
 /**
@@ -89,6 +110,12 @@ export async function signDerived(
     parentTitle?: string;
     /** Digital source type URI to repeat on the c2pa.opened action, so the disclosure is visible in the new active manifest. */
     sourceTypeUri?: string;
+    /**
+     * The parent's manifest store, when it is kept outside the parent (a
+     * sidecar or a remote manifest). Without it the engine sees a parent with
+     * no credential and the new manifest has no history.
+     */
+    parentManifest?: Uint8Array;
   },
 ): Promise<Buffer> {
   const { mimeType } = mime(derived);
@@ -113,10 +140,27 @@ export async function signDerived(
       ...(opts.extraAssertions ?? []),
     ],
   } as never, offlineContext());
-  await builder.addIngredient(
-    JSON.stringify({ title: opts.parentTitle ?? "parent", relationship: "parentOf", label: "parent" }),
-    { buffer: Buffer.from(parent), mimeType: parentMime },
-  );
+  const ingredient = { title: opts.parentTitle ?? "parent", relationship: "parentOf", label: "parent" };
+  if (opts.parentManifest) {
+    // The engine reads an ingredient's credential only from inside its bytes, so a
+    // detached one is checked against the parent here and attached as manifest data,
+    // with the result of that check, as the engine does for an embedded one.
+    const store = Buffer.from(opts.parentManifest);
+    const reader = await Reader.fromManifestDataAndAsset(store, { buffer: Buffer.from(parent), mimeType: parentMime }, offlineContext());
+    const read = reader.json() as unknown as { active_manifest?: string; validation_results?: unknown };
+    await builder.addResource("parent.c2pa", { buffer: store, mimeType: "application/c2pa" });
+    await builder.addIngredient(
+      JSON.stringify({
+        ...ingredient,
+        format: parentMime,
+        ...(read.active_manifest ? { active_manifest: read.active_manifest } : {}),
+        ...(read.validation_results ? { validation_results: read.validation_results } : {}),
+        manifest_data: { format: "application/c2pa", identifier: "parent.c2pa" },
+      }),
+    );
+  } else {
+    await builder.addIngredient(JSON.stringify(ingredient), { buffer: Buffer.from(parent), mimeType: parentMime });
+  }
   const out: { buffer: Buffer | null } = { buffer: null };
   builder.sign(localSigner(opts.signer), { buffer: Buffer.from(derived), mimeType }, out as never);
   if (!out.buffer) throw new Error("signing produced no output");
