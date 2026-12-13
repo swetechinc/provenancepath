@@ -23,6 +23,23 @@ const id3 = (frames: Uint8Array[], flags = 0) => {
 const frame = (id: string, body: Uint8Array, flags = 0) => cat(enc(id), syncsafe(body.length), Uint8Array.of(0, flags), body);
 const text = (id: string, s: string) => frame(id, cat(Uint8Array.of(3), enc(s)));
 
+/** Unsynchronise a byte string: a 0x00 goes after every 0xFF that a 0x00 or 0xE0 and up follows, or that ends it. */
+function unsync(b: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < b.length; i++) {
+    out.push(b[i]!);
+    if (b[i] === 0xff && (i + 1 === b.length || b[i + 1]! >= 0xe0 || b[i + 1] === 0)) out.push(0);
+  }
+  return Uint8Array.from(out);
+}
+
+/** Rewrite a file's leading ID3v2.4 tag the way MP3Gain does: unsynchronisation flag set, every frame unsynchronised, no padding. */
+function unsynchronisedV24(bytes: Uint8Array): Uint8Array {
+  const tag = leadingId3(bytes).tags[0]!;
+  const frames = tag.frames.map((f) => frame(f.id, unsync(f.body!)));
+  return cat(id3(frames, 0x80), bytes.subarray(tag.offset + tag.length));
+}
+
 /** Put a title frame at the front of a file's first ID3 tag, as a tag editor would. */
 function addTitle(bytes: Uint8Array, title = "Edited"): Uint8Array {
   const f = text("TIT2", title);
@@ -91,11 +108,18 @@ describe("reading audio apart from its tags", () => {
       expect(s.format).toBe(r.format);
     }
     // MP3Gain writes ID3v2.4 tags with the unsynchronisation flag set; the frame is still found.
+    // The tag is rewritten unsynchronised for real: setting the flag alone would make any 0xFF 0x00
+    // the signature happens to contain read as an inserted byte, and fail about one run in forty.
     const signed = new Uint8Array(await readFile(join(dir, "mp3/captured.mp3")));
-    const flagged = new Uint8Array(signed);
-    flagged[5] = 0x80;
+    const flagged = unsynchronisedV24(signed);
+    expect(flagged[5]).toBe(0x80);
     expect(inspect(flagged).c2pa.present).toBe(true);
     expect(leadingId3(flagged).tags[0]!.frames[0]!.id).toBe("GEOB");
+    expect(Buffer.from(extractStore(flagged)!).equals(Buffer.from(extractStore(signed)!))).toBe(true);
+    // A body with a false sync and a 0xFF 0x00 pair comes back byte for byte.
+    const tricky = Uint8Array.from([0x00, 0xff, 0xe0, 0x01, 0xff, 0x00, 0x02, 0xff]);
+    const withTricky = unsynchronisedV24(cat(id3([frame("PRIV", tricky)]), new Uint8Array(4)));
+    expect(Buffer.from(leadingId3(withTricky).tags[0]!.frames[0]!.body!).equals(Buffer.from(tricky))).toBe(true);
   });
 
   it("reads a FLAC file's frames by their checksums, and a WAV file's PCM in 10 ms blocks", async () => {
