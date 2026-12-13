@@ -14,6 +14,13 @@
  */
 import sharp from "sharp";
 
+/**
+ * Images larger than this are not decoded for the Image-Code: Pillow's own
+ * decompression-bomb limit (89,478,485 pixels). Above it the fingerprint has
+ * only the Data-Code and Instance-Code, and says the image was not decoded.
+ */
+export const MAX_PIXELS = 89_478_485;
+
 export interface RgbImage {
   width: number;
   height: number;
@@ -23,7 +30,7 @@ export interface RgbImage {
 
 /** Decodes a still image (or the first frame) to upright 8-bit RGB with transparency put on white. */
 export async function decodeRgb(bytes: Uint8Array): Promise<RgbImage> {
-  const { data, info } = await sharp(bytes, { failOn: "none", limitInputPixels: 268_402_689 })
+  const { data, info } = await sharp(bytes, { failOn: "none", limitInputPixels: MAX_PIXELS })
     .rotate()
     .raw({ depth: "uchar" })
     .toBuffer({ resolveWithObject: true });

@@ -1,15 +1,15 @@
 // Round 15: soft bindings. ISCC fingerprints in manifests, a manifest index,
 // the Soft Binding Resolution API, and finding a stripped file's manifest again.
 import type { AddressInfo } from "node:net";
-import type { Server } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateFixtures, type FixtureIndex } from "@provenancepath/fixtures";
-import { stripC2pa } from "@provenancepath/forensics";
-import { parseConfig, renderCompatMarkdown, renderCompatTerminal, run, type CompatReport } from "@provenancepath/runner";
+import { extractStore, stripC2pa } from "@provenancepath/forensics";
+import { evaluateExpectations, parseConfig, renderCompatMarkdown, renderCompatTerminal, run, type CompatReport, type StepRecord } from "@provenancepath/runner";
 import {
   ISCC_ALG,
   ManifestIndex,
@@ -18,7 +18,7 @@ import {
   isccSoftBindingAssertion,
   softBindingsOf,
 } from "@provenancepath/softbinding";
-import { C2paVerifier, indexAsset, queryResolver, recoverManifest } from "@provenancepath/verifier-c2pa";
+import { C2paVerifier, indexAsset, judgeRecovered, queryResolver, recoverManifest } from "@provenancepath/verifier-c2pa";
 import { main } from "../../cli/src/index.js";
 
 let dir: string;
@@ -178,9 +178,11 @@ describe("Soft Binding Resolution API", () => {
   let server: Server;
   let url: string;
   const token = "s3cret-token";
+  const requests: Array<{ method: string; path: string; length: number }> = [];
   const local = { allowPrivateNetworks: true, allowLoopbackHttp: true };
   beforeAll(async () => {
     server = createResolutionServer(manifests, { token, basePath: "/v1" });
+    server.prependListener("request", (req: IncomingMessage) => void requests.push({ method: req.method ?? "", path: req.url ?? "", length: Number(req.headers["content-length"] ?? 0) }));
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   });
@@ -212,22 +214,147 @@ describe("Soft Binding Resolution API", () => {
     expect((await get("/matches/byContent", { method: "POST", body: new Uint8Array([1]) })).status).toBe(415);
     expect((await get("/manifests/urn%3Ac2pa%3Anope")).status).toBe(404);
     expect((await get("/nothing")).status).toBe(404);
+    for (const body of ["null", "[]", "3"]) expect((await get("/matches/byBinding", { method: "POST", headers: { "content-type": "application/json" }, body })).status).toBe(400);
     expect((await fetch(`${url.replace("/v1", "")}/services/supportedAlgorithms`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
   });
 
   it("a lookup through the service finds and checks the manifest, sending only the fingerprint", async () => {
+    requests.length = 0;
     const r = await recoverManifest(verifier, thumb, { resolvers: [url], resolverOptions: { token, ...local } });
     expect(r.problems).toEqual([]);
-    expect(r.candidates[0]).toMatchObject({ from: url, signatureValid: true, bindingMatches: false, signerTrust: "trusted" });
+    expect(r.candidates[0]).toMatchObject({ from: url, signatureValid: true, bindingMatches: false, signerTrust: "trusted", scoreFrom: "binding" });
+    expect(r.candidates[0]!.problem).toBeUndefined();
+    // Only GETs went out: one query by fingerprint, then the manifests. The file was never sent.
+    expect(requests.length).toBeGreaterThanOrEqual(2);
+    expect(requests.every((q) => q.method === "GET" && q.length === 0)).toBe(true);
+    expect(requests[0]!.path).toMatch(/^\/v1\/matches\/byBinding\?alg=io\.iscc\.v0&value=/);
+    expect(requests.slice(1).every((q) => q.path.startsWith("/v1/manifests/"))).toBe(true);
   });
 
   it("says why a service could not be asked", async () => {
     const wrong = await recoverManifest(verifier, thumb, { resolvers: [url], resolverOptions: { token: "nope", ...local } });
     expect(wrong.problems[0]!.detail).toMatch(/HTTP 403/);
-    // Without leave to reach this machine, a loopback service is refused.
+    // Plain http is refused unless asked for, and even then only to this machine.
     const fp = await fingerprint(thumb, "jpeg");
-    expect(await queryResolver(url, fp, 3, { token })).toMatchObject({ ok: false });
+    expect(await queryResolver(url, fp, 3, { token })).toMatchObject({ ok: false, detail: expect.stringMatching(/only https/) });
+    // Without leave to reach private addresses, a loopback service is refused.
     expect(await queryResolver(url.replace("http:", "https:"), fp, 3, { token })).toMatchObject({ ok: false, detail: expect.stringMatching(/not public|refus|private|loopback|port/i) });
+  });
+});
+
+describe("a lookup does not take a service's word for it", () => {
+  /** A resolution service under test control: it answers each query with `matches` and serves `manifests` by id. */
+  let fake: Server;
+  let fakeUrl: string;
+  let other: Server;
+  let otherUrl: string;
+  const otherHits: Array<string | undefined> = [];
+  let matches: Array<Record<string, unknown>> = [];
+  let manifestsById: Record<string, Uint8Array> = {};
+  const local = { allowPrivateNetworks: true, allowLoopbackHttp: true, token: "t0ken" };
+  let pngStore: Uint8Array;
+  let pngLabel: string;
+  beforeAll(async () => {
+    pngStore = extractStore(await read("png-soft-binding"))!;
+    pngLabel = (await verifier.verify(await read("png-soft-binding"))).activeManifest!.label;
+    fake = createServer((req, res) => {
+      const u = new URL(req.url ?? "/", "http://x");
+      if (u.pathname === "/matches/byBinding") {
+        res.setHeader("content-type", "application/json");
+        return res.end(JSON.stringify({ matches }));
+      }
+      const m = /^\/manifests\/(.+)$/.exec(u.pathname);
+      const body = m ? manifestsById[decodeURIComponent(m[1]!)] : undefined;
+      if (!body) return res.writeHead(404).end();
+      res.setHeader("content-type", "application/c2pa");
+      res.end(Buffer.from(body));
+    });
+    other = createServer((req, res) => {
+      otherHits.push(req.headers.authorization);
+      res.setHeader("content-type", "application/c2pa");
+      res.end(Buffer.from(pngStore));
+    });
+    for (const s of [fake, other]) await new Promise<void>((ok) => s.listen(0, "127.0.0.1", ok));
+    fakeUrl = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+    otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+  });
+  afterAll(() => Promise.all([fake, other].map((s) => new Promise<void>((ok) => s.close(() => ok())))));
+  const lookup = (bytes: Uint8Array) => recoverManifest(verifier, bytes, { resolvers: [fakeUrl], resolverOptions: local });
+
+  it("something that is not a manifest is a problem, not a valid signature, and lookup exits 1", async () => {
+    matches = [{ manifestId: "urn:c2pa:fake", similarityScore: 100 }];
+    manifestsById = { "urn:c2pa:fake": new TextEncoder().encode("<html>not a manifest</html>") };
+    const r = await lookup(thumb);
+    expect(r.candidates).toHaveLength(1);
+    expect(r.candidates[0]!.signatureValid).not.toBe(true);
+    expect(r.candidates[0]!.problem).toBeTruthy();
+    const out: string[] = [];
+    const file = join(dir, "thumb-for-fake.jpg");
+    await writeFile(file, thumb);
+    const code = await main(["lookup", file, "--resolver", fakeUrl, "--allow-private", "--trust", join(fx, index.trustAnchors)], { stdout: (s) => void out.push(s), stderr: () => {}, cwd: dir, color: false });
+    expect(code).toBe(1);
+    expect(out.join("")).not.toMatch(/signature  valid/);
+  });
+
+  it("a manifest altered after signing does not check out, even against the untouched file", async () => {
+    const file = await read("png-soft-binding");
+    const store = Buffer.from(pngStore);
+    const seq = Buffer.from(index.fixtures.find((f) => f.id === "png-soft-binding")!.softBinding!.value, "base64");
+    const at = store.indexOf(seq);
+    expect(at).toBeGreaterThan(0);
+    store[at + 10]! ^= 0xff;
+    const j = judgeRecovered(await verifier.verifyWithManifest(file, new Uint8Array(store), "png"));
+    expect(j.signatureValid).toBe(false);
+    expect(j.problem).toMatch(/does not check out: .*hashedURI/);
+    // The intact manifest against the same file: everything holds.
+    expect(judgeRecovered(await verifier.verifyWithManifest(file, pngStore, "png"))).toEqual({ signatureValid: true, bindingMatches: true, signerTrust: "trusted" });
+  });
+
+  it("a service that names one manifest and sends another is caught", async () => {
+    matches = [{ manifestId: "urn:c2pa:claimed", similarityScore: 100 }];
+    manifestsById = { "urn:c2pa:claimed": pngStore };
+    const [c] = (await lookup(thumb)).candidates;
+    expect(c!.problem).toBe(`asked for urn:c2pa:claimed but was sent ${pngLabel}`);
+  });
+
+  it("a manifest's own fingerprint is scored here, and a high claimed score for another picture does not count", async () => {
+    matches = [{ manifestId: pngLabel, similarityScore: 3 }];
+    manifestsById = { [pngLabel]: pngStore };
+    const near = (await lookup(thumb)).candidates[0]!;
+    expect(near).toMatchObject({ scoreFrom: "binding", signatureValid: true });
+    expect(near.similarityScore).toBeGreaterThanOrEqual(80);
+    expect(near.problem).toBeUndefined();
+    matches = [{ manifestId: pngLabel, similarityScore: 100 }];
+    const different = new Uint8Array(await sharp({ create: { width: 128, height: 96, channels: 3, background: "#204080" } }).composite([{ input: Buffer.from('<svg width="128" height="96"><circle cx="30" cy="70" r="25" fill="yellow"/></svg>') }]).jpeg().toBuffer());
+    const far = (await lookup(different)).candidates[0]!;
+    expect(far.scoreFrom).toBe("binding");
+    expect(far.similarityScore).toBeLessThan(80);
+    expect(far.problem).toMatch(/below the threshold of 80/);
+  });
+
+  it("an endpoint on another origin gets no token and no leave to reach this machine", async () => {
+    otherHits.length = 0;
+    matches = [{ manifestId: pngLabel, similarityScore: 100, endpoint: otherUrl }];
+    const [c] = (await lookup(thumb)).candidates;
+    expect(c!.problem).toMatch(/could not be fetched/);
+    expect(otherHits).toEqual([]);
+  });
+});
+
+describe("limits", () => {
+  it("does not decode an image past Pillow's pixel limit, and says so", async () => {
+    const big = new Uint8Array(await sharp({ create: { width: 9500, height: 9500, channels: 3, background: "#808080" } }).png({ compressionLevel: 1 }).toBuffer());
+    const started = Date.now();
+    const fp = await fingerprint(big, "png");
+    expect(fp.imageNote).toBe("undecodable");
+    expect(fp.codes).toHaveLength(2);
+    expect(Date.now() - started).toBeLessThan(5000);
+  }, 60_000);
+
+  it("findable skips a step whose output this machine could not decode", () => {
+    const rec = { step: "heic", softBinding: { alg: ISCC_ALG, score: 50, threshold: 80, matches: false, imageNote: "undecodable" } } as unknown as StepRecord;
+    const [r] = evaluateExpectations([{ at: "final", findable: true }] as never, { original: {} as never, originalVerdict: "verified", steps: [rec], finished: true, stepNames: ["heic"] });
+    expect(r).toMatchObject({ status: "skipped", message: expect.stringMatching(/could not decode/) });
   });
 });
 

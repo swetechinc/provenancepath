@@ -69,7 +69,7 @@ export async function indexAsset(
 }
 
 export interface ResolverOptions extends RemoteFetchOptions {
-  /** Sent as a bearer token to the service's own host. */
+  /** Sent as a bearer token, only to the service's own origin (scheme, host and port). */
   token?: string;
   /** Plain http to a loopback address, for a test server on this machine (needs allowPrivateNetworks too). */
   allowLoopbackHttp?: boolean;
@@ -102,20 +102,43 @@ export async function recoverManifest(
   const max = Math.max(1, options.maxResults ?? 3);
   const candidates: RecoveredManifest[] = [];
   const problems: RecoveryResult["problems"] = [];
+  const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   const seen = new Set<string>();
   const check = async (m: Pick<IndexMatch, "manifestId" | "similarityScore">, from: string, store: Uint8Array | string) => {
     if (seen.has(m.manifestId)) return;
     seen.add(m.manifestId);
+    const local = from === "index";
+    const scored = { similarityScore: m.similarityScore, scoreFrom: local ? ("index" as const) : ("service" as const) };
     if (typeof store === "string") {
-      candidates.push({ manifestId: m.manifestId, similarityScore: m.similarityScore, from, problem: store });
+      candidates.push({ manifestId: m.manifestId, ...scored, from, problem: store });
       return;
     }
     const result = await verifier.verifyWithManifest(bytes, store, format, "lookup");
-    candidates.push({ manifestId: m.manifestId, similarityScore: m.similarityScore, from, result, ...judgeRecovered(result) });
+    const judged = judgeRecovered(result);
+    const label = result.activeManifest?.label;
+    if (label && label !== m.manifestId) {
+      // A service can name one manifest and send another; what was sent is what counts.
+      if (seen.has(label)) return;
+      seen.add(label);
+      candidates.push({ manifestId: m.manifestId, ...scored, from, result, problem: `asked for ${m.manifestId} but was sent ${label}` });
+      return;
+    }
+    const sbc = result.softBindingCheck;
+    if (sbc && !local) {
+      // The manifest's own fingerprint, scored here, outranks what the service claims.
+      const own = { similarityScore: Math.max(0, sbc.score), scoreFrom: "binding" as const };
+      if (sbc.score < threshold && sbc.imageNote !== "undecodable") {
+        candidates.push({ manifestId: m.manifestId, ...own, from, result, ...judged, problem: judged.problem ?? `its own fingerprint scores ${Math.max(0, sbc.score)} against this file, below the threshold of ${threshold}` });
+        return;
+      }
+      candidates.push({ manifestId: m.manifestId, ...own, from, result, ...judged });
+      return;
+    }
+    candidates.push({ manifestId: m.manifestId, ...scored, from, result, ...judged });
   };
 
   if (options.index) {
-    for (const m of options.index.matchFingerprint(fp, options.threshold ?? DEFAULT_THRESHOLD, max)) {
+    for (const m of options.index.matchFingerprint(fp, threshold, max)) {
       const store = await options.index.manifest(m.manifestId);
       await check(m, "index", store ?? "the index lists this manifest but its store is missing");
     }
@@ -131,23 +154,41 @@ export async function recoverManifest(
       await check(m, url, store);
     }
   }
-  candidates.sort((a, b) => Number(b.bindingMatches ?? false) - Number(a.bindingMatches ?? false) || b.similarityScore - a.similarityScore);
+  const rank = (c: RecoveredManifest) => (c.problem ? 0 : 2 + Number(c.signatureValid ?? false) + 2 * Number(c.bindingMatches ?? false));
+  const scoreRank = (c: RecoveredManifest) => (c.scoreFrom === "service" ? -1 : c.similarityScore);
+  candidates.sort((a, b) => rank(b) - rank(a) || scoreRank(b) - scoreRank(a) || b.similarityScore - a.similarityScore);
   return { alg: ISCC_ALG, codes: fp.codes, candidates, problems };
 }
 
 /** Whether a recovered manifest's signature held, and whether its hard binding still matches the file. */
 export function judgeRecovered(result: VerificationResult): Pick<RecoveredManifest, "signatureValid" | "bindingMatches" | "signerTrust" | "problem"> {
-  if (result.error && !result.activeManifest) return { problem: result.error };
+  if (!result.activeManifest) return { problem: result.error ?? "what was sent is not a C2PA manifest that could be read" };
+  if (result.remote && result.remote.status !== "verified") return { problem: `what was sent could not be checked (${result.remote.status})` };
   const failures = result.codes.failure;
-  const signatureFailure = failures.some((c) => c.startsWith("claimSignature.") || (c.startsWith("signingCredential.") && c !== "signingCredential.untrusted"));
-  const bindingFailure = failures.some((c) => /^assertion\.(dataHash|bmffHash|boxesHash|collectionHash)\./.test(c) || c === "assertion.hardBinding.missing");
-  const signerTrust = result.codes.success.includes("signingCredential.trusted")
+  const success = result.codes.success;
+  const isHardBinding = (c: string) => HARD_BINDING.test(c) || c === "assertion.hardBinding.missing";
+  // Fail closed: the signature must be shown to validate, and any failure other than the
+  // file's own hash and the signer's trust means the manifest itself is not sound.
+  const other = failures.filter((c) => !isHardBinding(c) && !SIGNER_TRUST_ONLY.has(c));
+  const signatureValid = success.includes("claimSignature.validated") && other.length === 0;
+  const bindingMatches = !failures.some(isHardBinding) && success.some((c) => HARD_BINDING_MATCH.test(c));
+  const signerTrust = success.includes("signingCredential.trusted")
     ? "trusted"
     : failures.includes("signingCredential.untrusted")
       ? "untrusted"
       : "unknown";
-  return { signatureValid: !signatureFailure, bindingMatches: !bindingFailure && result.integrity === "valid", signerTrust };
+  return {
+    signatureValid,
+    bindingMatches,
+    signerTrust,
+    ...(other.length ? { problem: `the manifest itself does not check out: ${other.join(", ")}` } : {}),
+  };
 }
+
+const HARD_BINDING = /^assertion\.(dataHash|bmffHash|boxesHash|collectionHash)\./;
+const HARD_BINDING_MATCH = /^assertion\.(dataHash|bmffHash|boxesHash|collectionHash)\.match$/;
+/** Failures about the signer's trust, which signerTrust reports apart from the signature. */
+const SIGNER_TRUST_ONLY = new Set(["signingCredential.untrusted"]);
 
 type ResolverMatch = { manifestId: string; similarityScore: number; endpoint?: string };
 
@@ -188,20 +229,22 @@ export async function queryResolver(
 /**
  * Fetches a manifest store (GET /manifests/{id}) from the endpoint a match
  * names, or the service itself. The bearer token goes only to the service's
- * own host.
+ * own origin (scheme, host and port).
  */
 async function fetchResolverManifest(endpoint: string, service: string, manifestId: string, options: ResolverOptions): Promise<Uint8Array | string> {
-  let sameHost = false;
+  let sameOrigin = false;
   try {
-    sameHost = new URL(endpoint).host === new URL(service).host;
+    sameOrigin = new URL(endpoint).origin === new URL(service).origin;
   } catch {
     return "the match names an endpoint that is not a valid URL";
   }
   const url = `${endpoint.replace(/\/+$/, "")}/manifests/${encodeURIComponent(manifestId)}?returnActiveManifest=false`;
-  const res = await guardedRequest(url, options, {
+  // An endpoint the service names elsewhere is the service's choice, not the user's: it gets
+  // no token, and no leave to reach private addresses.
+  const res = await guardedRequest(url, sameOrigin ? options : { ...options, allowPrivateNetworks: false }, {
     accept: `${C2PA_MEDIA_TYPE}, application/octet-stream`,
-    ...(options.token && sameHost ? { bearer: options.token } : {}),
-    ...(options.allowLoopbackHttp && sameHost ? { allowLoopbackHttp: true } : {}),
+    ...(options.token && sameOrigin ? { bearer: options.token } : {}),
+    ...(options.allowLoopbackHttp && sameOrigin ? { allowLoopbackHttp: true } : {}),
   });
   if (!res.ok) return `the manifest could not be fetched: ${res.detail}`;
   if (res.status !== 200) return `the manifest could not be fetched: ${res.host} answered HTTP ${res.status}`;

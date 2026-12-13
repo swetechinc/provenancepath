@@ -157,8 +157,17 @@ export interface SoftBindingCheck {
 export interface RecoveredManifest {
   /** The manifest's id as the index or service gave it (the active manifest label). */
   manifestId: string;
-  /** 0 to 100, as the index or service scored the match. */
+  /**
+   * 0 to 100. Computed here when the manifest carries an ISCC binding or came
+   * from a local index; otherwise the service's own claim (see scoreFrom).
+   */
   similarityScore: number;
+  /**
+   * Where the score comes from: "binding" (this file's fingerprint against the
+   * manifest's own io.iscc.v0 binding), "index" (a local index) or "service"
+   * (what the resolution service said, unchecked).
+   */
+  scoreFrom?: "binding" | "index" | "service";
   /** Where it was found: "index" for a local manifest index, or the resolution service's URL. */
   from: string;
   /**
@@ -168,9 +177,13 @@ export interface RecoveredManifest {
    * the claim about the original.
    */
   result?: VerificationResult;
-  /** The claim signature itself checked out: no claimSignature or signingCredential failure other than trust. */
+  /**
+   * The manifest itself checked out: its claim signature validated and nothing
+   * in it failed, apart from the hard binding (the file may have changed) and
+   * the signer's trust (see signerTrust).
+   */
   signatureValid?: boolean;
-  /** The manifest's hard binding still matches this exact file. */
+  /** The manifest's hard binding was checked and matches this exact file. */
   bindingMatches?: boolean;
   /** Whether the signer chains to the trust policy, judged apart from the binding (unknown without a trust policy). */
   signerTrust?: "trusted" | "untrusted" | "unknown";

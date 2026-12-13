@@ -376,7 +376,7 @@ export function compareSeqs(a: readonly IsccUnit[], b: readonly IsccUnit[]): Seq
         if (equalBytes(x.body, y.body)) identical = true;
         continue;
       }
-      if (isFeaturelessImage(x) && isFeaturelessImage(y)) continue;
+      if (isFeaturelessImage(x) || isFeaturelessImage(y)) continue;
       const d = hamming(x.body, y.body);
       pairs.push({ mainType: x.mainType, subType: x.subType, differingBits: d, similarity: Math.floor((100 * (256 - d)) / 256) });
     }

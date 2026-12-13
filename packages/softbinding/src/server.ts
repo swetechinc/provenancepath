@@ -25,7 +25,7 @@ export interface ResolutionServerOptions {
   token?: string;
   /** Path the API is served under, such as "/v1". Default: the root. */
   basePath?: string;
-  /** Largest asset accepted by byContent. Default 64 MiB. */
+  /** Largest asset accepted by byContent. Default 16 MiB. */
   maxBodyBytes?: number;
   /** IEP-0020 similarity threshold for io.iscc.v0. Default 80. */
   threshold?: number;
@@ -35,7 +35,7 @@ const MAX_RESULTS_CAP = 100;
 
 export function createResolutionServer(index: ManifestIndex, options: ResolutionServerOptions = {}): Server {
   const base = (options.basePath ?? "").replace(/\/+$/, "");
-  const maxBody = options.maxBodyBytes ?? 64 * 1024 * 1024;
+  const maxBody = options.maxBodyBytes ?? 16 * 1024 * 1024;
   const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   return createServer((req, res) => {
     handle(req, res).catch((e) => {
@@ -67,12 +67,13 @@ export function createResolutionServer(index: ManifestIndex, options: Resolution
         alg = url.searchParams.get("alg");
         value = url.searchParams.get("value");
       } else {
-        let body: { alg?: unknown; value?: unknown };
+        let body: { alg?: unknown; value?: unknown } | null;
         try {
           body = JSON.parse(Buffer.from(await readBody(req, 1024 * 1024)).toString("utf8"));
         } catch {
           return json(res, 400, { error: "the body must be JSON with alg and value" });
         }
+        if (typeof body !== "object" || body === null || Array.isArray(body)) return json(res, 400, { error: "the body must be JSON with alg and value" });
         alg = typeof body.alg === "string" ? body.alg : null;
         value = typeof body.value === "string" ? body.value : null;
       }

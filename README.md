@@ -206,7 +206,7 @@ provenancepath resolver ./manifests --port 8787            # a local Soft Bindin
 provenancepath fingerprint photo.jpg                       # the ISCC codes of any file
 ```
 
-`lookup` sends only the fingerprint, never the file. For each manifest it finds, it checks the signature and the signer, and says whether the manifest's hash still matches this exact file (it will not, after a re-encode). A match means the content looks the same, not that this file came from the signed one, so it reads as a lead to check, not as proof.
+`lookup` sends only the fingerprint, never the file, and takes nothing a service says on trust. For each manifest it finds, it checks that it is the manifest asked for, that it is intact and its signature validates, who signed it, and how this file scores against the manifest's own fingerprint; it also says whether the manifest's hash still matches this exact file (it will not, after a re-encode). It exits 0 only when every file led to a sound manifest. A match means the content looks the same, not that this file came from the signed one, so it reads as a lead to check, not as proof.
 
 In a pipeline, `findable: true` expects every step's output to still be found by its input's fingerprint, and the report gives each step's similarity score:
 

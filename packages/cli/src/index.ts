@@ -395,7 +395,7 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
       ...(values.resolver?.length ? { resolvers: values.resolver } : {}),
       resolverOptions: { ...(token ? { token } : {}), ...(values["allow-private"] ? { allowPrivateNetworks: true, allowLoopbackHttp: true } : {}) },
     });
-    if (r.candidates.some((c) => c.signatureValid)) found++;
+    if (r.candidates.some((c) => c.signatureValid && !c.problem)) found++;
     results.push({ file: p, ...r });
     if (!values.json) io.stdout(describeRecovery(p, r) + "\n\n");
   }
@@ -407,7 +407,7 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
 function describeRecovery(file: string, r: RecoveryResult): string {
   const lines = [`${file}: ${r.candidates.length ? `${r.candidates.length} manifest${r.candidates.length === 1 ? "" : "s"} found by fingerprint` : "no manifest found by fingerprint"}`];
   for (const c of r.candidates) {
-    lines.push(`  ${c.manifestId}  score ${c.similarityScore}, from ${c.from}`);
+    lines.push(`  ${c.manifestId}  score ${c.similarityScore}${c.scoreFrom === "service" ? " (as the service claims; the manifest has no fingerprint to check it against)" : ""}, from ${c.from}`);
     if (c.problem) {
       lines.push(`    ${c.problem}`);
       continue;

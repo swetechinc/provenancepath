@@ -226,7 +226,7 @@ export async function guardedRequest(url: string, opts: RemoteFetchOptions = {},
   const allowPrivate = opts.allowPrivateNetworks === true;
   const method = init.method ?? "GET";
   let current = url;
-  let firstHost: string | undefined;
+  let firstOrigin: string | undefined;
   for (let hop = 0; hop <= (method === "GET" ? (opts.maxRedirects ?? 3) : 0); hop++) {
     let u: URL;
     try {
@@ -235,7 +235,7 @@ export async function guardedRequest(url: string, opts: RemoteFetchOptions = {},
       return { ok: false, refused: true, detail: "the link is not a valid URL" };
     }
     const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    firstHost ??= host;
+    firstOrigin ??= u.origin;
     const loopbackHttp = u.protocol === "http:" && init.allowLoopbackHttp === true && hop === 0 && allowPrivate && (host === "localhost" || (isIP(host) !== 0 && LOOPBACK.check(host, isIP(host) === 4 ? "ipv4" : "ipv6")));
     if (u.protocol !== "https:" && !loopbackHttp) return { ok: false, refused: true, detail: `only https links are followed, not ${u.protocol.replace(":", "")}` };
     if (u.username || u.password) return { ok: false, refused: true, detail: "links with a user name or password are not followed" };
@@ -252,7 +252,7 @@ export async function guardedRequest(url: string, opts: RemoteFetchOptions = {},
         ...(init.body ? { body: init.body } : {}),
         ...(init.contentType ? { contentType: init.contentType } : {}),
         accept: init.accept ?? "*/*",
-        ...(init.bearer && host === firstHost ? { bearer: init.bearer } : {}),
+        ...(init.bearer && u.origin === firstOrigin ? { bearer: init.bearer } : {}),
         ...(opts.ca ? { ca: opts.ca } : {}),
       });
     } catch (e) {
