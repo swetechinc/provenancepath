@@ -37,9 +37,11 @@ export interface Fingerprint {
   /** The ISCC-SEQ in base64 with padding, as the Soft Binding Resolution API takes it. */
   base64: string;
   /** Why there is no Image-Code, when the file is an image without one. */
+  /** "undecodable": this machine has no decoder for the image, or it is past the pixel limit; "featureless": a blank image. */
   imageNote?: "featureless" | "undecodable";
 }
 
+const NOT_DECODABLE_HERE = /exceeds pixel limit|has not been built in|unsupported (codec|compression|image format)|no (suitable )?decoder|not a known file format|unsupported file format/i;
 const IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "avif", "gif", "tiff", "heic", "svg"]);
 
 /**
@@ -61,8 +63,10 @@ export async function fingerprint(bytes: Uint8Array, format: string = "unknown")
       };
       if (isFeaturelessImage(image)) imageNote = "featureless";
       else units.push(image);
-    } catch {
-      if (format !== "unknown") imageNote = "undecodable";
+    } catch (e) {
+      // A machine without the decoder (HEVC for HEIC), or an image past the pixel limit, is not a
+      // verdict on the image. A corrupt file is: it gets no Image-Code, and scores on its bytes.
+      if (format !== "unknown" && NOT_DECODABLE_HERE.test((e as Error)?.message ?? "")) imageNote = "undecodable";
     }
   }
   units.push({ mainType: MainType.DATA, subType: 0, version: 0, bits: 256, body: softHashData(bytes) });

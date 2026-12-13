@@ -201,14 +201,14 @@ Most pipelines strip the credential, and a stripped file carries nothing that le
 provenancepath fixtures fx --cases soft-binding           # images signed with an ISCC fingerprint (io.iscc.v0)
 provenancepath index ./manifests fx/jpeg/soft-binding.jpg  # keep their manifests, indexed by fingerprint
 provenancepath lookup thumbnail.jpg --index ./manifests    # find the manifest of a stripped, resized copy
-provenancepath lookup thumbnail.jpg --resolver https://resolver.example.com --token "$TOKEN"
+provenancepath lookup thumbnail.jpg --resolver https://resolver.example.com   # token from PROVENANCEPATH_RESOLVER_TOKEN
 provenancepath resolver ./manifests --port 8787            # a local Soft Binding Resolution API to test against
 provenancepath fingerprint photo.jpg                       # the ISCC codes of any file
 ```
 
-`lookup` sends only the fingerprint, never the file, and takes nothing a service says on trust. For each manifest it finds, it checks that it is the manifest asked for, that it is intact and its signature validates, who signed it, and how this file scores against the manifest's own fingerprint; it also says whether the manifest's hash still matches this exact file (it will not, after a re-encode). It exits 0 only when every file led to a sound manifest. A match means the content looks the same, not that this file came from the signed one, so it reads as a lead to check, not as proof.
+`lookup` sends only the fingerprint, never the file, and takes nothing a service says on trust. For each manifest it finds, it checks that it is the manifest asked for, that it is intact and its signature validates, who signed it, and how this file scores against the manifest's own fingerprint; it also says whether the manifest's hash still matches this exact file (it will not, after a re-encode). It exits 0 only when every file led to a sound manifest whose match was checked here; a manifest with no fingerprint of its own, which only the service says matches, is listed but not counted. A match means the content looks the same, not that this file came from the signed one, so it reads as a lead to check, not as proof.
 
-In a pipeline, `findable: true` expects every step's output to still be found by its input's fingerprint, and the report gives each step's similarity score:
+In a pipeline, `findable: true` expects every step's output to still be found by its input's fingerprint. The check's message gives each step's similarity score, and the JSON report keeps it per step:
 
 ```yaml
     expect:

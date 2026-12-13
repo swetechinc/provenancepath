@@ -348,7 +348,7 @@ export async function runCase(
       if (lineage.lineage !== "none") record.lineage = lineage;
       if (bindingBytes && !stream) {
         record.softBinding = softBindingCheck(bindingBytes, await fingerprint(out.bytes, obs.carrier.format));
-      }
+      } else if (bindingBytes) record.softBindingSkipped = "the step's output is a stream, and streams are not fingerprinted";
       if (artifactDir) {
         const name = `${i + 1}-${safe(stepConfig.name)}.${EXT[obs.carrier.format]}`;
         await writeFile(join(artifactDir, name), out.bytes);

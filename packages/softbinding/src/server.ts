@@ -39,7 +39,7 @@ export function createResolutionServer(index: ManifestIndex, options: Resolution
   const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   return createServer((req, res) => {
     handle(req, res).catch((e) => {
-      if (!res.headersSent) json(res, 500, { error: (e as Error).message });
+      if (!res.headersSent) json(res, 500, { error: "internal error" });
       else res.destroy();
     });
   });

@@ -24,6 +24,8 @@ export interface StepRecord {
    * input's manifest even if the output lost its own.
    */
   softBinding?: SoftBindingCheck;
+  /** Why no soft binding score was computed for this step, when the input has one. */
+  softBindingSkipped?: string;
   /** Path of the step's output when artifacts are kept. */
   artifact?: string;
   error?: string;

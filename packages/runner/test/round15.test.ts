@@ -261,7 +261,7 @@ describe("a lookup does not take a service's word for it", () => {
       const u = new URL(req.url ?? "/", "http://x");
       if (u.pathname === "/matches/byBinding") {
         res.setHeader("content-type", "application/json");
-        return res.end(JSON.stringify({ matches }));
+        return res.end(JSON.stringify(Array.isArray(matches) ? { matches } : matches));
       }
       const m = /^\/manifests\/(.+)$/.exec(u.pathname);
       const body = m ? manifestsById[decodeURIComponent(m[1]!)] : undefined;
@@ -332,6 +332,30 @@ describe("a lookup does not take a service's word for it", () => {
     expect(far.problem).toMatch(/below the threshold of 80/);
   });
 
+  it("a manifest with no fingerprint of its own is listed on the service's word, and not counted as found", async () => {
+    const captured = (await verifier.verify(await read("jpeg-captured"))).activeManifest!.label;
+    matches = [{ manifestId: captured, similarityScore: 100 }];
+    manifestsById = { [captured]: extractStore(await read("jpeg-captured"))! };
+    const [c] = (await lookup(thumb)).candidates;
+    expect(c).toMatchObject({ scoreFrom: "service", similarityScore: 100, signatureValid: true });
+    const file = join(dir, "thumb-for-liar.jpg");
+    await writeFile(file, thumb);
+    const out: string[] = [];
+    const code = await main(["lookup", file, "--resolver", fakeUrl, "--allow-private", "--trust", join(fx, index.trustAnchors)], { stdout: (t) => void out.push(t), stderr: () => {}, cwd: dir, color: false });
+    expect(code).toBe(1);
+    expect(out.join("")).toMatch(/as the service claims/);
+    expect(out.join("")).toMatch(/can't be checked here/);
+  });
+
+  it("an answer that is not a JSON object is a problem with that service, not a crash", async () => {
+    for (const bad of [null, 3, "x"]) {
+      matches = bad as never;
+      const r = await recoverManifest(verifier, thumb, { resolvers: [fakeUrl], resolverOptions: local });
+      expect(r.candidates).toEqual([]);
+      expect(r.problems[0]!.detail).toMatch(/JSON object|no matches list/);
+    }
+  });
+
   it("an endpoint on another origin gets no token and no leave to reach this machine", async () => {
     otherHits.length = 0;
     matches = [{ manifestId: pngLabel, similarityScore: 100, endpoint: otherUrl }];
@@ -350,6 +374,16 @@ describe("limits", () => {
     expect(fp.codes).toHaveLength(2);
     expect(Date.now() - started).toBeLessThan(5000);
   }, 60_000);
+
+  it("a corrupt image is not excused as undecodable: it scores on its bytes, and is not found", async () => {
+    const png = await read("png-soft-binding");
+    const fp = await fingerprint(png.subarray(0, 300), "png");
+    expect(fp.imageNote).toBeUndefined();
+    expect(fp.codes).toHaveLength(2);
+    const binding = Uint8Array.from(Buffer.from(index.fixtures.find((f) => f.id === "png-soft-binding")!.softBinding!.value, "base64"));
+    const { softBindingCheck } = await import("@provenancepath/softbinding");
+    expect(softBindingCheck(binding, fp).matches).toBe(false);
+  });
 
   it("findable skips a step whose output this machine could not decode", () => {
     const rec = { step: "heic", softBinding: { alg: ISCC_ALG, score: 50, threshold: 80, matches: false, imageNote: "undecodable" } } as unknown as StepRecord;
@@ -449,6 +483,23 @@ describe("command line", () => {
     expect(text).toMatch(/does not match this file/);
     await writeFile(join(dir, "flat.png"), await sharp({ create: { width: 64, height: 64, channels: 3, background: "#808080" } }).png().toBuffer());
     expect(await main(["lookup", "flat.png", "--index", "cli-index"], io().io)).toBe(1);
+  });
+
+  it("a missing store, a bad index and an unreadable file are reported, not crashes", async () => {
+    const t = io();
+    expect(await main(["index", "cli-index2", "fixtures/jpeg/soft-binding.jpg", "nope.jpg", "--trust", "fixtures/trust/anchors.pem"], t.io)).toBe(1);
+    expect(t.err.join("")).toMatch(/nope\.jpg: .*ENOENT/);
+    expect(t.out.join("")).toMatch(/1 entries \(1 new\)/);
+    const { readdir, rm } = await import("node:fs/promises");
+    for (const f of await readdir(join(dir, "cli-index2", "stores"))) await rm(join(dir, "cli-index2", "stores", f));
+    const l = io();
+    expect(await main(["lookup", "fixtures/jpeg/soft-binding.jpg", "--index", "cli-index2"], l.io)).toBe(1);
+    expect(l.out.join("")).toMatch(/its store is missing/);
+    const bad = io();
+    expect(await main(["lookup", "thumb.png", "--index", "no-such-index"], bad.io)).toBe(2);
+    expect(bad.err.join("")).toMatch(/is not a manifest index/);
+    expect(await main(["resolver", "no-such-index"], io().io)).toBe(2);
+    expect(await main(["resolver", "cli-index2", "--port", ""], io().io)).toBe(2);
   });
 
   it("lookup needs a source, and refuses plain http to a service", async () => {

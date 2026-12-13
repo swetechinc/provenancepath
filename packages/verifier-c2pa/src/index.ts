@@ -181,7 +181,12 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
 async function withSoftBindingCheck(bytes: Uint8Array, result: VerificationResult): Promise<VerificationResult> {
   const sb = result.activeManifest?.softBindings?.find((b) => b.alg === ISCC_ALG && b.valueKind === "bytes" && !b.problem);
   if (!sb) return result;
-  return { ...result, softBindingCheck: softBindingCheck(Uint8Array.from(Buffer.from(sb.value, "base64")), await fingerprint(bytes, result.format)) };
+  try {
+    return { ...result, softBindingCheck: softBindingCheck(Uint8Array.from(Buffer.from(sb.value, "base64")), await fingerprint(bytes, result.format)) };
+  } catch {
+    // An optional check never costs the verification.
+    return result;
+  }
 }
 
 /**
@@ -302,7 +307,8 @@ export class C2paVerifier implements Verifier {
   async verifyStream(stream: StreamParts): Promise<VerificationResult> {
     const proofs = verifySegmentProofs(extractBmffStore(stream.init), stream.init, stream.segments);
     if (proofs.status === "no-manifest" || proofs.status === "not-segmented") return this.verify(stream.bytes, sniffFormat(stream.bytes));
-    const r = await this.verify(stream.init, sniffFormat(stream.init));
+    // The init segment alone is not the content: no fingerprint check for a segmented stream.
+    const r = await this.verifyAsset(stream.init, sniffFormat(stream.init), {});
     // The engine's verdict on the init segment alone: everything but the BMFF hash, which only the segments can settle.
     if (r.presence !== "embedded" || r.error || r.unsupported) return { ...r, assetSha256: sha256Hex(stream.bytes) };
     const codes: ValidationCodes = {

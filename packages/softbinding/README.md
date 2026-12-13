@@ -19,4 +19,4 @@ const m = matchIscc(fp.seq, await fingerprint(thumbnailBytes, "jpeg")); // m.sco
 
 A match means the content looks the same, not that a file came from the signed one: treat a manifest found this way as a lead and check it. Finding the manifest and checking it against the file is in `@provenancepath/verifier-c2pa` (`recoverManifest`), and on the command line as `provenancepath lookup`.
 
-Documentation, examples and the compatibility matrix are in the [repository](https://github.com/swetechinc/provenancepath). Licensed under Apache-2.0. The ISCC tables in `src/constants.ts` come from `iscc-core` (Apache-2.0).
+Documentation, examples and the compatibility matrix are in the [repository](https://github.com/swetechinc/provenancepath). Licensed under Apache-2.0. The notices for code ported from `iscc-core` (Apache-2.0), Project Nayuki's fast DCT (MIT) and Pillow (MIT-CMU) are in [NOTICE](NOTICE).

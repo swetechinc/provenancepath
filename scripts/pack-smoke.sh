@@ -64,7 +64,7 @@ got="$("${pp[@]}" --version)"
 "${pp[@]}" inspect fixtures/jpeg/captured.jpg >/dev/null
 "${pp[@]}" diff fixtures/jpeg/captured.jpg fixtures/jpeg/stripped.jpg >/dev/null || true
 
-# Soft bindings: a manifest found again by fingerprint after a resize stripped it.
+# Soft bindings: index a signed file by its fingerprint, then find its manifest again from the file alone.
 "${pp[@]}" fixtures sb --formats png --cases soft-binding >/dev/null
 "${pp[@]}" index sb-index sb/png/soft-binding.png --trust sb/trust/anchors.pem >/dev/null
 "${pp[@]}" fingerprint sb/png/soft-binding.png --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const [r]=JSON.parse(s); if (r.codes.length !== 3) process.exit(1)})'

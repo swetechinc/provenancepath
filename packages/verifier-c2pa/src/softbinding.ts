@@ -154,7 +154,7 @@ export async function recoverManifest(
       await check(m, url, store);
     }
   }
-  const rank = (c: RecoveredManifest) => (c.problem ? 0 : 2 + Number(c.signatureValid ?? false) + 2 * Number(c.bindingMatches ?? false));
+  const rank = (c: RecoveredManifest) => (c.problem ? 0 : c.scoreFrom === "service" ? 1 : 2 + Number(c.signatureValid ?? false) + 2 * Number(c.bindingMatches ?? false));
   const scoreRank = (c: RecoveredManifest) => (c.scoreFrom === "service" ? -1 : c.similarityScore);
   candidates.sort((a, b) => rank(b) - rank(a) || scoreRank(b) - scoreRank(a) || b.similarityScore - a.similarityScore);
   return { alg: ISCC_ALG, codes: fp.codes, candidates, problems };
@@ -214,6 +214,7 @@ export async function queryResolver(
   } catch {
     return { ok: false, detail: "the service did not answer with JSON" };
   }
+  if (!doc || typeof doc !== "object") return { ok: false, detail: "the answer is not a JSON object" };
   const raw = (doc as { matches?: unknown }).matches;
   if (!Array.isArray(raw)) return { ok: false, detail: "the answer has no matches list" };
   const matches: ResolverMatch[] = [];

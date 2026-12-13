@@ -150,7 +150,7 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
   }
   if (e.findable !== undefined) {
     const sb = rec.softBinding;
-    if (!sb) checks.push({ status: "skipped", message: "the input's manifest has no ISCC soft binding" });
+    if (!sb) checks.push({ status: "skipped", message: rec.softBindingSkipped ? `"${rec.step}": ${rec.softBindingSkipped}` : "the input's manifest has no ISCC soft binding" });
     else if (sb.imageNote === "undecodable" && !sb.matches)
       checks.push({ status: "skipped", message: `"${rec.step}" wrote an image this machine could not decode, so its fingerprint could not be compared (score ${Math.max(0, sb.score)} on bytes alone)` });
     else {

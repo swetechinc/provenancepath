@@ -8,7 +8,7 @@
  * each manifest store once.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { softBindingKind, type SoftBindingKind } from "./algorithms.js";
 import { ISCC_ALG, matchIscc, type Fingerprint } from "./binding.js";
@@ -43,6 +43,8 @@ const INDEX_FILE = "index.json";
 const VERSION = 1;
 
 export class ManifestIndex {
+  /** Entries in the file that were not valid and were left out when it was loaded. */
+  dropped = 0;
   private readonly stores = new Map<string, Uint8Array>();
   private readonly decoded = new Map<IndexEntry, IsccUnit[]>();
 
@@ -67,9 +69,22 @@ export class ManifestIndex {
     if (doc.version !== VERSION || !Array.isArray(doc.entries)) throw new Error(`${join(dir, INDEX_FILE)} is not a version ${VERSION} manifest index`);
     const entries = doc.entries.filter((e): e is IndexEntry => {
       const x = e as Partial<IndexEntry>;
-      return typeof x.manifestId === "string" && typeof x.alg === "string" && typeof x.value === "string" && typeof x.store === "string" && /^[0-9a-f]{64}\.c2pa$/.test(x.store);
+      return (
+        typeof x.manifestId === "string" &&
+        typeof x.alg === "string" &&
+        typeof x.value === "string" &&
+        typeof x.store === "string" &&
+        /^[0-9a-f]{64}\.c2pa$/.test(x.store) &&
+        (x.valueKind === "bytes" || x.valueKind === "text") &&
+        (x.source === "assertion" || x.source === "computed")
+      );
     });
-    return new ManifestIndex(dir, entries.map((e) => ({ ...e, kind: softBindingKind(e.alg) })));
+    const loaded = new ManifestIndex(dir, []);
+    for (const e of entries) {
+      if (!loaded.entries.some((o) => o.manifestId === e.manifestId && o.alg === e.alg && o.value === e.value)) loaded.entries.push({ ...e, kind: softBindingKind(e.alg) });
+    }
+    loaded.dropped = doc.entries.length - entries.length;
+    return loaded;
   }
 
   /**
@@ -80,7 +95,14 @@ export class ManifestIndex {
     const name = `${createHash("sha256").update(store).digest("hex")}.c2pa`;
     this.stores.set(name, store);
     const existing = this.entries.find((e) => e.manifestId === entry.manifestId && e.alg === entry.alg && e.value === entry.value);
-    if (existing) return existing;
+    if (existing) {
+      // Keep the newer store for the same manifest, so no store is written without an entry.
+      if (existing.store !== name) {
+        this.stores.delete(existing.store);
+        existing.store = name;
+      }
+      return existing;
+    }
     const full: IndexEntry = { ...entry, kind: softBindingKind(entry.alg), store: name };
     this.entries.push(full);
     return full;
@@ -89,7 +111,10 @@ export class ManifestIndex {
   async save(): Promise<void> {
     await mkdir(join(this.dir, "stores"), { recursive: true });
     for (const [name, bytes] of this.stores) await writeFile(join(this.dir, "stores", name), bytes);
-    await writeFile(join(this.dir, INDEX_FILE), JSON.stringify({ version: VERSION, entries: this.entries }, null, 2) + "\n");
+    // Write the list beside the old one and rename it into place, so a reader never sees half a file.
+    const tmp = join(this.dir, `.${INDEX_FILE}.${process.pid}.${Date.now()}.tmp`);
+    await writeFile(tmp, JSON.stringify({ version: VERSION, entries: this.entries }, null, 2) + "\n");
+    await rename(tmp, join(this.dir, INDEX_FILE));
   }
 
   /** The manifest store for an id, or undefined. */
@@ -98,7 +123,13 @@ export class ManifestIndex {
     if (!entry) return undefined;
     const cached = this.stores.get(entry.store);
     if (cached) return cached;
-    const bytes = new Uint8Array(await readFile(join(this.dir, "stores", entry.store)));
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await readFile(join(this.dir, "stores", entry.store)));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw e;
+    }
     this.stores.set(entry.store, bytes);
     return bytes;
   }

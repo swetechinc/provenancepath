@@ -42,8 +42,11 @@ Usage:
                         [--trust <anchors.pem>]... [--json]
       Find a file's manifest again by fingerprint, in a manifest index or from Soft Binding Resolution
       API services, and check each manifest found against the file. Only the fingerprint is sent.
+      Exits 0 only when every file led to a manifest checked here. The token can also come from
+      PROVENANCEPATH_RESOLVER_TOKEN, which keeps it off the command line.
   provenancepath resolver <dir> [--port <n>] [--host 127.0.0.1] [--token <token>]
-      Serve a manifest index with the Soft Binding Resolution API, for testing lookup code.
+      Serve a manifest index with the Soft Binding Resolution API, for testing lookup code
+      (a test server; token also from PROVENANCEPATH_RESOLVER_TOKEN).
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
       Measure what each image, video and audio tool installed here does to a credential.
 
@@ -336,28 +339,46 @@ async function cmdFingerprint(args: string[], io: Io): Promise<number> {
   return EXIT.ok;
 }
 
+/** Loads a manifest index, as a usage error when the folder holds none. */
+async function loadIndex(dir: string, io: Io): Promise<ManifestIndex> {
+  let index: ManifestIndex;
+  try {
+    index = await ManifestIndex.load(dir);
+  } catch (e) {
+    throw new ConfigError((e as Error).message);
+  }
+  if (index.dropped) io.stderr(`${dir}: left out ${index.dropped} entr${index.dropped === 1 ? "y" : "ies"} that ${index.dropped === 1 ? "is" : "are"} not valid\n`);
+  return index;
+}
+
 async function cmdIndex(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { ...TRUST_OPTIONS, "no-compute": { type: "boolean" } } });
   if (positionals.length < 2) return fail(io, "index needs a folder and at least one file: index <dir> <file>...");
   const [dirArg, ...files] = positionals as [string, ...string[]];
   const dir = resolve(io.cwd, dirArg);
-  const index = (await access(resolve(dir, "index.json")).then(() => true, () => false)) ? await ManifestIndex.load(dir) : ManifestIndex.create(dir);
+  const index = (await access(resolve(dir, "index.json")).then(() => true, () => false)) ? await loadIndex(dir, io) : ManifestIndex.create(dir);
   const { verifier } = await verifierFor(values, io);
-  let added = 0;
+  const before = index.entries.length;
+  let failed = 0;
   for (const f of files) {
     const path = resolve(io.cwd, f);
-    const bytes = new Uint8Array(await readFile(path));
-    const sidecar = await sidecarOf(path);
-    const r = await indexAsset(verifier, index, bytes, { name: f, compute: !values["no-compute"], ...(sidecar ? { manifest: new Uint8Array(await readFile(sidecar)) } : {}) });
-    if ("skipped" in r) io.stderr(`${f}: skipped, ${r.skipped}\n`);
-    else {
-      added += r.added.length;
-      io.stdout(`${f}: ${r.added.map((e) => `${e.alg} (${e.source === "computed" ? "computed" : "from the manifest"})`).join(", ") || "no soft binding to index"}\n`);
+    let r: Awaited<ReturnType<typeof indexAsset>>;
+    try {
+      const bytes = new Uint8Array(await readFile(path));
+      const sidecar = await sidecarOf(path);
+      r = await indexAsset(verifier, index, bytes, { name: f, compute: !values["no-compute"], ...(sidecar ? { manifest: new Uint8Array(await readFile(sidecar)) } : {}) });
+    } catch (e) {
+      // One unreadable file does not lose the others.
+      failed++;
+      io.stderr(`${f}: ${(e as Error).message}\n`);
+      continue;
     }
+    if ("skipped" in r) io.stderr(`${f}: skipped, ${r.skipped}\n`);
+    else io.stdout(`${f}: ${r.added.map((e) => `${e.alg} (${e.source === "computed" ? "computed" : "from the manifest"})`).join(", ") || "no soft binding to index"}\n`);
   }
   await index.save();
-  io.stdout(`${dir}: ${index.entries.length} entries (${added} from these files)\n`);
-  return EXIT.ok;
+  io.stdout(`${dir}: ${index.entries.length} entries (${index.entries.length - before} new)\n`);
+  return failed ? EXIT.failed : EXIT.ok;
 }
 
 async function cmdLookup(args: string[], io: Io): Promise<number> {
@@ -384,7 +405,7 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
     if (url.protocol !== "https:" && !(url.protocol === "http:" && values["allow-private"])) return fail(io, `--resolver must be https (plain http only for a local test server, with --allow-private): ${u}`);
   }
   const { verifier } = await verifierFor(values, io);
-  const index = values.index ? await ManifestIndex.load(resolve(io.cwd, values.index)) : undefined;
+  const index = values.index ? await loadIndex(resolve(io.cwd, values.index), io) : undefined;
   const token = values.token ?? process.env.PROVENANCEPATH_RESOLVER_TOKEN;
   const results: Array<{ file: string } & RecoveryResult> = [];
   let found = 0;
@@ -395,7 +416,8 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
       ...(values.resolver?.length ? { resolvers: values.resolver } : {}),
       resolverOptions: { ...(token ? { token } : {}), ...(values["allow-private"] ? { allowPrivateNetworks: true, allowLoopbackHttp: true } : {}) },
     });
-    if (r.candidates.some((c) => c.signatureValid && !c.problem)) found++;
+    // Found means checked here: a score that only the service vouches for does not count.
+    if (r.candidates.some((c) => c.signatureValid && !c.problem && c.scoreFrom !== "service")) found++;
     results.push({ file: p, ...r });
     if (!values.json) io.stdout(describeRecovery(p, r) + "\n\n");
   }
@@ -416,7 +438,13 @@ function describeRecovery(file: string, r: RecoveryResult): string {
     if (m?.signer?.commonName) lines.push(`    signer     ${m.signer.commonName} (${c.signerTrust === "trusted" ? "trusted" : c.signerTrust === "untrusted" ? "not trusted" : "trust not checked; add --trust"})`);
     lines.push(`    signature  ${c.signatureValid ? "valid" : "does not validate"}`);
     lines.push(
-      `    binding    ${c.bindingMatches ? "matches this exact file" : "does not match this file: it describes the file as it was signed, and this copy has changed since"}`,
+      `    binding    ${
+        c.bindingMatches
+          ? "matches this exact file"
+          : c.scoreFrom === "service"
+            ? "does not match this file, and the manifest has no fingerprint, so whether this file came from it can't be checked here"
+            : "does not match this file: it describes the file as it was signed, and this copy has changed since"
+      }`,
     );
     const src = (m?.actions ?? []).map((a) => a.digitalSourceType?.slice(a.digitalSourceType.lastIndexOf("/") + 1)).filter(Boolean);
     if (src.length) lines.push(`    source     ${[...new Set(src)].join(", ")}`);
@@ -433,10 +461,12 @@ async function cmdResolver(args: string[], io: Io): Promise<number> {
     options: { port: { type: "string" }, host: { type: "string" }, token: { type: "string" } },
   });
   if (positionals.length !== 1) return fail(io, "resolver needs one manifest index folder");
-  const port = values.port ? Number(values.port) : 8787;
+  const port = values.port === undefined ? 8787 : /^\d+$/.test(values.port) ? Number(values.port) : NaN;
   if (!Number.isInteger(port) || port < 0 || port > 65535) return fail(io, "--port must be a port number");
-  const index = await ManifestIndex.load(resolve(io.cwd, positionals[0]!));
+  const index = await loadIndex(resolve(io.cwd, positionals[0]!), io);
   const token = values.token ?? process.env.PROVENANCEPATH_RESOLVER_TOKEN;
+  const loopback = ["127.0.0.1", "::1", "localhost"].includes(values.host ?? "127.0.0.1");
+  if (!loopback && !token) io.stderr("provenancepath: warning: serving beyond this machine with no token; anyone who can reach it can read the manifests (set --token or PROVENANCEPATH_RESOLVER_TOKEN)\n");
   const server = createResolutionServer(index, token ? { token } : {});
   const host = values.host ?? "127.0.0.1";
   await new Promise<void>((ok, err) => {
@@ -447,7 +477,10 @@ async function cmdResolver(args: string[], io: Io): Promise<number> {
   const at = typeof addr === "object" && addr ? `http://${host.includes(":") ? `[${host}]` : host}:${addr.port}` : String(addr);
   io.stdout(`Soft Binding Resolution API for ${index.entries.length} entries at ${at}${token ? " (bearer token required)" : ""}. Ctrl-C stops it.\n`);
   await new Promise<void>((done) => {
-    const stop = () => server.close(() => done());
+    const stop = () => {
+      server.close(() => done());
+      server.closeAllConnections();
+    };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
