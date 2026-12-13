@@ -9,6 +9,8 @@ import type {
   IngredientSummary,
   ManifestSummary,
   MediaFormat,
+  RemoteSource,
+  SoftBindingSummary,
   RemoteManifestCheck,
   StreamParts,
   ValidationCodes,
@@ -18,9 +20,11 @@ import type {
 } from "@provenancepath/core";
 import { mimeTypeOf, sha256Hex, sniffFormat } from "@provenancepath/core";
 import { extractBmffStore, inspectStore, verifySegmentProofs } from "@provenancepath/forensics";
+import { ISCC_ALG, fingerprint, softBindingCheck, softBindingsOf } from "@provenancepath/softbinding";
 import { type RemoteManifestOptions, resolveRemoteManifest } from "./remote.js";
 
 export * from "./remote.js";
+export * from "./softbinding.js";
 
 export interface C2paVerifierOptions {
   /**
@@ -140,6 +144,13 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
       ...(failures.length ? { failures } : {}),
     });
   }
+  const softBindings: SoftBindingSummary[] = softBindingsOf(assertions.filter(isObj) as Array<{ label?: string; data?: unknown }>).map((b) => ({
+    alg: b.alg,
+    kind: b.kind,
+    value: b.bytes ? Buffer.from(b.bytes).toString("base64") : (b.text ?? ""),
+    valueKind: b.bytes ? "bytes" : "text",
+    ...(b.problem ? { problem: b.problem } : {}),
+  }));
   const si = isObj(m.signature_info) ? m.signature_info : {};
   const gen = Array.isArray(m.claim_generator_info) && isObj(m.claim_generator_info[0]) ? m.claim_generator_info[0] : undefined;
   const claimGenerator = str(m.claim_generator) ?? (gen ? [str(gen.name), str(gen.version)].filter(Boolean).join("/") : undefined);
@@ -158,7 +169,24 @@ function summarizeManifest(label: string, m: Json): ManifestSummary {
     ...(Object.keys(signer).length ? { signer } : {}),
     actions,
     ingredients,
+    ...(softBindings.length ? { softBindings } : {}),
   };
+}
+
+/**
+ * Adds whether the asset still matches its active manifest's ISCC soft
+ * binding. Only the first usable io.iscc.v0 block counts (IEP-0020: a manifest
+ * should carry at most one).
+ */
+async function withSoftBindingCheck(bytes: Uint8Array, result: VerificationResult): Promise<VerificationResult> {
+  const sb = result.activeManifest?.softBindings?.find((b) => b.alg === ISCC_ALG && b.valueKind === "bytes" && !b.problem);
+  if (!sb) return result;
+  try {
+    return { ...result, softBindingCheck: softBindingCheck(Uint8Array.from(Buffer.from(sb.value, "base64")), await fingerprint(bytes, result.format)) };
+  } catch {
+    // An optional check never costs the verification.
+    return result;
+  }
 }
 
 /**
@@ -279,7 +307,8 @@ export class C2paVerifier implements Verifier {
   async verifyStream(stream: StreamParts): Promise<VerificationResult> {
     const proofs = verifySegmentProofs(extractBmffStore(stream.init), stream.init, stream.segments);
     if (proofs.status === "no-manifest" || proofs.status === "not-segmented") return this.verify(stream.bytes, sniffFormat(stream.bytes));
-    const r = await this.verify(stream.init, sniffFormat(stream.init));
+    // The init segment alone is not the content: no fingerprint check for a segmented stream.
+    const r = await this.verifyAsset(stream.init, sniffFormat(stream.init), {});
     // The engine's verdict on the init segment alone: everything but the BMFF hash, which only the segments can settle.
     if (r.presence !== "embedded" || r.error || r.unsupported) return { ...r, assetSha256: sha256Hex(stream.bytes) };
     const codes: ValidationCodes = {
@@ -312,6 +341,10 @@ export class C2paVerifier implements Verifier {
   }
 
   async verify(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes), options: VerifyOptions = {}): Promise<VerificationResult> {
+    return withSoftBindingCheck(bytes, await this.verifyAsset(bytes, format, options));
+  }
+
+  private async verifyAsset(bytes: Uint8Array, format: MediaFormat, options: VerifyOptions): Promise<VerificationResult> {
     const base = {
       engine: this.engine,
       format,
@@ -368,6 +401,25 @@ export class C2paVerifier implements Verifier {
       // The engine fetched the manifest itself (remoteManifestFetch).
       ...(!embedded ? { remote: { ...(remoteUrl ? { url: remoteUrl } : {}), status: "verified" as const, source: "https" as const, detail: "fetched by the engine, without address checks" } } : {}),
     };
+  }
+
+  /**
+   * Check a file against a manifest store supplied from outside it, whatever
+   * the file itself carries: for a manifest found again by a soft binding
+   * lookup.
+   */
+  async verifyWithManifest(bytes: Uint8Array, store: Uint8Array, format: MediaFormat = sniffFormat(bytes), source: RemoteSource = "lookup"): Promise<VerificationResult> {
+    const base = {
+      engine: this.engine,
+      format,
+      assetSha256: sha256Hex(bytes),
+      manifestLabels: [] as string[],
+      codes: { success: [], informational: [], failure: [] } as ValidationCodes,
+    };
+    const mimeType = mimeTypeOf(format);
+    if (!mimeType) return { ...base, presence: "none", integrity: "not-applicable", trust: "not-applicable", unsupported: true, error: "unsupported media format" };
+    const asset = { buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), mimeType };
+    return withSoftBindingCheck(bytes, await this.verifyDetached(asset, base, undefined, { manifest: { bytes: store, source } }));
   }
 
   async detachedManifest(bytes: Uint8Array, format: MediaFormat = sniffFormat(bytes), options: VerifyOptions = {}): Promise<Uint8Array | undefined> {

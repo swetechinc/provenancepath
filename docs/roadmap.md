@@ -108,8 +108,16 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - The link found where it lives: XMP `dcterms:provenance` in the file, or an HTTP `Link` header on an `http` step's response.
 - Signed `remote` and `sidecar` fixtures for every format, and a remote table in the tool matrix, measured before the diagnosis was written.
 - Diagnoses that follow the link: lost, kept on a changed file, never looked up, or a sidecar left behind.
-- Not done: `simulate: strip` does not remove the XMP link; soft bindings (watermarks), which are how C2PA finds a manifest when the link is gone. Next: publishing when you say so.
+- Not done: `simulate: strip` does not remove the XMP link; soft bindings, which are how C2PA finds a manifest when the link is gone (done in Round 15). Next: publishing when you say so.
+
+## Round 15: soft bindings
+
+- ISCC fingerprints (ISO 24138, `io.iscc.v0`) in TypeScript, ported from `iscc-core` and checked bit for bit against it and `iscc-sdk`, Pillow's image normalisation included, on committed test vectors.
+- The `c2pa.soft-binding` assertion made at signing and read back by `inspect`; signed `soft-binding` fixtures.
+- Finding a manifest again: a local index, a client for the C2PA Soft Binding Resolution API that sends only the fingerprint, and a local test server for that API. Each manifest found is checked against the file, and reported as a lead, not proof.
+- A `findable` expectation and a fingerprint table in the tool matrix, measured before the docs were written: every image operation measured keeps the picture findable.
+- Not done: watermarks such as TrustMark are matched by recorded value but not embedded or decoded (no TrustMark model runs here, and a published benchmark found its blind detector flagging 6 to 15 percent of unmarked images); fingerprints for video and audio (ISCC has codes for them, not yet ported); OAuth 2.0 for resolution services. Next: publishing when you say so.
 
 ## Later
 
-Soft bindings (watermarks), a runtime gateway, a React badge and viewer, hosted monitoring.
+Watermark decoding (TrustMark), video and audio fingerprints, a runtime gateway, a React badge and viewer, hosted monitoring.

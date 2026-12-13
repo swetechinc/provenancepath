@@ -250,6 +250,36 @@ The same operations on files whose manifest is remote: signed with c2pa-node 0.1
 - **A sidecar is lost on any write.** A `.c2pa` file next to the asset is not part of the asset, so every step that writes a new file leaves it behind. The diagnosis for that is `detached-unlinked`.
 - **Removing the link is not a fix.** Sign the output with the input as a parent ingredient and publish its manifest at an address of its own, or embed it.
 
+## Found again by fingerprint, 2026-12-13
+
+The image fixtures signed with an ISCC soft binding (`io.iscc.v0`, fingerprinted before signing), through the same image operations on Ubuntu 24.04 with ImageMagick 6. Each output's fingerprint was computed and scored against the binding in the original manifest (IEP-0020 similarity, out of 100; a lookup finds the manifest at 80 or more). The score of 100 means the bytes are the ones that were fingerprinted; a plain copy scores 99 because it still holds the credential.
+
+| Tool | Operation | JPEG | PNG | WebP | AVIF |
+|---|---|---|---|---|---|
+| Byte copy (control) | copy | 🔎 found (99) | 🔎 found (99) | 🔎 found (99) | 🔎 found (99) |
+| sharp 0.35.6 (libvips 8.18.8) | re-encode | 🔎 found (96) | 🔎 found (100) | 🔎 found (92) | 🔎 found (92) |
+| sharp 0.35.6 (libvips 8.18.8) | resize | 🔎 found (92) | 🔎 found (95) | 🔎 found (91) | 🔎 found (92) |
+| sharp 0.35.6 (libvips 8.18.8) | resize, keepMetadata() | 🔎 found (92) | 🔎 found (95) | 🔎 found (91) | 🔎 found (92) |
+| sharp 0.35.6 (libvips 8.18.8) | to AVIF, keepMetadata() | 🔎 found (93) | 🔎 found (93) | · | · |
+| ImageMagick 6.9.12-98 | re-encode | 🔎 found (96) | 🔎 found (99) | 🔎 found (93) | 🔎 found (92) |
+| ImageMagick 6.9.12-98 | -resize 50% | 🔎 found (96) | 🔎 found (94) | 🔎 found (91) | 🔎 found (92) |
+| libvips CLI 8.15.1 | vips resize 0.5 | 🔎 found (94) | 🔎 found (96) | 🔎 found (91) | · |
+| Pillow 13.0.0 | resize and save | 🔎 found (92) | 🔎 found (96) | 🔎 found (90) | · |
+| FFmpeg 6.1.1-3ubuntu5 | scale=iw/2 | 🔎 found (94) | 🔎 found (94) | 🔎 found (88) | · |
+| jpegtran 2.1.5 | -copy all -optimize (lossless) | 🔎 found (99) | · | · | · |
+| jpegtran 2.1.5 | -copy none | 🔎 found (99) | · | · | · |
+| cwebp 1.3.2 | to WebP, -metadata all | 🔎 found (94) | 🔎 found (93) | · | · |
+| ExifTool 12.76 | set one tag | 🔎 found (99) | 🔎 found (99) | 🔎 found (99) | 🔎 found (99) |
+| ExifTool 12.76 | -all= | 🔎 found (100) | 🔎 found (99) | 🔎 found (100) | 🔎 found (100) |
+| OptiPNG 0.7.8 | optimize (lossless) | · | 🔎 found (99) | · | · |
+| avifenc (libavif) 1.0.4 | to AVIF | 🔎 found (92) | 🔎 found (93) | · | · |
+| heif-enc (libheif) 1.17.6 | to HEIC | ❔ not decoded here (50) | ❔ not decoded here (49) | · | · |
+| heif-enc (libheif) 1.17.6 | to AVIF | 🔎 found (92) | 🔎 found (93) | · | · |
+
+- **The fingerprint survives every image operation measured,** with scores of 88 to 100, including the ones that drop the credential: re-encodes, resizes to half size, conversion to WebP and AVIF, and ExifTool `-all=`. A platform that keeps its manifests and their fingerprints can find the manifest for a stripped copy.
+- **HEIC was not decoded here.** sharp on this machine cannot read HEIC, so only the bytes were compared (score about 50). It is a limit of the machine, not of the fingerprint; the report marks it "not decoded here", not "not found".
+- **A match is a lead, not proof.** A similar picture scores high too. `lookup` checks the manifest it finds and says whether its hash matches the file; after any of these re-encodes it does not.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
@@ -275,6 +305,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **Audio tag editors break the credential they keep.** eyeD3, Mutagen, `metaflac` and MP3Gain change bytes the manifest's hash covers, and LAME copies the old manifest onto re-encoded audio. Edit tags before signing, and sign a re-encode or a cut as a new asset with the original as its parent ingredient.
 - **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.
 - **A remote manifest is only as good as the link and the file.** Tools that keep the link usually change the file, so the link leads to a manifest of a different file. Make metadata edits before signing, and test with `remoteManifests` (a local folder of the manifests) so these steps are verified, not skipped.
+- **Record a fingerprint before you sign, and keep the manifests.** Every image operation above keeps an ISCC fingerprint findable, so a stripped copy can be traced back to its manifest through a soft binding lookup. Test it with a `findable: true` expectation and `provenancepath lookup`.
 - **Absence is not evidence.** Every "removed" cell means a platform loses the AI label along with the credential. ProvenancePath reports such outputs as `unknown`, never as human-made.
 
 ## Limits of this table

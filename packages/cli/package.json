@@ -44,7 +44,8 @@
     "@provenancepath/verifier-c2pa": "workspace:*",
     "@provenancepath/fixtures": "workspace:*",
     "@provenancepath/runner": "workspace:*",
-    "@provenancepath/reporters": "workspace:*"
+    "@provenancepath/reporters": "workspace:*",
+    "@provenancepath/softbinding": "workspace:*"
   },
   "publishConfig": {
     "access": "public",

@@ -64,6 +64,13 @@ got="$("${pp[@]}" --version)"
 "${pp[@]}" inspect fixtures/jpeg/captured.jpg >/dev/null
 "${pp[@]}" diff fixtures/jpeg/captured.jpg fixtures/jpeg/stripped.jpg >/dev/null || true
 
+# Soft bindings: index a signed file by its fingerprint, then find its manifest again from the file alone.
+"${pp[@]}" fixtures sb --formats png --cases soft-binding >/dev/null
+"${pp[@]}" index sb-index sb/png/soft-binding.png --trust sb/trust/anchors.pem >/dev/null
+"${pp[@]}" fingerprint sb/png/soft-binding.png --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const [r]=JSON.parse(s); if (r.codes.length !== 3) process.exit(1)})'
+"${pp[@]}" lookup sb/png/soft-binding.png --index sb-index --trust sb/trust/anchors.pem | grep -q "binding    matches this exact file" \
+  || { echo "lookup did not find the soft-binding fixture's manifest"; exit 1; }
+
 # The re-sign example: resize with sharp, re-sign with the original as parent. Every check passes.
 cp "$root/examples/resign/provenancepath.yml" .
 "${pp[@]}" test --report json=report/report.json --report junit=report/junit.xml --report html=report/report.html >/dev/null
@@ -73,6 +80,8 @@ node -e 'const r=require("./report/report.json"); console.log(`installed ${r.too
 # The library packages install and import on their own too.
 install_only "$work/lib" @provenancepath/forensics
 (cd "$work/lib" && node --input-type=module -e 'const m = await import("@provenancepath/forensics"); if (typeof m.inspect !== "function") process.exit(1)')
+install_only "$work/sb" @provenancepath/softbinding
+(cd "$work/sb" && node --input-type=module -e 'const m = await import("@provenancepath/softbinding"); const fp = await m.fingerprint(new Uint8Array(4096).fill(7)); if (fp.codes.length !== 2) process.exit(1)')
 install_only "$work/core" @provenancepath/core
 (cd "$work/core" && node --input-type=module -e 'const m = await import("@provenancepath/core"); if (typeof m.diagnose !== "function") process.exit(1)')
 echo "pack and install: ok"

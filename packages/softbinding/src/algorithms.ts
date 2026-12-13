@@ -1,0 +1,102 @@
+/**
+ * The C2PA soft binding algorithm list (alg and type only), as published at
+ * https://github.com/c2pa-org/softbinding-algorithm-list on 2026-12-13.
+ * The C2PA specification says every soft binding uses an algorithm from this
+ * list, so an alg that is not here is reported as unlisted, not as wrong:
+ * the list grows often.
+ */
+export type SoftBindingKind = "watermark" | "fingerprint";
+
+const LIST: ReadonlyArray<readonly [string, SoftBindingKind]> = [
+  ["com.digimarc.validate.1", "watermark"],
+  ["org.atsc.a336", "watermark"],
+  ["io.iscc.v0", "fingerprint"],
+  ["com.adobe.trustmark.Q", "watermark"],
+  ["com.adobe.trustmark.C", "watermark"],
+  ["com.adobe.icn.dense", "fingerprint"],
+  ["ai.steg.api", "watermark"],
+  ["ai.trufo.pawprint.watermark", "watermark"],
+  ["ai.trufo.pawprint.fingerprint", "fingerprint"],
+  ["app.overlai.watermark.1", "watermark"],
+  ["tv.kinetiq.watercast.48.1", "watermark"],
+  ["castLabs.watermark.1", "watermark"],
+  ["com.adobe.trustmark.P", "watermark"],
+  ["com.imatag.lamark.v1", "watermark"],
+  ["com.nagra.nexguard.watermark.1", "watermark"],
+  ["com.mentaport.watermark.1", "watermark"],
+  ["com.digicaps.fingerprint.1", "fingerprint"],
+  ["com.sonicorigin.watermark.1", "watermark"],
+  ["com.microsoft.invismark.1", "watermark"],
+  ["com.microsoft.wavmark.1", "watermark"],
+  ["ai.contentlens.image.basewmk", "watermark"],
+  ["ai.contentlens.image.ensemblewmk", "watermark"],
+  ["ai.contentlens.image.customwmk", "watermark"],
+  ["ai.contentlens.audio.mono", "watermark"],
+  ["ai.contentlens.audio.stereo", "watermark"],
+  ["es.lumatrace", "watermark"],
+  ["com.markany.watermark.1", "watermark"],
+  ["com.verimatrix.watermark.1", "watermark"],
+  ["com.writerslogic.zwc-watermark.1", "watermark"],
+  ["com.aiwatermark.videoseal.1", "watermark"],
+  ["com.aiwatermark.pixelseal.1", "watermark"],
+  ["com.aiwatermark.audioseal.1", "watermark"],
+  ["eu.sasha.softbinding.v1", "watermark"],
+  ["ai.verda.watermark.image.1", "watermark"],
+  ["ai.verda.watermark.video.1", "watermark"],
+  ["ai.verda.watermark.audio.1", "watermark"],
+  ["com.evixar.eaw.1", "watermark"],
+  ["com.evixar.efp.type3.1", "fingerprint"],
+  ["com.cognitive-proof.vsrmark.1", "watermark"],
+  ["me.deepmark.audio.vigil.128", "watermark"],
+  ["com.writerslogic.text-fingerprint.1", "fingerprint"],
+  ["com.writerslogic.zwc-watermark.2", "watermark"],
+  ["com.writerslogic.text-structure.1", "fingerprint"],
+  ["com.writerslogic.text-minhash.1", "fingerprint"],
+  ["io.blockfact.audio.watermark.32", "watermark"],
+  ["com.doverunner.watermark.1", "watermark"],
+  ["com.writerslogic.text-watermark-semantic.1", "watermark"],
+  ["com.joinmonolith.sha256", "fingerprint"],
+  ["com.museblossom.contentsdefence.1", "watermark"],
+  ["me.reconize.videoseal.1", "watermark"],
+  ["io.diker.sigi.v1", "watermark"],
+  ["com.adobe.hiermark.A", "watermark"],
+  ["com.adobe.flowmark.A", "watermark"],
+  ["be.immostory.videoseal.1", "watermark"],
+  ["com.adobe.trustmark.F", "watermark"],
+  ["com.quatvision.quatmark.1", "watermark"],
+  ["com.encypher.text.watermark.1", "watermark"],
+  ["com.encypher.text.fingerprint.1", "fingerprint"],
+  ["studio.aidr.silentcipher.1", "watermark"],
+  ["com.etchv.watermark.1", "watermark"],
+  ["com.ottxp.koltheia.photonote.1", "fingerprint"],
+  ["ai.label4.watermark.walrus", "watermark"],
+  ["ai.label4.watermark.phaseal", "watermark"],
+  ["ai.label4.watermark.fastermax", "watermark"],
+  ["com.dreamartfields.signature.2", "watermark"],
+  ["com.art-koffee.phash.1", "fingerprint"],
+  ["com.originalpictures.pixelseal.1", "watermark"],
+  ["com.originalpictures.pixelseal-video.1", "watermark"],
+  ["com.originalpictures.audioseal.1", "watermark"],
+  ["com.originalpictures.videoseal.1", "watermark"],
+  ["com.originalpictures.videoseal-image.1", "watermark"],
+  ["com.originalpictures.dinov2.1", "fingerprint"],
+  ["com.originalpictures.pdq.1", "fingerprint"],
+  ["com.originalpictures.dinov2-lsh256.1", "fingerprint"],
+  ["com.originalpictures.chromaprint.1", "fingerprint"],
+  ["com.originalpictures.audfprint.1", "fingerprint"],
+  ["com.originalpictures.tmk-pdqf.1", "fingerprint"],
+  ["com.originalpictures.vpdq.1", "fingerprint"],
+  ["castLabs.watermark.1.session-v1", "watermark"],
+  ["io.blockfact.image.watermark.32", "watermark"],
+  ["no.incremental.jeevo.videoseal-1.0", "watermark"],
+  ["no.incremental.jeevo.audioseal-0.2", "watermark"],
+  ["tech.lumid.fingerprint.v1", "fingerprint"],
+];
+
+export const SOFT_BINDING_ALGORITHMS: ReadonlyMap<string, SoftBindingKind> = new Map(LIST);
+export const ALGORITHM_LIST_DATE = "2026-12-13";
+
+/** Whether an alg names a watermark or a fingerprint, or is not on the list this package carries. */
+export function softBindingKind(alg: string): SoftBindingKind | "unlisted" {
+  return SOFT_BINDING_ALGORITHMS.get(alg) ?? "unlisted";
+}

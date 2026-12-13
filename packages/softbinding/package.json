@@ -1,0 +1,51 @@
+{
+  "name": "@provenancepath/softbinding",
+  "version": "0.1.0-rc.1",
+  "description": "C2PA soft bindings for ProvenancePath: the ISCC fingerprint (ISO 24138) for images and files, a manifest index, and a test server for the C2PA Soft Binding Resolution API.",
+  "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "soft-binding",
+    "watermark",
+    "fingerprint",
+    "iscc"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/softbinding"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.5.0",
+    "@provenancepath/core": "workspace:*",
+    "sharp": "^0.35.6"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

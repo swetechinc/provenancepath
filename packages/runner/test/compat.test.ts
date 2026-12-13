@@ -7,20 +7,27 @@ describe("compat", () => {
     expect(r.schema).toBe("provenancepath.compat/v1");
     expect(r.engine).toMatch(/c2pa/);
     const control = r.cells.filter((c) => c.tool === "control");
-    expect(control).toHaveLength(6); // 2 formats x (small store, > 64 KB store, remote manifest)
+    expect(control).toHaveLength(8); // 2 formats x (small store, > 64 KB store, remote manifest, soft binding)
     expect(control.every((c) => c.outcome === "kept" && c.cause === "unchanged")).toBe(true);
     const sharp = r.cells.filter((c) => c.tool === "sharp");
-    expect(sharp.length).toBe(4 * 6); // 4 operations x 2 formats x 3 fixtures
+    expect(sharp.length).toBe(4 * 8); // 4 operations x 2 formats x 4 fixtures
     expect(sharp.filter((c) => c.fixture !== "remote").every((c) => c.outcome === "removed")).toBe(true);
     // keepMetadata keeps a JPEG's XMP, and with it the link to a remote manifest that no longer matches.
     const keep = (f: string) => sharp.find((c) => c.operation === "resize-keep" && c.fixture === "remote" && c.format === f)!;
     expect([keep("jpeg").outcome, keep("jpeg").cause]).toEqual(["broken", "carried-reencoded"]);
     expect(sharp.find((c) => c.operation === "resize" && c.fixture === "remote" && c.format === "jpeg")!.outcome).toBe("removed");
+    // sharp removes the manifest, but a lookup by fingerprint still finds it.
+    const soft = sharp.filter((c) => c.fixture === "soft-binding");
+    expect(soft).toHaveLength(4 * 2);
+    expect(soft.every((c) => c.findable?.matches)).toBe(true);
+    expect(control.filter((c) => c.fixture === "soft-binding").every((c) => c.findable!.score >= 99)).toBe(true);
     const md = renderCompatMarkdown(r);
     expect(md).toMatch(/\| Byte copy \(control\) \| copy \| ✅ kept \| ✅ kept \| · \|/);
     expect(md).toMatch(/With a remote manifest/);
     expect(md).toMatch(/\| resize, keepMetadata\(\) \| ⚠️ link kept, now invalid \|/);
     expect(md).not.toMatch(/Not installed here/);
+    expect(md).toMatch(/Found again by fingerprint/);
+    expect(md).toMatch(/\| sharp [^|]+\| resize \| 🔎 found \(\d+\) \| 🔎 found \(\d+\) \|/);
     expect(renderCompatTerminal(r)).toMatch(/resize, keepMetadata\(\)\s+jpeg: removed {2}png: removed/);
     expect(renderCompatTerminal(r)).toMatch(/remote manifest: jpeg: LINK KEPT BUT INVALID/);
   });

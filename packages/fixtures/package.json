@@ -37,10 +37,11 @@
     "directory": "packages/fixtures"
   },
   "dependencies": {
-    "@provenancepath/core": "workspace:*",
-    "@provenancepath/forensics": "workspace:*",
     "@contentauth/c2pa-node": "0.12.3",
     "@peculiar/x509": "^3.1.0",
+    "@provenancepath/core": "workspace:*",
+    "@provenancepath/forensics": "workspace:*",
+    "@provenancepath/softbinding": "workspace:*",
     "reflect-metadata": "^0.2.2",
     "sharp": "^0.35.6"
   },

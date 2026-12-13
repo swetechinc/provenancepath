@@ -26,6 +26,7 @@ import { reassemble } from "./stream.js";
 import { ConfigError, type Expectation, type LoadedConfig, type PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
+import { ISCC_ALG, fingerprint, softBindingCheck } from "@provenancepath/softbinding";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
 
 /** The version comes from this package's own package.json, so it can't drift from what was published. */
@@ -302,6 +303,9 @@ export async function runCase(
   const original = await observe("original", bytes, verifier, asset.stream, sidecarFor(bytes));
   const observations: Observation[] = [original];
   const steps: StepRecord[] = [];
+  // The input's ISCC soft binding, if its manifest has one: each output is scored against it.
+  const binding = original.verification.activeManifest?.softBindings?.find((b) => b.alg === ISCC_ALG && b.valueKind === "bytes" && !b.problem);
+  const bindingBytes = binding ? Uint8Array.from(Buffer.from(binding.value, "base64")) : undefined;
   let current: Uint8Array = bytes;
   let currentStream = asset.stream;
   const history = new Map<string, Uint8Array>([["original", bytes]]);
@@ -342,6 +346,9 @@ export async function runCase(
       record.disclosure = classifyDisclosure(obs.verification);
       const lineage = checkLineage(observations.slice(0, -1), obs);
       if (lineage.lineage !== "none") record.lineage = lineage;
+      if (bindingBytes && !stream) {
+        record.softBinding = softBindingCheck(bindingBytes, await fingerprint(out.bytes, obs.carrier.format));
+      } else if (bindingBytes) record.softBindingSkipped = "the step's output is a stream, and streams are not fingerprinted";
       if (artifactDir) {
         const name = `${i + 1}-${safe(stepConfig.name)}.${EXT[obs.carrier.format]}`;
         await writeFile(join(artifactDir, name), out.bytes);
