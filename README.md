@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: release candidate `0.1.0-rc.1`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+> Status: release candidate `0.1.0-rc.2`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -13,7 +13,7 @@ npx provenancepath@next --help        # the release candidate, once published
 npm install -g provenancepath@next     # or install the command
 ```
 
-Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first release candidate is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
+Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first version published is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
 
 The C2PA engine downloads a native library when it installs. npm runs that step by itself; pnpm 10 and later block install scripts by default, so with pnpm run `pnpm approve-builds` and allow `@contentauth/c2pa-node` (and `sharp`).
 
@@ -233,7 +233,7 @@ A regression is a case that now fails and did not, or now fails at a different s
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: swetechinc/provenancepath@v0.1.0-rc.1   # once tagged; pin to a commit SHA in production
+- uses: swetechinc/provenancepath@v0.1.0-rc.2   # once tagged; pin to a commit SHA in production
   with:
     config: provenancepath.yml
     fixtures: fixtures                       # optional: generate the test fixtures first

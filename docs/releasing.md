@@ -20,13 +20,13 @@ npm's trusted publishing (OIDC) can replace the token once the packages exist.
 2. Tag the merge commit and push the tag:
 
    ```sh
-   git tag v0.1.0-rc.1 <merge commit>
-   git push origin v0.1.0-rc.1
+   git tag v0.1.0-rc.2 <merge commit>
+   git push origin v0.1.0-rc.2
    ```
 
 3. The release workflow runs in two jobs. The first, with no secrets, checks that the tag matches every package version, builds from clean, runs the tests and the pack-and-install check, and packs the tarballs. The second, in the `npm` environment, publishes exactly those tarballs with npm provenance and `--ignore-scripts`, dependencies first. If it fails halfway, re-run it: versions already published are skipped.
 
-   A version with a hyphen (`0.1.0-rc.1`) goes to the `next` dist-tag, a plain version to `latest`. npm always makes a package's first published version `latest` as well, so after the first release candidate `npx provenancepath` (without `@next`) also gets it until 0.1.0 is out. To avoid that, publish 0.1.0 first, or move `latest` by hand later with `npm dist-tag add`.
-4. Create a GitHub release for the tag with the changelog section as its notes. The GitHub Action is then usable as `swetechinc/provenancepath@v0.1.0-rc.1`.
+   A version with a hyphen (`0.1.0-rc.2`) goes to the `next` dist-tag, a plain version to `latest`. npm always makes a package's first published version `latest` as well, so after the first release candidate `npx provenancepath` (without `@next`) also gets it until 0.1.0 is out. To avoid that, publish 0.1.0 first, or move `latest` by hand later with `npm dist-tag add`.
+4. Create a GitHub release for the tag with the changelog section as its notes. The GitHub Action is then usable as `swetechinc/provenancepath@v0.1.0-rc.2`.
 
 A published version can't be replaced. If something is wrong, deprecate it (`npm deprecate`) and publish the next version.

@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.2 (release candidate, not yet published)
+
+The second release candidate. 0.1.0-rc.1 was never published, so this is the first version on npm; it is everything in rc.1 below plus video, audio, streaming, remote manifests and soft bindings.
+
+**Install:** `npx provenancepath@next` (or `npm install -g provenancepath@next`), Node 22.12 or later. The GitHub Action is `swetechinc/provenancepath@v0.1.0-rc.2`.
+
+### New since rc.1
+
+- **Video**: MP4 and QuickTime MOV, with signed fixtures; streaming (HLS and DASH packaging) and streams signed segment by segment.
+- **Audio**: MP3, WAV, FLAC and M4A, with signed fixtures and audio tools in the tool matrix.
+- **Remote manifests and sidecars**: verified from a local folder or fetched over HTTPS with address checks on every hop.
+- **Soft bindings**: ISCC fingerprints, a manifest index, `lookup` and a test Soft Binding Resolution API server, so a stripped copy's manifest can be found again; a new package, `@provenancepath/softbinding`.
+- **Tool matrix**: video, audio, remote-manifest and fingerprint tables, measured on Ubuntu 24.04 and 26.04.
+
+### Known issues
+
+- Installing pulls in `@contentauth/c2pa-node` 0.12.3, the official C2PA engine binding, and its install script. `npm audit` reports two advisories in that script's dependencies: `unzipper` 0.10 (GHSA-2756-j7rr-9464, a path check bypass when extracting archives) and `glob` 7, through `fstream` and `rimraf` (GHSA-c6wh-w8c3-cv3g). The script uses `unzipper` only to stream one file out of the engine's prebuilt archive, downloaded from the `contentauth/c2pa-js` GitHub releases, into a path the script chooses; it never extracts an archive by its own paths, which is where the advisory applies, and `glob` is reached only through `unzipper`'s extract code, which the script does not use. npm also prints deprecation warnings for `fstream`, `rimraf`, `glob`, `inflight` and `node-domexception`, all from that binding's dependencies. They go away when c2pa-node updates its dependencies; ProvenancePath's own code has no audit findings.
+- Ogg, Opus and AIFF audio, live and encrypted streams and MPEG-TS segments are not covered; watermarks such as TrustMark are matched by recorded value but not decoded. See [Scope and limits](README.md#scope-and-limits).
+
+### Details
 
 - **Soft bindings**: a new package, `@provenancepath/softbinding`, computes ISCC fingerprints (ISO 24138, the C2PA `io.iscc.v0` algorithm: Image-Code, Data-Code and Instance-Code) in TypeScript, matching the reference `iscc-core` and `iscc-sdk` bit for bit on the committed test vectors. It makes and reads the `c2pa.soft-binding` assertion, keeps an index of manifests by soft binding, and serves the C2PA Soft Binding Resolution API for testing.
 - **Finding a manifest again**: `provenancepath lookup` finds the manifest of a stripped or re-encoded file in a local index or at a resolution service, sending only the fingerprint, then checks each manifest's signature, signer and hash against the file. `index`, `fingerprint` and `resolver` (a local test server, with an optional bearer token) go with it. `inspect` shows a manifest's soft bindings and how the file scores against its fingerprint.

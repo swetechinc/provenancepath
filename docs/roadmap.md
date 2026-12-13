@@ -118,6 +118,13 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - A `findable` expectation and a fingerprint table in the tool matrix, measured before the docs were written: every image operation measured keeps the picture findable.
 - Not done: watermarks such as TrustMark are matched by recorded value but not embedded or decoded (no TrustMark model runs here, and a published benchmark found its blind detector flagging 6 to 15 percent of unmarked images); fingerprints for video and audio (ISCC has codes for them, not yet ported); OAuth 2.0 for resolution services. Next: publishing when you say so.
 
+## Release candidate 0.1.0-rc.2
+
+- Every package is versioned `0.1.0-rc.2`. rc.1 was never published, so rc.2 is the first version on npm; the changelog says so and lists what came after rc.1.
+- Checked as a user would get it: every package packed, installed from the tarballs with npm into an empty project, and the README's examples run there (the quick-look library code, the starter config, the soft binding commands and library example). No package holds a key, a test or a fixture it does not need; `@provenancepath/softbinding` carries the notices for the code it ports.
+- `npm audit` on the published dependencies: two advisories, both in the C2PA engine binding's install script (`unzipper`, `glob`), on code paths that script does not use. Recorded as a known issue in the changelog.
+- Not done: publishing, the tag and the GitHub release. They need the npm organization and token, and a maintainer's decision; [releasing](releasing.md) has the steps.
+
 ## Later
 
 Watermark decoding (TrustMark), video and audio fingerprints, a runtime gateway, a React badge and viewer, hosted monitoring.
