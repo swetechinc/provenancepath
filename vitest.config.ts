@@ -12,6 +12,7 @@ export default defineConfig({
       "@provenancepath/fixtures": pkg("fixtures"),
       "@provenancepath/runner": pkg("runner"),
       "@provenancepath/reporters": pkg("reporters"),
+      "@provenancepath/softbinding": pkg("softbinding"),
     },
   },
   test: {

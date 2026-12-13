@@ -8,6 +8,7 @@ import { replaceBmffEssence, replaceWebpEssence, stripC2pa, tamperEssence, trimA
 import { signCreated, signDerived, signDetached, type SourceType } from "./sign.js";
 import { createTestCa, type TestCa } from "./testCa.js";
 import { createRequire } from "node:module";
+import { fingerprint, isccSoftBindingAssertion } from "@provenancepath/softbinding";
 
 const VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 
@@ -34,7 +35,8 @@ export type FixtureCase =
   | "large-manifest"
   | "remote"
   | "sidecar"
-  | "fragmented";
+  | "fragmented"
+  | "soft-binding";
 
 export const ALL_CASES: FixtureCase[] = [
   "unsigned",
@@ -55,10 +57,16 @@ export const VIDEO_CASES: FixtureCase[] = ["fragmented"];
  * platform has to choose to store credentials that way.
  */
 export const DETACHED_CASES: FixtureCase[] = ["remote", "sidecar"];
+/**
+ * Cases that carry a soft binding: an ISCC fingerprint (io.iscc.v0) of the
+ * content in a c2pa.soft-binding assertion, so the manifest can be found again
+ * after a pipeline strips it. Images only, made only when asked for.
+ */
+export const SOFT_BINDING_CASES: FixtureCase[] = ["soft-binding"];
 /** The cases made when none are named. */
 export const DEFAULT_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES];
 /** Every case fixtures can be made in. */
-export const KNOWN_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES, ...DETACHED_CASES];
+export const KNOWN_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES, ...DETACHED_CASES, ...SOFT_BINDING_CASES];
 /** The image formats, made by default. */
 export const ALL_FORMATS: FixtureFormat[] = ["jpeg", "png", "webp", "avif"];
 /** Every format fixtures can be made in. Video (MP4 and QuickTime MOV) and audio (MP3, WAV, FLAC and M4A) are made only when asked for. */
@@ -86,6 +94,8 @@ export interface FixtureRecord {
   manifest?: string;
   /** For a remote manifest: the URL the file links to. */
   remoteUrl?: string;
+  /** For a soft-binding fixture: the binding its manifest carries (value in base64). */
+  softBinding?: { alg: string; value: string };
   description: string;
   expected: FixtureExpectation;
 }
@@ -399,6 +409,27 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
         },
         asset,
         { path: join(format, "sidecar.c2pa"), bytes: manifest },
+      );
+    }
+    if (cases.has("soft-binding") && !isVideo(format) && !isAudio(format)) {
+      // The fingerprint is of the file as it is before signing, as a signing tool computes it (IEP-0020).
+      const fp = await fingerprint(base, format);
+      const bytes = await signCreated(base, {
+        signer,
+        sourceType: "captured",
+        title: `soft-binding.${EXT[format]}`,
+        extraAssertions: [isccSoftBindingAssertion(fp, { name: "provenancepath-fixtures", version: VERSION })],
+      });
+      await write(
+        {
+          format,
+          case: "soft-binding",
+          sourceType: "captured",
+          softBinding: { alg: "io.iscc.v0", value: fp.base64 },
+          description: "Signed by the trusted test CA with an ISCC soft binding (io.iscc.v0) of the image, so the manifest can be found again by fingerprint if a pipeline strips it.",
+          expected: EXPECT.verified,
+        },
+        bytes,
       );
     }
     if (cases.has("large-manifest")) {

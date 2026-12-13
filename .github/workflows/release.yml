@@ -77,7 +77,7 @@ jobs:
           case "$TAG" in *-*) dist=next ;; *) dist=latest ;; esac
           version="${TAG#v}"
           # Dependencies first, so no published package points at one that isn't there yet.
-          for name in core forensics verifier-c2pa fixtures runner reporters cli ""; do
+          for name in core forensics softbinding verifier-c2pa fixtures runner reporters cli ""; do
             if [ -n "$name" ]; then pkg="@provenancepath/$name"; file="provenancepath-$name-$version.tgz"; else pkg=provenancepath; file="provenancepath-$version.tgz"; fi
             # A re-run after a partial failure skips what already went out.
             if npm view "$pkg@$version" version >/dev/null 2>&1; then echo "$pkg@$version is already published"; continue; fi

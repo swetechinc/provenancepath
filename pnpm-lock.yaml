@@ -35,6 +35,9 @@ importers:
       '@provenancepath/runner':
         specifier: workspace:*
         version: link:../runner
+      '@provenancepath/softbinding':
+        specifier: workspace:*
+        version: link:../softbinding
       '@provenancepath/verifier-c2pa':
         specifier: workspace:*
         version: link:../verifier-c2pa
@@ -55,6 +58,9 @@ importers:
       '@provenancepath/forensics':
         specifier: workspace:*
         version: link:../forensics
+      '@provenancepath/softbinding':
+        specifier: workspace:*
+        version: link:../softbinding
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -97,6 +103,9 @@ importers:
       '@provenancepath/forensics':
         specifier: workspace:*
         version: link:../forensics
+      '@provenancepath/softbinding':
+        specifier: workspace:*
+        version: link:../softbinding
       '@provenancepath/verifier-c2pa':
         specifier: workspace:*
         version: link:../verifier-c2pa
@@ -110,6 +119,18 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/softbinding:
+    dependencies:
+      '@noble/hashes':
+        specifier: ^2.5.0
+        version: 2.5.0
+      '@provenancepath/core':
+        specifier: workspace:*
+        version: link:../core
+      sharp:
+        specifier: ^0.35.6
+        version: 0.35.6(@types/node@22.20.8)
+
   packages/verifier-c2pa:
     dependencies:
       '@contentauth/c2pa-node':
@@ -121,6 +142,9 @@ importers:
       '@provenancepath/forensics':
         specifier: workspace:*
         version: link:../forensics
+      '@provenancepath/softbinding':
+        specifier: workspace:*
+        version: link:../softbinding
 
 packages:
 
@@ -285,6 +309,10 @@ packages:
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
+
+  '@noble/hashes@2.5.0':
+    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
+    engines: {node: '>= 20.19.0'}
 
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
@@ -1535,6 +1563,8 @@ snapshots:
     optional: true
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
+
+  '@noble/hashes@2.5.0': {}
 
   '@oxc-project/types@0.161.0': {}
 

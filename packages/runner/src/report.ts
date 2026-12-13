@@ -1,4 +1,4 @@
-import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaFormat, Observation, Verdict } from "@provenancepath/core";
+import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaFormat, Observation, SoftBindingCheck, Verdict } from "@provenancepath/core";
 
 /** Where the trust policy for a run came from. Reports always say, because "verified" means nothing without it. */
 export type TrustSource =
@@ -18,6 +18,12 @@ export interface StepRecord {
   disclosure?: Disclosure;
   /** Whether a new manifest really descends from the input's. Present when the step created a manifest. */
   lineage?: LineageCheck;
+  /**
+   * When the input's manifest carries an ISCC soft binding: whether this
+   * step's output still matches it, so a lookup by fingerprint would find the
+   * input's manifest even if the output lost its own.
+   */
+  softBinding?: SoftBindingCheck;
   /** Path of the step's output when artifacts are kept. */
   artifact?: string;
   error?: string;

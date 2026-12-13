@@ -1,0 +1,209 @@
+/**
+ * Soft binding lookup: finding a manifest again for a file that lost it.
+ *
+ * A pipeline that re-encodes or strips a file drops its C2PA manifest. If the
+ * manifest carried a soft binding (a fingerprint or watermark of the content),
+ * or a repository kept one for it, the manifest can be found again by looking
+ * the file up. This module builds a local manifest index from signed files,
+ * asks Soft Binding Resolution API services, and checks each manifest it finds
+ * against the file.
+ */
+import type { MediaFormat, RecoveredManifest, RecoveryResult, VerificationResult } from "@provenancepath/core";
+import { sniffFormat } from "@provenancepath/core";
+import { extractStore, stripC2pa } from "@provenancepath/forensics";
+import {
+  DEFAULT_THRESHOLD,
+  ISCC_ALG,
+  type Fingerprint,
+  type IndexEntry,
+  type IndexMatch,
+  type ManifestIndex,
+  fingerprint,
+} from "@provenancepath/softbinding";
+import { C2PA_MEDIA_TYPE, guardedRequest, type RemoteFetchOptions } from "./remote.js";
+import type { C2paVerifier } from "./index.js";
+
+export interface IndexAssetOptions {
+  /** A name for the file, kept in the index for people reading it. */
+  name?: string;
+  /**
+   * Also index an ISCC fingerprint computed from the file, so a manifest
+   * without a soft binding of its own can still be found. This is what a
+   * repository does when it registers a manifest. Default true.
+   */
+  compute?: boolean;
+  /** A manifest kept outside the file (sidecar), when the file has none of its own. */
+  manifest?: Uint8Array;
+}
+
+export type IndexAssetResult = { added: IndexEntry[] } | { added: []; skipped: string };
+
+/**
+ * Adds a signed file's manifest to an index under each soft binding its
+ * active manifest declares, and under a fingerprint computed from the file.
+ */
+export async function indexAsset(
+  verifier: C2paVerifier,
+  index: ManifestIndex,
+  bytes: Uint8Array,
+  options: IndexAssetOptions = {},
+): Promise<IndexAssetResult> {
+  const format = sniffFormat(bytes);
+  const result = await verifier.verify(bytes, format, options.manifest ? { manifest: { bytes: options.manifest, source: "sidecar" } } : {});
+  const active = result.activeManifest;
+  if (!active) return { added: [], skipped: result.presence === "none" ? "the file has no manifest" : "the manifest could not be read" };
+  const store = result.presence === "embedded" ? extractStore(bytes) : (options.manifest ?? (await verifier.detachedManifest(bytes, format)));
+  if (!store) return { added: [], skipped: "the manifest store could not be extracted" };
+  const asset = options.name ? { asset: options.name } : {};
+  const added: IndexEntry[] = [];
+  for (const b of active.softBindings ?? []) {
+    if (b.problem || !b.alg) continue;
+    added.push(index.add({ manifestId: active.label, alg: b.alg, value: b.value, valueKind: b.valueKind, source: "assertion", ...asset }, store));
+  }
+  if (options.compute !== false && !added.some((e) => e.alg === ISCC_ALG)) {
+    // Fingerprint the file without its manifest: that is what a pipeline that strips it hands on.
+    const fp = await fingerprint(result.presence === "embedded" ? stripC2pa(bytes) : bytes, format);
+    added.push(index.add({ manifestId: active.label, alg: ISCC_ALG, value: fp.base64, valueKind: "bytes", source: "computed", ...asset }, store));
+  }
+  return { added };
+}
+
+export interface ResolverOptions extends RemoteFetchOptions {
+  /** Sent as a bearer token to the service's own host. */
+  token?: string;
+  /** Plain http to a loopback address, for a test server on this machine (needs allowPrivateNetworks too). */
+  allowLoopbackHttp?: boolean;
+}
+
+export interface RecoverOptions {
+  /** A local manifest index to look in. */
+  index?: ManifestIndex;
+  /** Soft Binding Resolution API base URLs to ask, such as "https://resolver.example.com/v1". */
+  resolvers?: string[];
+  resolverOptions?: ResolverOptions;
+  /** IEP-0020 threshold for the local index. Default 80. */
+  threshold?: number;
+  /** Most manifests checked per source. Default 3. */
+  maxResults?: number;
+}
+
+/**
+ * Looks a file up by its ISCC fingerprint in a local index and in resolution
+ * services, fetches each manifest found and checks it against the file. Only
+ * the fingerprint leaves the machine, never the file.
+ */
+export async function recoverManifest(
+  verifier: C2paVerifier,
+  bytes: Uint8Array,
+  options: RecoverOptions,
+  format: MediaFormat = sniffFormat(bytes),
+): Promise<RecoveryResult> {
+  const fp = await fingerprint(bytes, format);
+  const max = Math.max(1, options.maxResults ?? 3);
+  const candidates: RecoveredManifest[] = [];
+  const problems: RecoveryResult["problems"] = [];
+  const seen = new Set<string>();
+  const check = async (m: Pick<IndexMatch, "manifestId" | "similarityScore">, from: string, store: Uint8Array | string) => {
+    if (seen.has(m.manifestId)) return;
+    seen.add(m.manifestId);
+    if (typeof store === "string") {
+      candidates.push({ manifestId: m.manifestId, similarityScore: m.similarityScore, from, problem: store });
+      return;
+    }
+    const result = await verifier.verifyWithManifest(bytes, store, format, "lookup");
+    candidates.push({ manifestId: m.manifestId, similarityScore: m.similarityScore, from, result, ...judgeRecovered(result) });
+  };
+
+  if (options.index) {
+    for (const m of options.index.matchFingerprint(fp, options.threshold ?? DEFAULT_THRESHOLD, max)) {
+      const store = await options.index.manifest(m.manifestId);
+      await check(m, "index", store ?? "the index lists this manifest but its store is missing");
+    }
+  }
+  for (const url of options.resolvers ?? []) {
+    const found = await queryResolver(url, fp, max, options.resolverOptions ?? {});
+    if (!found.ok) {
+      problems.push({ source: url, detail: found.detail });
+      continue;
+    }
+    for (const m of found.matches) {
+      const store = await fetchResolverManifest(m.endpoint ?? url, url, m.manifestId, options.resolverOptions ?? {});
+      await check(m, url, store);
+    }
+  }
+  candidates.sort((a, b) => Number(b.bindingMatches ?? false) - Number(a.bindingMatches ?? false) || b.similarityScore - a.similarityScore);
+  return { alg: ISCC_ALG, codes: fp.codes, candidates, problems };
+}
+
+/** Whether a recovered manifest's signature held, and whether its hard binding still matches the file. */
+export function judgeRecovered(result: VerificationResult): Pick<RecoveredManifest, "signatureValid" | "bindingMatches" | "signerTrust" | "problem"> {
+  if (result.error && !result.activeManifest) return { problem: result.error };
+  const failures = result.codes.failure;
+  const signatureFailure = failures.some((c) => c.startsWith("claimSignature.") || (c.startsWith("signingCredential.") && c !== "signingCredential.untrusted"));
+  const bindingFailure = failures.some((c) => /^assertion\.(dataHash|bmffHash|boxesHash|collectionHash)\./.test(c) || c === "assertion.hardBinding.missing");
+  const signerTrust = result.codes.success.includes("signingCredential.trusted")
+    ? "trusted"
+    : failures.includes("signingCredential.untrusted")
+      ? "untrusted"
+      : "unknown";
+  return { signatureValid: !signatureFailure, bindingMatches: !bindingFailure && result.integrity === "valid", signerTrust };
+}
+
+type ResolverMatch = { manifestId: string; similarityScore: number; endpoint?: string };
+
+/** Asks one service for manifests by the file's fingerprint (GET /matches/byBinding). */
+export async function queryResolver(
+  baseUrl: string,
+  fp: Fingerprint,
+  maxResults: number,
+  options: ResolverOptions,
+): Promise<{ ok: true; matches: ResolverMatch[] } | { ok: false; detail: string }> {
+  const base = baseUrl.replace(/\/+$/, "");
+  const q = new URLSearchParams({ alg: ISCC_ALG, value: fp.base64, maxResults: String(maxResults) });
+  const res = await guardedRequest(`${base}/matches/byBinding?${q}`, { ...options, maxBytes: Math.min(options.maxBytes ?? 1 << 20, 1 << 20) }, {
+    accept: "application/json",
+    ...(options.token ? { bearer: options.token } : {}),
+    ...(options.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
+  });
+  if (!res.ok) return { ok: false, detail: res.detail };
+  if (res.status !== 200) return { ok: false, detail: `${res.host} answered HTTP ${res.status}` };
+  let doc: unknown;
+  try {
+    doc = JSON.parse(Buffer.from(res.body).toString("utf8"));
+  } catch {
+    return { ok: false, detail: "the service did not answer with JSON" };
+  }
+  const raw = (doc as { matches?: unknown }).matches;
+  if (!Array.isArray(raw)) return { ok: false, detail: "the answer has no matches list" };
+  const matches: ResolverMatch[] = [];
+  for (const m of raw as Array<Record<string, unknown>>) {
+    if (typeof m?.manifestId !== "string" || !m.manifestId) continue;
+    const score = typeof m.similarityScore === "number" ? m.similarityScore : 0;
+    matches.push({ manifestId: m.manifestId, similarityScore: score, ...(typeof m.endpoint === "string" && m.endpoint ? { endpoint: m.endpoint } : {}) });
+    if (matches.length >= maxResults) break;
+  }
+  return { ok: true, matches };
+}
+
+/**
+ * Fetches a manifest store (GET /manifests/{id}) from the endpoint a match
+ * names, or the service itself. The bearer token goes only to the service's
+ * own host.
+ */
+async function fetchResolverManifest(endpoint: string, service: string, manifestId: string, options: ResolverOptions): Promise<Uint8Array | string> {
+  let sameHost = false;
+  try {
+    sameHost = new URL(endpoint).host === new URL(service).host;
+  } catch {
+    return "the match names an endpoint that is not a valid URL";
+  }
+  const url = `${endpoint.replace(/\/+$/, "")}/manifests/${encodeURIComponent(manifestId)}?returnActiveManifest=false`;
+  const res = await guardedRequest(url, options, {
+    accept: `${C2PA_MEDIA_TYPE}, application/octet-stream`,
+    ...(options.token && sameHost ? { bearer: options.token } : {}),
+    ...(options.allowLoopbackHttp && sameHost ? { allowLoopbackHttp: true } : {}),
+  });
+  if (!res.ok) return `the manifest could not be fetched: ${res.detail}`;
+  if (res.status !== 200) return `the manifest could not be fetched: ${res.host} answered HTTP ${res.status}`;
+  return res.body;
+}

@@ -30,6 +30,8 @@ export function describeExpectation(e: Expectation): string {
   if (e.disclosure) parts.push(`disclosure is ${e.disclosure.join(" or ")}`);
   if (e.timestamp) parts.push(`timestamp is ${e.timestamp.join(" or ")}`);
   if (e.lineage) parts.push(`lineage is ${e.lineage.join(" or ")}`);
+  if (e.findable) parts.push("its manifest can be found again by fingerprint");
+  if (e.findable === false) parts.push("its manifest can no longer be found by fingerprint");
   const at = e.at === "final" ? "after the last step" : e.at === "each" ? "after every step" : `after "${e.at}"`;
   return `${parts.join(", ")} ${at}`;
 }
@@ -145,6 +147,18 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
         ? { status: "pass", message: `"${rec.step}" lineage ${l}` }
         : { status: "fail", message: `"${rec.step}" lineage ${l} (${rec.lineage?.reason ?? "no new manifest"}), expected ${e.lineage.join(" or ")}` },
     );
+  }
+  if (e.findable !== undefined) {
+    const sb = rec.softBinding;
+    if (!sb) checks.push({ status: "skipped", message: "the input's manifest has no ISCC soft binding" });
+    else {
+      const how = `scores ${sb.score} against the input's soft binding (threshold ${sb.threshold})`;
+      checks.push(
+        sb.matches === e.findable
+          ? { status: "pass", message: `"${rec.step}" ${how}` }
+          : { status: "fail", message: `"${rec.step}" ${how}, so a lookup by fingerprint ${sb.matches ? "would still" : "would not"} find the input's manifest` },
+      );
+    }
   }
   return checks;
 }

@@ -44,7 +44,7 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 - **Step diagnosis.** For each step it names the cause (`stripped-container-only`, `stripped-lossless`, `stripped-and-edited`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-lossless`, `carried-edited`, `carried-reencoded`, `re-signed`, `replaced`, ...) with a concrete remediation. It compares the coded image data and the decoded pixels, so it can tell a metadata rewrite from a lossless re-compression from a real re-encode. A `causeNot` list that names `carried-reencoded` or `stripped-and-reencoded` also rules out its lossless kind, and the same goes for the `-edited` kinds (a video trimmed, retimed, rotated or given a dropped or added track without re-encoding), so configs written before those causes existed keep catching them.
 - **Multi-axis results.** Presence, integrity, trust and lineage are recorded separately. Verdicts (`verified`, `untrusted`, `missing`, `stripped`, `broken`, `re-signed`, `unsupported`) are derived by explicit rules. A missing credential is never treated as evidence that content is human-made.
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
-- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifests are read from a local folder; fetching them over the network is off by default, and when turned on it goes only over HTTPS, to public addresses and the hosts you list.
+- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifests are read from a local folder; fetching them over the network is off by default, and when turned on it goes only over HTTPS, to public addresses and the hosts you list. A soft binding lookup sends a fingerprint, never the file.
 
 ## Test a pipeline
 
@@ -193,6 +193,32 @@ A sidecar (`photo.jpg.c2pa`, or `photo.c2pa` when `photo.jpg` is the only `photo
 
 The diagnosis follows the link. A step that drops it reads as `stripped-*`, with "the output lost the link to it". A step that keeps it but changes the file reads as `carried-*`, with "the link now leads to a manifest that describes the input, not this file". A sidecar asset that a step changed reads as `detached-unlinked`. A `resign` step whose parent has a sidecar or remote manifest attaches that manifest to the new credential, so the history survives. The fixtures include signed `remote` and `sidecar` cases for every format; they are made only when asked for (`fixtures --cases remote,sidecar`), so existing baselines do not change.
 
+### Soft bindings: finding a manifest again
+
+Most pipelines strip the credential, and a stripped file carries nothing that leads back to its manifest. A **soft binding** is a fingerprint or watermark recorded in the manifest (the `c2pa.soft-binding` assertion), so a service that keeps the manifests can find one again from the content alone. ProvenancePath tests that path:
+
+```sh
+provenancepath fixtures fx --cases soft-binding           # images signed with an ISCC fingerprint (io.iscc.v0)
+provenancepath index ./manifests fx/jpeg/soft-binding.jpg  # keep their manifests, indexed by fingerprint
+provenancepath lookup thumbnail.jpg --index ./manifests    # find the manifest of a stripped, resized copy
+provenancepath lookup thumbnail.jpg --resolver https://resolver.example.com --token "$TOKEN"
+provenancepath resolver ./manifests --port 8787            # a local Soft Binding Resolution API to test against
+provenancepath fingerprint photo.jpg                       # the ISCC codes of any file
+```
+
+`lookup` sends only the fingerprint, never the file. For each manifest it finds, it checks the signature and the signer, and says whether the manifest's hash still matches this exact file (it will not, after a re-encode). A match means the content looks the same, not that this file came from the signed one, so it reads as a lead to check, not as proof.
+
+In a pipeline, `findable: true` expects every step's output to still be found by its input's fingerprint, and the report gives each step's similarity score:
+
+```yaml
+    expect:
+      - id: lookup-still-works
+        at: each
+        findable: true
+```
+
+The fingerprint is ISCC (ISO 24138, the `io.iscc.v0` algorithm C2PA lists), implemented in TypeScript and checked bit for bit against the reference `iscc-core` and `iscc-sdk`. `compat` measures every installed tool against it: every image operation in the [matrix](docs/compatibility.md#found-again-by-fingerprint-2026-12-13) keeps the picture findable, scoring 88 to 100 against a threshold of 80.
+
 ### Adopt it on a pipeline that already loses credentials
 
 ```sh
@@ -224,6 +250,7 @@ provenancepath diff before.jpg after.jpg               # what changed between tw
 provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats adds mp4,mov video and mp3,wav,flac,m4a audio)
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image, video and audio tool does to a credential
+provenancepath fingerprint photo.jpg                   # ISCC codes; index, lookup and resolver are under "Soft bindings" above
 ```
 
 When a credential builds on earlier ones, `inspect` and the HTML report show its history: each manifest from the newest back to the original, who signed it, with what tool, and what it says was done. Google's C2PA 2.2 sample, for example, is a transcode of an AI image that was itself made from an earlier AI image, four manifests deep.
@@ -236,6 +263,7 @@ Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `htm
 |---|---|
 | [`@provenancepath/core`](packages/core) | Result model, verdict rules, step diagnosis |
 | [`@provenancepath/forensics`](packages/forensics) | Container parsers, store extraction, strip and tamper helpers |
+| [`@provenancepath/softbinding`](packages/softbinding) | ISCC fingerprints, soft binding assertions, a manifest index and a test resolution server |
 | [`@provenancepath/verifier-c2pa`](packages/verifier-c2pa) | Verifier on the official c2pa-rs engine via `@contentauth/c2pa-node` |
 | [`@provenancepath/fixtures`](packages/fixtures) | Test CA, signing helpers, fixture matrix generator |
 | [`@provenancepath/runner`](packages/runner) | Config schema, step adapters, pipeline runner, expectations |
@@ -290,6 +318,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 - Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams. Streams signed segment by segment are checked against their Merkle tree (`c2pa.hash.bmff` v2 and v3 with `merkle` maps, tested with `c2patool` 0.29.1 for HLS and DASH); fixed and variable block sizes inside one segment are refused with a reason.
 - Audio: MP3, WAV, FLAC and M4A are tested end to end, with fixtures (`fixtures --formats mp3,wav,flac,m4a`) and audio tools in the tool matrix (FFmpeg, SoX, LAME, id3v2, eyeD3, Mutagen, MP3Gain, the FLAC tools, MP4Box, ExifTool). The audio is hashed apart from its tags (MPEG frames, the PCM data in 10 ms blocks, FLAC frames, M4A samples), so a tag edit, a cut without re-encoding and a re-encode read differently. A WAV cut is recognised when it starts on a 10 ms boundary, and the last part-block of a cut is not compared, so a change in its final 10 ms goes unseen. Cuts are named for audio up to about two and a half hours of WAV or seven hours of MP3 or M4A; longer files read a cut as a change. Ogg, Opus and AIFF are not covered: the C2PA engine used here does not sign them.
 - Remote manifests are checked only when you give a folder that holds them or turn on fetching; otherwise they read as `remote`, unverified. `simulate: strip` removes embedded stores, not the XMP link, so on a file with a remote manifest it changes nothing. A manifest fetched by the C2PA engine itself (the library's older `remoteManifestFetch: true` option) skips the address checks above; use `remoteManifests.fetch` instead.
+- Soft bindings: ISCC fingerprints are computed and matched here. Watermarks such as TrustMark are matched by the value a manifest records, but ProvenancePath does not embed or decode them, so it cannot measure whether one survives a step. HEIC output is not decoded on every machine; where it is not, its fingerprint is compared on bytes alone and the report says "not decoded here". The `resolver` command is a test server with an optional bearer token, not a production service; real resolution services use OAuth 2.0.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.
 

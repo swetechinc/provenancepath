@@ -48,6 +48,8 @@ export interface CompatCell {
   cause?: Cause;
   verdict?: Verdict;
   detail?: string;
+  /** For the soft-binding fixture: how the output scores against the input's ISCC soft binding, and whether a lookup would find the manifest. */
+  findable?: { score: number; matches: boolean; imageNote?: "undecodable" | "featureless" };
 }
 
 export interface CompatReport {
@@ -314,7 +316,7 @@ export interface CompatOptions {
 export async function runCompat(options: CompatOptions = {}): Promise<CompatReport> {
   const dir = await mkdtemp(join(tmpdir(), "provenancepath-compat-"));
   try {
-    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest", "remote"], formats: options.formats ?? KNOWN_FORMATS });
+    await generateFixtures({ outDir: join(dir, "fixtures"), cases: ["captured", "large-manifest", "remote", "soft-binding"], formats: options.formats ?? KNOWN_FORMATS });
     const tools = COMPAT_TOOLS.filter((t) => !options.tools || options.tools.includes(t.id));
     const report: CompatReport = {
       schema: "provenancepath.compat/v1",
@@ -344,7 +346,16 @@ export async function runCompat(options: CompatOptions = {}): Promise<CompatRepo
         const r = await run(loaded);
         report.engine ||= `${r.engine.name} ${r.engine.version}`;
         for (const c of r.cases) {
-          report.cells.push({ tool: tool.id, operation: op.id, label: op.label, format: c.input.format, fixture: c.input.fixtureCase ?? c.input.id, ...outcomeOf(c) });
+          const sb = c.steps[0]?.softBinding;
+          report.cells.push({
+            tool: tool.id,
+            operation: op.id,
+            label: op.label,
+            format: c.input.format,
+            fixture: c.input.fixtureCase ?? c.input.id,
+            ...outcomeOf(c),
+            ...(sb ? { findable: { score: sb.score, matches: sb.matches, ...(sb.imageNote ? { imageNote: sb.imageNote } : {}) } } : {}),
+          });
         }
       }
     }
@@ -381,9 +392,20 @@ const REMOTE_SYMBOL: Record<Outcome, string> = { ...SYMBOL, kept: "✅ link kept
 const REMOTE_PLAIN: Record<Outcome, string> = { ...PLAIN, kept: "link kept", removed: "link removed", broken: "LINK KEPT BUT INVALID" };
 
 const isRemote = (c: CompatCell) => c.fixture === "remote";
+const isSoftBinding = (c: CompatCell) => c.fixture === "soft-binding";
+
+/** Whether a lookup by fingerprint would still find the manifest, with the score. */
+const findText = (c: CompatCell | undefined, plain = false): string =>
+  !c
+    ? "·"
+    : c.outcome === "error" || !c.findable
+      ? (plain ? "error" : "❌ error")
+      : c.findable.imageNote === "undecodable" && !c.findable.matches
+        ? `${plain ? "not decoded here" : "❔ not decoded here"} (${c.findable.score})`
+        : c.findable.matches ? `${plain ? "found" : "🔎 found"} (${c.findable.score})` : `${plain ? "NOT FOUND" : "✖ not found"} (${c.findable.score})`;
 
 function cellText(cells: CompatCell[], words: Record<Outcome, string> = SYMBOL): string {
-  cells = cells.filter((c) => !isRemote(c));
+  cells = cells.filter((c) => !isRemote(c) && !isSoftBinding(c));
   if (!cells.length) return "·";
   const small = cells.find((c) => c.fixture === "captured");
   const large = cells.find((c) => c.fixture === "large-manifest");
@@ -445,6 +467,28 @@ export function renderCompatMarkdown(r: CompatReport): string {
       remoteLines.push(`| ${t.name}${t.version && t.version !== "-" ? ` ${t.version}` : ""} | ${op.label.replaceAll("|", "\\|")} | ${row.join(" | ")} |`);
     }
   }
+  // The same operations on a file whose manifest carries an ISCC soft binding: would a lookup by fingerprint find it again?
+  const soft = r.cells.filter(isSoftBinding);
+  const softLines: string[] = [];
+  if (soft.length) {
+    const sc = columns.filter(([f]) => soft.some((c) => c.format === f));
+    softLines.push(
+      "",
+      "Found again by fingerprint: the same operations on a file whose manifest carries an ISCC soft binding (`io.iscc.v0`), scored against that binding (IEP-0020, threshold 80):",
+      "",
+      `| Tool | Operation | ${sc.map(([, h]) => h).join(" | ")} |`,
+      `|---|---|${sc.map(() => "---|").join("")}`,
+    );
+    for (const op of [...new Map(soft.map((c) => [`${c.tool}/${c.operation}`, c])).values()]) {
+      const t = name.get(op.tool)!;
+      const row = sc.map(([f]) => findText(soft.find((c) => c.tool === op.tool && c.operation === op.operation && c.format === f)));
+      softLines.push(`| ${t.name}${t.version && t.version !== "-" ? ` ${t.version}` : ""} | ${op.label.replaceAll("|", "\\|")} | ${row.join(" | ")} |`);
+    }
+    softLines.push(
+      "",
+      `🔎 a lookup by fingerprint would still find the manifest, even where the tool removed it · ✖ it would not${soft.some((c) => c.findable?.imageNote === "undecodable") ? " · ❔ this machine could not decode the output's image, so only its bytes were compared" : ""}. The score is out of 100.`,
+    );
+  }
   const missing = r.tools.filter((t) => !t.available).map((t) => t.name);
   return [
     `Measured ${r.generatedAt.slice(0, 10)} on ${r.platform}, Node ${r.node}, verified with ${r.engine}.`,
@@ -454,6 +498,7 @@ export function renderCompatMarkdown(r: CompatReport): string {
     "✅ the credential still validates · ➖ it was removed · ⚠️ it is still there but fails validation or cannot be read, so the file looks tampered · · not applicable",
     ...remoteLines,
     ...(remote.length ? ["", "A remote manifest's hash covers the whole file, so a tool that keeps the link but changes anything leaves the file pointing at a manifest it no longer matches."] : []),
+    ...softLines,
     ...(missing.length ? ["", `Not installed here: ${missing.join(", ")}.`] : []),
     "",
   ].join("\n");
@@ -473,6 +518,8 @@ export function renderCompatTerminal(r: CompatReport): string {
       out.push(`  ${cells[0]!.label.padEnd(32)} ${per.join("  ")}`);
       const remote = cells.filter(isRemote);
       if (remote.length) out.push(`    remote manifest: ${remote.map((c) => `${c.format}: ${REMOTE_PLAIN[c.outcome]}`).join("  ")}`);
+      const soft = cells.filter(isSoftBinding);
+      if (soft.length) out.push(`    found by fingerprint: ${soft.map((c) => `${c.format}: ${findText(c, true)}`).join("  ")}`);
       const err = cells.find((c) => c.outcome === "error");
       if (err?.detail) out.push(`    error: ${err.detail}`);
       const causes = [...new Set(cells.filter((c) => c.outcome === "broken" || c.outcome === "unreadable").map((c) => c.cause))];

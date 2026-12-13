@@ -38,6 +38,7 @@
   "dependencies": {
     "@provenancepath/core": "workspace:*",
     "@provenancepath/forensics": "workspace:*",
+    "@provenancepath/softbinding": "workspace:*",
     "@contentauth/c2pa-node": "0.12.3"
   },
   "publishConfig": {

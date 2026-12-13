@@ -1,11 +1,12 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type Observation, type RemoteManifestCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
+import { type Observation, type RecoveryResult, sniffFormat, type RemoteManifestCheck, type SoftBindingCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, sidecarOf, StreamError, writeBaseline } from "@provenancepath/runner";
-import { C2paVerifier, pemText, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
+import { C2paVerifier, indexAsset, pemText, recoverManifest, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
+import { ManifestIndex, createResolutionServer, fingerprint } from "@provenancepath/softbinding";
 
 export interface Io {
   stdout: (s: string) => void;
@@ -32,6 +33,17 @@ Usage:
       --fetch-remote fetches them over HTTPS (public addresses only, 16 MiB, 10 s).
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
   provenancepath init [<file>]
+  provenancepath fingerprint <file>... [--json]
+      The file's ISCC (io.iscc.v0, IEP-0020): the soft binding a lookup service is asked with.
+  provenancepath index <dir> <file>... [--no-compute] [--trust <anchors.pem>]...
+      Add signed files' manifests to a manifest index in <dir>, under each soft binding they carry
+      and an ISCC computed from the file (leave that out with --no-compute).
+  provenancepath lookup <file>... [--index <dir>] [--resolver <url>]... [--token <token>] [--allow-private]
+                        [--trust <anchors.pem>]... [--json]
+      Find a file's manifest again by fingerprint, in a manifest index or from Soft Binding Resolution
+      API services, and check each manifest found against the file. Only the fingerprint is sent.
+  provenancepath resolver <dir> [--port <n>] [--host 127.0.0.1] [--token <token>]
+      Serve a manifest index with the Soft Binding Resolution API, for testing lookup code.
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
       Measure what each image, video and audio tool installed here does to a credential.
 
@@ -133,7 +145,14 @@ const SOURCE_TEXT: Record<NonNullable<RemoteManifestCheck["source"]>, string> = 
   sidecar: "the sidecar file",
   directory: "a local folder (--remote-dir)",
   https: "its URL",
+  lookup: "a soft binding lookup",
 };
+
+/** One line on how a file scores against an ISCC soft binding. */
+function softBindingLine(c: SoftBindingCheck): string {
+  const note = c.imageNote === "undecodable" ? "; the image could not be decoded here, so only its bytes were compared" : c.imageNote === "featureless" ? "; the image is too flat to fingerprint" : "";
+  return `${c.score} of 100 against the manifest's ISCC (threshold ${c.threshold}): a lookup ${c.matches ? "would" : "would not"} find this manifest${note}`;
+}
 
 /** One line on a manifest kept outside the file. */
 function remoteLine(r: RemoteManifestCheck): string {
@@ -166,6 +185,8 @@ function describeObservation(o: Observation, verdict: string, policy: { trustPol
     if (m.claimGenerator) lines.push(`  generator    ${m.claimGenerator}`);
     for (const a of m.actions) lines.push(`  action       ${a.action}${a.digitalSourceType ? ` [${a.digitalSourceType.slice(a.digitalSourceType.lastIndexOf("/") + 1)}]` : ""}`);
     for (const i of m.ingredients) lines.push(`  ingredient   ${i.title ?? "(untitled)"} ${i.relationship ?? ""}${i.activeManifest ? ` → ${i.activeManifest}` : ""}`);
+    for (const b of m.softBindings ?? []) lines.push(`  soft binding ${b.alg || "(no algorithm)"} (${b.kind})${b.problem ? `: ${b.problem}` : ""}`);
+    if (v.softBindingCheck) lines.push(`  fingerprint  ${softBindingLine(v.softBindingCheck)}`);
     // Where the credential came from, when it builds on earlier manifests: the original's maker and each step since.
     const history = credentialHistory(v);
     if (history.length > 1) {
@@ -293,6 +314,143 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   if (seed !== undefined && !Number.isInteger(seed)) return fail(io, "--seed must be an integer");
   const index = await generateFixtures({ outDir, ...(formats ? { formats } : {}), ...(cases ? { cases } : {}), ...(seed !== undefined ? { seed } : {}) });
   io.stdout(`Wrote ${index.fixtures.length} fixtures to ${outDir}\n${index.warning}\n`);
+  return EXIT.ok;
+}
+
+async function cmdFingerprint(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { json: { type: "boolean" } } });
+  if (positionals.length === 0) return fail(io, "fingerprint needs at least one file");
+  const out = [];
+  for (const p of positionals) {
+    const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
+    const fp = await fingerprint(bytes, sniffFormat(bytes));
+    out.push({ file: p, alg: "io.iscc.v0", codes: fp.codes, value: fp.base64, ...(fp.imageNote ? { imageNote: fp.imageNote } : {}) });
+    if (!values.json) {
+      io.stdout(`${p}\n`);
+      for (const c of fp.codes) io.stdout(`  ${c}\n`);
+      if (fp.imageNote) io.stdout(`  note  no Image-Code: the image ${fp.imageNote === "undecodable" ? "could not be decoded here" : "is too flat to fingerprint"}\n`);
+      io.stdout(`  value ${fp.base64}\n\n`);
+    }
+  }
+  if (values.json) io.stdout(JSON.stringify(out, null, 2) + "\n");
+  return EXIT.ok;
+}
+
+async function cmdIndex(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { ...TRUST_OPTIONS, "no-compute": { type: "boolean" } } });
+  if (positionals.length < 2) return fail(io, "index needs a folder and at least one file: index <dir> <file>...");
+  const [dirArg, ...files] = positionals as [string, ...string[]];
+  const dir = resolve(io.cwd, dirArg);
+  const index = (await access(resolve(dir, "index.json")).then(() => true, () => false)) ? await ManifestIndex.load(dir) : ManifestIndex.create(dir);
+  const { verifier } = await verifierFor(values, io);
+  let added = 0;
+  for (const f of files) {
+    const path = resolve(io.cwd, f);
+    const bytes = new Uint8Array(await readFile(path));
+    const sidecar = await sidecarOf(path);
+    const r = await indexAsset(verifier, index, bytes, { name: f, compute: !values["no-compute"], ...(sidecar ? { manifest: new Uint8Array(await readFile(sidecar)) } : {}) });
+    if ("skipped" in r) io.stderr(`${f}: skipped, ${r.skipped}\n`);
+    else {
+      added += r.added.length;
+      io.stdout(`${f}: ${r.added.map((e) => `${e.alg} (${e.source === "computed" ? "computed" : "from the manifest"})`).join(", ") || "no soft binding to index"}\n`);
+    }
+  }
+  await index.save();
+  io.stdout(`${dir}: ${index.entries.length} entries (${added} from these files)\n`);
+  return EXIT.ok;
+}
+
+async function cmdLookup(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      ...TRUST_OPTIONS,
+      index: { type: "string" },
+      resolver: { type: "string", multiple: true },
+      token: { type: "string" },
+      "allow-private": { type: "boolean" },
+    },
+  });
+  if (positionals.length === 0) return fail(io, "lookup needs at least one file");
+  if (!values.index && !values.resolver?.length) return fail(io, "lookup needs --index <dir> or --resolver <url>");
+  for (const u of values.resolver ?? []) {
+    let url: URL;
+    try {
+      url = new URL(u);
+    } catch {
+      return fail(io, `--resolver is not a URL: ${u}`);
+    }
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && values["allow-private"])) return fail(io, `--resolver must be https (plain http only for a local test server, with --allow-private): ${u}`);
+  }
+  const { verifier } = await verifierFor(values, io);
+  const index = values.index ? await ManifestIndex.load(resolve(io.cwd, values.index)) : undefined;
+  const token = values.token ?? process.env.PROVENANCEPATH_RESOLVER_TOKEN;
+  const results: Array<{ file: string } & RecoveryResult> = [];
+  let found = 0;
+  for (const p of positionals) {
+    const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
+    const r = await recoverManifest(verifier, bytes, {
+      ...(index ? { index } : {}),
+      ...(values.resolver?.length ? { resolvers: values.resolver } : {}),
+      resolverOptions: { ...(token ? { token } : {}), ...(values["allow-private"] ? { allowPrivateNetworks: true, allowLoopbackHttp: true } : {}) },
+    });
+    if (r.candidates.some((c) => c.signatureValid)) found++;
+    results.push({ file: p, ...r });
+    if (!values.json) io.stdout(describeRecovery(p, r) + "\n\n");
+  }
+  if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");
+  return found === positionals.length ? EXIT.ok : EXIT.failed;
+}
+
+/** What a lookup found, for people. */
+function describeRecovery(file: string, r: RecoveryResult): string {
+  const lines = [`${file}: ${r.candidates.length ? `${r.candidates.length} manifest${r.candidates.length === 1 ? "" : "s"} found by fingerprint` : "no manifest found by fingerprint"}`];
+  for (const c of r.candidates) {
+    lines.push(`  ${c.manifestId}  score ${c.similarityScore}, from ${c.from}`);
+    if (c.problem) {
+      lines.push(`    ${c.problem}`);
+      continue;
+    }
+    const m = c.result?.activeManifest;
+    if (m?.signer?.commonName) lines.push(`    signer     ${m.signer.commonName} (${c.signerTrust === "trusted" ? "trusted" : c.signerTrust === "untrusted" ? "not trusted" : "trust not checked; add --trust"})`);
+    lines.push(`    signature  ${c.signatureValid ? "valid" : "does not validate"}`);
+    lines.push(
+      `    binding    ${c.bindingMatches ? "matches this exact file" : "does not match this file: it describes the file as it was signed, and this copy has changed since"}`,
+    );
+    const src = (m?.actions ?? []).map((a) => a.digitalSourceType?.slice(a.digitalSourceType.lastIndexOf("/") + 1)).filter(Boolean);
+    if (src.length) lines.push(`    source     ${[...new Set(src)].join(", ")}`);
+  }
+  for (const p of r.problems) lines.push(`  ! ${p.source}: ${p.detail}`);
+  if (r.candidates.length) lines.push("  A match means the content looks the same, not that this file came from it: read each manifest as a lead.");
+  return lines.join("\n");
+}
+
+async function cmdResolver(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { port: { type: "string" }, host: { type: "string" }, token: { type: "string" } },
+  });
+  if (positionals.length !== 1) return fail(io, "resolver needs one manifest index folder");
+  const port = values.port ? Number(values.port) : 8787;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) return fail(io, "--port must be a port number");
+  const index = await ManifestIndex.load(resolve(io.cwd, positionals[0]!));
+  const token = values.token ?? process.env.PROVENANCEPATH_RESOLVER_TOKEN;
+  const server = createResolutionServer(index, token ? { token } : {});
+  const host = values.host ?? "127.0.0.1";
+  await new Promise<void>((ok, err) => {
+    server.once("error", err);
+    server.listen(port, host, () => ok());
+  });
+  const addr = server.address();
+  const at = typeof addr === "object" && addr ? `http://${host.includes(":") ? `[${host}]` : host}:${addr.port}` : String(addr);
+  io.stdout(`Soft Binding Resolution API for ${index.entries.length} entries at ${at}${token ? " (bearer token required)" : ""}. Ctrl-C stops it.\n`);
+  await new Promise<void>((done) => {
+    const stop = () => server.close(() => done());
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
   return EXIT.ok;
 }
 
@@ -430,6 +588,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await cmdInit(rest, io);
       case "compat":
         return await cmdCompat(rest, io);
+      case "fingerprint":
+        return await cmdFingerprint(rest, io);
+      case "index":
+        return await cmdIndex(rest, io);
+      case "lookup":
+        return await cmdLookup(rest, io);
+      case "resolver":
+        return await cmdResolver(rest, io);
       case "--version":
       case "-v":
         io.stdout(`${TOOL.version}\n`);

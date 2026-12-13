@@ -1,6 +1,7 @@
 import { lookup as dnsLookup } from "node:dns";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { request } from "node:https";
 import { rootCertificates } from "node:tls";
 import { BlockList, isIP } from "node:net";
@@ -172,54 +173,114 @@ async function readFromFolder(rest: string, folder: string, url: string): Promis
 class Refused extends Error {}
 
 /**
- * Fetch one manifest store over HTTPS. Every hop of a redirect is checked: the
- * scheme must be https, the host allowed, and each address the name resolves
- * to public. The connection uses the address that was checked, so a name that
- * resolves differently on a second lookup can't move it.
+ * Fetch one manifest store over HTTPS, with the checks of guardedRequest.
  */
 async function fetchManifest(url: string, opts: RemoteFetchOptions): Promise<RemoteLookup> {
+  const res = await guardedRequest(url, opts, { accept: `${C2PA_MEDIA_TYPE}, */*;q=0.1` });
+  if (!res.ok) return { found: false, status: res.refused ? "refused" : "unreachable", detail: res.detail };
+  if (res.status !== 200) return { found: false, status: "unreachable", detail: `${res.host} answered ${res.status}` };
+  const type = res.contentType?.split(";")[0]!.trim().toLowerCase();
+  return {
+    found: true,
+    bytes: res.body,
+    source: "https",
+    ...(type !== C2PA_MEDIA_TYPE ? { detail: `served as ${type || "no content type"}, not ${C2PA_MEDIA_TYPE}` } : {}),
+  };
+}
+
+/** What guardedRequest got back, or why it sent nothing or got nothing. */
+export type GuardedResponse =
+  | { ok: true; status: number; host: string; contentType?: string; body: Uint8Array }
+  | { ok: false; refused: boolean; detail: string };
+
+export interface GuardedRequestInit {
+  method?: "GET" | "POST";
+  /** Request body, for POST. */
+  body?: Uint8Array;
+  contentType?: string;
+  accept?: string;
+  /** Sent as "Authorization: Bearer <token>", and only to the first host: a redirect to another host drops it. */
+  bearer?: string;
+  /**
+   * Allow plain http to a loopback address for the first request only (never
+   * after a redirect), when private networks are allowed too: for a test
+   * server on this machine. Manifest links never get this.
+   */
+  allowLoopbackHttp?: boolean;
+}
+
+/**
+ * One HTTPS request with the checks that keep a verifier from being pointed at
+ * the network it runs in: https only, port 443, no user name in the URL, an
+ * optional host list, and every address the name resolves to must be public.
+ * The connection uses the address that was checked, so a name that resolves
+ * differently on a second lookup can't move it. GET follows redirects, each
+ * checked like the first request; POST does not follow them.
+ *
+ * With allowPrivateNetworks, private addresses and other ports are allowed;
+ * with allowLoopbackHttp as well, plain http to a loopback address.
+ */
+export async function guardedRequest(url: string, opts: RemoteFetchOptions = {}, init: GuardedRequestInit = {}): Promise<GuardedResponse> {
   const max = opts.maxBytes ?? DEFAULT_MAX;
   const deadline = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
   const allowPrivate = opts.allowPrivateNetworks === true;
+  const method = init.method ?? "GET";
   let current = url;
-  for (let hop = 0; hop <= (opts.maxRedirects ?? 3); hop++) {
+  let firstHost: string | undefined;
+  for (let hop = 0; hop <= (method === "GET" ? (opts.maxRedirects ?? 3) : 0); hop++) {
     let u: URL;
     try {
       u = new URL(current);
     } catch {
-      return { found: false, status: "refused", detail: "the link is not a valid URL" };
+      return { ok: false, refused: true, detail: "the link is not a valid URL" };
     }
-    if (u.protocol !== "https:") return { found: false, status: "refused", detail: `only https links are followed, not ${u.protocol.replace(":", "")}` };
-    if (u.username || u.password) return { found: false, status: "refused", detail: "links with a user name or password are not followed" };
     const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    if (!hostAllowed(host, opts.allowHosts)) return { found: false, status: "refused", detail: `${host} is not in allowHosts` };
-    if (!allowPrivate && u.port && u.port !== "443") return { found: false, status: "refused", detail: `port ${u.port} is not followed` };
-    if (isIP(host) && !allowPrivate && !isPublicAddress(host)) return { found: false, status: "refused", detail: `${host} is not a public address` };
-    let res: { status: number; location?: string; contentType?: string; body?: Uint8Array };
+    firstHost ??= host;
+    const loopbackHttp = u.protocol === "http:" && init.allowLoopbackHttp === true && hop === 0 && allowPrivate && (host === "localhost" || (isIP(host) !== 0 && LOOPBACK.check(host, isIP(host) === 4 ? "ipv4" : "ipv6")));
+    if (u.protocol !== "https:" && !loopbackHttp) return { ok: false, refused: true, detail: `only https links are followed, not ${u.protocol.replace(":", "")}` };
+    if (u.username || u.password) return { ok: false, refused: true, detail: "links with a user name or password are not followed" };
+    if (!hostAllowed(host, opts.allowHosts)) return { ok: false, refused: true, detail: `${host} is not in allowHosts` };
+    if (!allowPrivate && u.port && u.port !== "443") return { ok: false, refused: true, detail: `port ${u.port} is not followed` };
+    if (isIP(host) && !allowPrivate && !isPublicAddress(host)) return { ok: false, refused: true, detail: `${host} is not a public address` };
+    let res: { status: number; location?: string; contentType?: string; body: Uint8Array };
     try {
-      res = await get(u, { max, signal: deadline, allowPrivate, ...(opts.ca ? { ca: opts.ca } : {}) });
+      res = await send(u, {
+        max,
+        signal: deadline,
+        allowPrivate,
+        method,
+        ...(init.body ? { body: init.body } : {}),
+        ...(init.contentType ? { contentType: init.contentType } : {}),
+        accept: init.accept ?? "*/*",
+        ...(init.bearer && host === firstHost ? { bearer: init.bearer } : {}),
+        ...(opts.ca ? { ca: opts.ca } : {}),
+      });
     } catch (e) {
-      if (e instanceof Refused) return { found: false, status: "refused", detail: e.message };
+      if (e instanceof Refused) return { ok: false, refused: true, detail: e.message };
       const msg = deadline.aborted ? "timed out" : (e as Error).message;
-      return { found: false, status: "unreachable", detail: `${u.host}: ${msg}` };
+      return { ok: false, refused: false, detail: `${u.host}: ${msg}` };
     }
     if (res.status >= 300 && res.status < 400 && res.location) {
+      if (method !== "GET") return { ok: false, refused: true, detail: `${u.host} answered with a redirect, which is not followed for ${method}` };
       current = new URL(res.location, u).toString();
       continue;
     }
-    if (res.status !== 200) return { found: false, status: "unreachable", detail: `${u.host} answered ${res.status}` };
-    const type = res.contentType?.split(";")[0]!.trim().toLowerCase();
-    return {
-      found: true,
-      bytes: res.body!,
-      source: "https",
-      ...(type !== C2PA_MEDIA_TYPE ? { detail: `served as ${type || "no content type"}, not ${C2PA_MEDIA_TYPE}` } : {}),
-    };
+    return { ok: true, status: res.status, host: u.host, ...(res.contentType ? { contentType: res.contentType } : {}), body: res.body };
   }
-  return { found: false, status: "unreachable", detail: "too many redirects" };
+  return { ok: false, refused: false, detail: "too many redirects" };
 }
 
-function get(u: URL, o: { max: number; signal: AbortSignal; allowPrivate: boolean; ca?: string }): Promise<{ status: number; location?: string; contentType?: string; body?: Uint8Array }> {
+const LOOPBACK = (() => {
+  const b = new BlockList();
+  b.addSubnet("127.0.0.0", 8, "ipv4");
+  b.addAddress("::1", "ipv6");
+  return b;
+})();
+
+function send(
+  u: URL,
+  o: { max: number; signal: AbortSignal; allowPrivate: boolean; method: string; body?: Uint8Array; contentType?: string; accept: string; bearer?: string; ca?: string },
+): Promise<{ status: number; location?: string; contentType?: string; body: Uint8Array }> {
   const lookup: LookupFunction = (hostname, options, callback) => {
     dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
       if (err) return (callback as (e: Error) => void)(err);
@@ -229,31 +290,38 @@ function get(u: URL, o: { max: number; signal: AbortSignal; allowPrivate: boolea
       (callback as (e: null, a: string, f: number) => void)(null, usable[0]!.address, usable[0]!.family);
     });
   };
+  const requester = u.protocol === "http:" ? httpRequest : request;
   return new Promise((resolvePromise, reject) => {
-    const req = request(
+    const req = requester(
       u,
       {
-        method: "GET",
-        headers: { accept: `${C2PA_MEDIA_TYPE}, */*;q=0.1`, "user-agent": "provenancepath" },
+        method: o.method,
+        headers: {
+          accept: o.accept,
+          "user-agent": "provenancepath",
+          ...(o.contentType ? { "content-type": o.contentType } : {}),
+          ...(o.body ? { "content-length": String(o.body.byteLength) } : {}),
+          ...(o.bearer ? { authorization: `Bearer ${o.bearer}` } : {}),
+        },
         lookup,
         signal: o.signal,
-        // The verifier talks to the manifest's host directly; an HTTPS proxy in the environment is not used.
+        // The verifier talks to the host directly; an HTTPS proxy in the environment is not used.
         agent: false,
         // Added to Node's own roots, not in place of them, so redirects to public hosts still work.
-        ...(o.ca ? { ca: [...rootCertificates, o.ca] } : {}),
+        ...(o.ca && u.protocol === "https:" ? { ca: [...rootCertificates, o.ca] } : {}),
       },
       (res) => {
         const status = res.statusCode ?? 0;
         const location = res.headers.location;
         const contentType = res.headers["content-type"];
-        if (status !== 200) {
+        if (status >= 300 && status < 400) {
           res.resume();
-          return resolvePromise({ status, ...(location ? { location } : {}) });
+          return resolvePromise({ status, ...(location ? { location } : {}), body: new Uint8Array() });
         }
         const declared = Number(res.headers["content-length"] ?? "0");
         if (declared > o.max) {
           res.destroy();
-          return reject(new Error(`the manifest is larger than ${o.max} bytes`));
+          return reject(new Error(`the response is larger than ${o.max} bytes`));
         }
         const chunks: Buffer[] = [];
         let total = 0;
@@ -261,7 +329,7 @@ function get(u: URL, o: { max: number; signal: AbortSignal; allowPrivate: boolea
           total += c.length;
           if (total > o.max) {
             res.destroy();
-            reject(new Error(`the manifest is larger than ${o.max} bytes`));
+            reject(new Error(`the response is larger than ${o.max} bytes`));
             return;
           }
           chunks.push(c);
@@ -271,7 +339,7 @@ function get(u: URL, o: { max: number; signal: AbortSignal; allowPrivate: boolea
       },
     );
     req.on("error", reject);
-    req.end();
+    req.end(o.body ? Buffer.from(o.body.buffer, o.body.byteOffset, o.body.byteLength) : undefined);
   });
 }
 

@@ -173,10 +173,12 @@ const expectation = z
     /** The active manifest's timestamp: trusted, untrusted, invalid, unchecked, or none when it has no timestamp. Outputs without a valid credential are skipped. */
     timestamp: z.array(z.enum(["trusted", "untrusted", "invalid", "unchecked", "none"])).min(1).optional(),
     lineage: z.array(z.enum(["verified", "unverified", "broken", "none"])).min(1).optional(),
+    /** The output still matches the input's ISCC soft binding, so its manifest can be found again by fingerprint. Inputs without one are skipped. */
+    findable: z.boolean().optional(),
   })
   .strict()
-  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.timestamp || e.lineage, {
-    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure, timestamp or lineage",
+  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.timestamp || e.lineage || e.findable !== undefined, {
+    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure, timestamp, lineage or findable",
   });
 
 const pipeline = z

@@ -115,6 +115,78 @@ export interface ManifestSummary {
   };
   actions: ActionSummary[];
   ingredients: IngredientSummary[];
+  /** The manifest's soft bindings (c2pa.soft-binding): watermarks or fingerprints that find it again when the file loses it. */
+  softBindings?: SoftBindingSummary[];
+}
+
+/** One block of a c2pa.soft-binding assertion. */
+export interface SoftBindingSummary {
+  alg: string;
+  /** From the C2PA soft binding algorithm list; "unlisted" when the alg is not on the copy ProvenancePath carries. */
+  kind: "watermark" | "fingerprint" | "unlisted";
+  /** Base64 of the value's bytes, or the value's text. */
+  value: string;
+  valueKind: "bytes" | "text";
+  /** Why the block can't be used, when it can't. */
+  problem?: string;
+}
+
+/**
+ * Whether the asset still matches its active manifest's ISCC soft binding
+ * (io.iscc.v0, IEP-0020): if the file later lost its manifest, would a lookup
+ * by fingerprint find it?
+ */
+export interface SoftBindingCheck {
+  alg: "io.iscc.v0";
+  /** IEP-0020 score: 100 for identical bytes, else the best unit similarity, capped at 99; -1 when no unit could be compared. */
+  score: number;
+  threshold: number;
+  matches: boolean;
+  /** Similarity of the Image-Codes alone, when both have one. */
+  imageSimilarity?: number;
+  /**
+   * Why the file's own image was not compared: "undecodable" when this
+   * machine could not decode it (such as HEIC without an HEVC decoder), so
+   * only the byte-level codes were compared and the score says little;
+   * "featureless" when the image is too flat to fingerprint.
+   */
+  imageNote?: "undecodable" | "featureless";
+}
+
+/** One manifest a soft binding lookup found for a file. */
+export interface RecoveredManifest {
+  /** The manifest's id as the index or service gave it (the active manifest label). */
+  manifestId: string;
+  /** 0 to 100, as the index or service scored the match. */
+  similarityScore: number;
+  /** Where it was found: "index" for a local manifest index, or the resolution service's URL. */
+  from: string;
+  /**
+   * The manifest checked against this file as a detached manifest. A file
+   * that was changed no longer matches the manifest's hard binding, so
+   * integrity is usually invalid: the signature and signer still say who made
+   * the claim about the original.
+   */
+  result?: VerificationResult;
+  /** The claim signature itself checked out: no claimSignature or signingCredential failure other than trust. */
+  signatureValid?: boolean;
+  /** The manifest's hard binding still matches this exact file. */
+  bindingMatches?: boolean;
+  /** Whether the signer chains to the trust policy, judged apart from the binding (unknown without a trust policy). */
+  signerTrust?: "trusted" | "untrusted" | "unknown";
+  /** Why it could not be fetched or checked. */
+  problem?: string;
+}
+
+/** What a lookup by fingerprint found for a file that has no manifest of its own. */
+export interface RecoveryResult {
+  alg: "io.iscc.v0";
+  /** The file's ISCC units, as ISCC strings. */
+  codes: string[];
+  /** Best first. */
+  candidates: RecoveredManifest[];
+  /** Sources that could not be asked, and why. */
+  problems: Array<{ source: string; detail: string }>;
 }
 
 export interface EngineInfo {
@@ -179,6 +251,8 @@ export interface VerificationResult {
    * The engine checks the init segment; ProvenancePath checks the segments.
    */
   segmentProofs?: SegmentProofCheck;
+  /** Set when the active manifest has an ISCC soft binding: whether this asset still matches it. */
+  softBindingCheck?: SoftBindingCheck;
   /** Set when the engine could not evaluate the asset. */
   error?: string;
   unsupported?: boolean;
@@ -191,7 +265,9 @@ export type RemoteSource =
   /** A local folder the link's URL was mapped to. */
   | "directory"
   /** Fetched over HTTPS from the link's URL. */
-  | "https";
+  | "https"
+  /** Found again by a soft binding lookup, in a manifest index or from a resolution service. */
+  | "lookup";
 
 export interface RemoteManifestCheck {
   /** The URL the manifest was looked for at: the asset's own link, or an HTTP Link header's. */
