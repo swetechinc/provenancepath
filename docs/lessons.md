@@ -348,3 +348,8 @@ Second review, before merging: 5 important and about 12 minor findings, all fixe
 - rc.1 was prepared and merged but never published, so the changelog for rc.2 says that plainly and lists everything after rc.1 as new; a reader on npm will never see rc.1.
 - The check that mattered most was installing the packed tarballs with npm into an empty project and running the README's own examples there, not the workspace's. Every example ran as written. A workspace hides a missing dependency or file; a fresh install does not.
 - `npm audit` found two advisories, both in the install script of the C2PA engine binding we depend on, which is already at its latest version. Reading that script showed it extracts one known file to a path it chooses, so the Zip Slip path the advisory covers is not reached. That is a known issue to state in the release notes, not a reason to hold the release, and not something to fix by pinning around the binding.
+
+## README: who it's for, a quick start and use cases
+
+- After 15 rounds the README explained every feature well and never said who it was for. A reader decides in the first screen, so it now opens with the users and what they get, then a five-minute start that needs no keys, then four use cases that each point to a working example.
+- The quick start's output and the `diff` example were captured by running the packed release in an empty folder, not written by hand, so they match what a new user will see.
