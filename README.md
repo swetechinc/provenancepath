@@ -6,6 +6,19 @@ ProvenancePath is an open-source testing framework for digital content provenanc
 
 > Status: release candidate `0.1.0-rc.2`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
+## Who it's for
+
+Engineering and trust teams at platforms that take in, transform or serve images, video or audio that may carry Content Credentials: photo and social apps, news and stock sites, AI image and video tools, CMS, DAM and CDN providers. Their pipelines resize, re-encode, upload and cache files, and almost every one of those steps silently drops or breaks the credential. A plain verifier on the final file can only say "valid", "invalid" or "missing". ProvenancePath tells them **which step** did it, **what** it did to the file and **how to fix it**, and keeps checking on every change.
+
+What they get:
+
+- **The step and the cause**, not just a verdict: "Thumbor dropped the credential and the AI label, even with no resize", "ExifTool kept the manifest but the file now reads as tampered".
+- **No false tamper alarms**: a metadata rewrite or a lossless optimizer is told apart from a real edit, so an honest photo is not flagged.
+- **AI labels that survive**: a check that the "AI-generated" or "AI-edited" disclosure is still there after every step.
+- **A CI guard**: a baseline, so a library upgrade or a CDN setting that newly breaks credentials fails the pull request.
+- **Evidence before adopting a tool or service**: a measured [compatibility matrix](docs/compatibility.md), and `compat` to measure the tools on your own machine.
+- **Local-first**: it runs on your machine or in CI; no media is uploaded anywhere.
+
 ## Install
 
 ```sh
@@ -16,6 +29,54 @@ npm install -g provenancepath@next     # or install the command
 Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first version published is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
 
 The C2PA engine downloads a native library when it installs. npm runs that step by itself; pnpm 10 and later block install scripts by default, so with pnpm run `pnpm approve-builds` and allow `@contentauth/c2pa-node` (and `sharp`).
+
+## Get started in 5 minutes
+
+No signing keys or real content needed: ProvenancePath makes its own test files, signed by a throwaway test CA, with the result each one should give.
+
+```sh
+mkdir pp-try && cd pp-try
+npx provenancepath@next init              # a starter provenancepath.yml: a sharp thumbnail step
+npx provenancepath@next fixtures fixtures # 36 signed test images: captured, AI-generated, AI-edited, tampered, ...
+npx provenancepath@next test --report html=report.html
+```
+
+```text
+thumbnail  original → resize (sharp)
+  ✓ jpeg-unsigned                missing → missing
+  ✗ jpeg-captured                verified → stripped  stripped-and-reencoded at resize
+      failed: credential-survives
+  ✗ jpeg-ai-generated            verified → stripped  stripped-and-reencoded at resize  ai-generated label lost
+      failed: credential-survives
+  ...
+  stripped-and-reencoded (17 cases): "resize" re-encoded the image and dropped the credential.
+    fix: A transformed image needs a new manifest. Sign the output with the input attached as a parent ingredient
+    (c2pa.opened plus an action such as c2pa.resized or c2pa.transcoded), or keep and serve the original alongside the derivative.
+
+9 passed, 18 failed, 0 errored (27 cases, 0.2s)
+```
+
+That is the default thumbnail step of most Node sites, and it loses every credential and every AI label, even with `keepMetadata()`. Open `report.html` for the details. Then replace the `resize` step with your own: your image library, a command-line tool (`use: command`) or your own service (`use: http`), as shown in [Test a pipeline](#test-a-pipeline). [examples/resign](examples/resign/provenancepath.yml) is the same pipeline with the fix applied, and every check passes.
+
+## Use cases
+
+1. **An AI image app keeps its "AI-generated" label through thumbnails and CDN.** Run your generated images through the steps that serve them and require `disclosureKept: true` and a `re-signed` or `verified` verdict at the end. Re-sign derivatives with the original as a parent ingredient, as [examples/resign](examples/resign/provenancepath.yml) does, and check the lineage is `verified`. See [Lineage and AI disclosure](#lineage-and-ai-disclosure).
+2. **A CMS or social app guards its upload pipeline in CI.** Point an `http` step at your upload endpoint, as [examples/upload-server](examples/upload-server) does, record today's results with `--update-baseline`, and add the [GitHub Action](#github-action). From then on a pull request fails only when a change breaks credentials in a new way. See [Adopt it on a pipeline that already loses credentials](#adopt-it-on-a-pipeline-that-already-loses-credentials).
+3. **Check an image service or CDN before you adopt it.** Test it with an `http` step, the way [examples/nextjs-image](examples/nextjs-image) and [examples/thumbor](examples/thumbor) test Next.js Image and Thumbor (both drop the credential and the AI label). Read the [compatibility matrix](docs/compatibility.md) for the common tools, run `provenancepath compat` on your own machine, and keep watching a service you don't control with `--strict-baseline`.
+4. **A newsroom finds out why a photo's credential now reads as tampered.** `diff` the file you received with the one you published:
+
+   ```text
+   $ provenancepath diff photo.jpg edited.jpg --trust anchors.pem
+   photo.jpg (verified) → edited.jpg (broken)
+   cause      carried-container-rewritten [error]
+   what       "edited.jpg" kept the manifest and the image data, but rewrote the container (+APP1 before the manifest),
+              so the data hash no longer lines up. The credential now reads as tampered.
+   fix        Stop the step from inserting, removing or reordering segments ahead of the manifest, or re-sign the
+              output with the input as a parent ingredient.
+   evidence   image data unchanged, decoded pixels identical, manifest bytes unchanged
+   ```
+
+   Here ExifTool set one tag (the author). The picture is untouched, but the credential breaks. `inspect` shows a file's credential history, and `lookup` finds the credential of a copy that lost it, by fingerprint (see [Soft bindings](#soft-bindings-finding-a-manifest-again)).
 
 ## Why
 

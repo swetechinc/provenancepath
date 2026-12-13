@@ -21,6 +21,7 @@ The second release candidate. 0.1.0-rc.1 was never published, so this is the fir
 
 ### Details
 
+- **README**: opens with who ProvenancePath is for and what they get, a five-minute start that needs no keys or real content, and four use cases that each link to a working example.
 - **Soft bindings**: a new package, `@provenancepath/softbinding`, computes ISCC fingerprints (ISO 24138, the C2PA `io.iscc.v0` algorithm: Image-Code, Data-Code and Instance-Code) in TypeScript, matching the reference `iscc-core` and `iscc-sdk` bit for bit on the committed test vectors. It makes and reads the `c2pa.soft-binding` assertion, keeps an index of manifests by soft binding, and serves the C2PA Soft Binding Resolution API for testing.
 - **Finding a manifest again**: `provenancepath lookup` finds the manifest of a stripped or re-encoded file in a local index or at a resolution service, sending only the fingerprint, then checks each manifest's signature, signer and hash against the file. `index`, `fingerprint` and `resolver` (a local test server, with an optional bearer token) go with it. `inspect` shows a manifest's soft bindings and how the file scores against its fingerprint.
 - **Pipelines**: a `findable` expectation checks that each step's output can still be found by its input's fingerprint; its message and the JSON report give the score per step.
