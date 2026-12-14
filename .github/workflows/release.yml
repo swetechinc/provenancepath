@@ -82,5 +82,6 @@ jobs:
             if [ -n "$name" ]; then pkg="@provenancepath/$name"; file="provenancepath-$name-$version.tgz"; else pkg=provenancepath; file="provenancepath-$version.tgz"; fi
             # A re-run after a partial failure skips what already went out.
             if npm view "$pkg@$version" version >/dev/null 2>&1; then echo "$pkg@$version is already published"; continue; fi
-            npm publish "dist-packages/$file" --provenance --ignore-scripts --access public --tag "$dist"
+            # The ./ matters: npm reads a bare "dir/file.tgz" as a GitHub "owner/repo" and tries git.
+            npm publish "./dist-packages/$file" --provenance --ignore-scripts --access public --tag "$dist"
           done
