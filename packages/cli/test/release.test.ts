@@ -1,6 +1,7 @@
 /** Release candidate: every package ships at one version, and the CLI reports it. */
-import { readFile, readdir } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { main } from "@provenancepath/cli";
@@ -61,3 +62,42 @@ it("runs the release workflow's tag check as written: it passes on the packages'
   expect(wrong.status).toBe(1);
   expect(wrong.stdout).toContain("tag is v0.0.0-not-this");
 });
+
+it("runs the release workflow's publish step as written, and npm takes each tarball as a local file", async () => {
+  // npm reads a bare "dist-packages/x.tgz" as a GitHub "owner/repo" and tries git, which failed the first publish.
+  const workflow = await readFile(join(root, "..", ".github", "workflows", "release.yml"), "utf8");
+  const step = /- name: Publish\n(?:.*\n)*?\s+run: \|\n((?: {10}.*\n)+)/.exec(workflow)?.[1];
+  expect(step).toBeDefined();
+  const script = step!.replace(/^ {10}/gm, "");
+  const version = (JSON.parse(await readFile(join(root, "cli", "package.json"), "utf8")) as { version: string }).version;
+  const work = await mkdtemp(join(tmpdir(), "pp-publish-"));
+  const real = spawnSync("bash", ["-c", "command -v npm"], { encoding: "utf8" }).stdout.trim();
+  // Stand-in npm: nothing is published yet, and publish is a dry run of the real npm on the same argument.
+  await mkdir(join(work, "bin"));
+  await writeFile(
+    join(work, "bin", "npm"),
+    `#!/bin/bash\nif [ "$1" = view ]; then exit 1; fi\nargs=(); for a in "$@"; do [ "$a" = --provenance ] || args+=("$a"); done\necho "publish $2" >> "${work}/log"\nexec "${real}" "\${args[@]}" --dry-run\n`,
+  );
+  await chmod(join(work, "bin", "npm"), 0o755);
+  // A tiny tarball for each package, named as pnpm pack names it.
+  for (const d of await readdir(root)) {
+    const pkg = JSON.parse(await readFile(join(root, d, "package.json"), "utf8")) as { name: string };
+    const src = join(work, "src", d, "package");
+    await mkdir(src, { recursive: true });
+    await writeFile(join(src, "package.json"), JSON.stringify({ name: pkg.name, version }));
+    const file = `${pkg.name.replace("@", "").replace("/", "-")}-${version}.tgz`;
+    await mkdir(join(work, "dist-packages"), { recursive: true });
+    expect(spawnSync("tar", ["czf", join(work, "dist-packages", file), "-C", join(work, "src", d), "package"]).status).toBe(0);
+  }
+  const run = spawnSync("bash", ["-e", "-c", script], {
+    cwd: work,
+    env: { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}`, TAG: `v${version}`, GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: "false" },
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  expect(run.status, run.stderr + run.stdout).toBe(0);
+  const log = (await readFile(join(work, "log"), "utf8")).trim().split("\n");
+  expect(log).toHaveLength(9);
+  for (const line of log) expect(line).toMatch(/^publish \.\//);
+  expect(run.stdout + run.stderr).not.toMatch(/git/);
+}, 180_000);
