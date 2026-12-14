@@ -1,5 +1,6 @@
 /** Release candidate: every package ships at one version, and the CLI reports it. */
 import { readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { main } from "@provenancepath/cli";
@@ -44,4 +45,19 @@ it("publishes every package, dependencies before the packages that use them", as
   }
   expect([...order].sort()).toEqual([...deps.keys()].sort());
   for (const [name, needs] of deps) for (const n of needs) expect(order.indexOf(n), `${n} before ${name}`).toBeLessThan(order.indexOf(name));
+});
+
+it("runs the release workflow's tag check as written: it passes on the packages' version and fails on any other", async () => {
+  // The workflow only runs on a pushed tag, so this is the one place its shell is exercised before a release.
+  const workflow = await readFile(join(root, "..", ".github", "workflows", "release.yml"), "utf8");
+  const step = /- name: Check the tag matches every package's version\n(?:.*\n)*?\s+run: \|\n((?: {10}.*\n)+)/.exec(workflow)?.[1];
+  expect(step).toBeDefined();
+  const script = step!.replace(/^ {10}/gm, "");
+  const version = (JSON.parse(await readFile(join(root, "cli", "package.json"), "utf8")) as { version: string }).version;
+  const run = (tag: string) => spawnSync("bash", ["-e", "-c", script], { cwd: join(root, ".."), env: { ...process.env, TAG: tag }, encoding: "utf8" });
+  const ok = run(`v${version}`);
+  expect(ok.status, ok.stderr + ok.stdout).toBe(0);
+  const wrong = run("v0.0.0-not-this");
+  expect(wrong.status).toBe(1);
+  expect(wrong.stdout).toContain("tag is v0.0.0-not-this");
 });

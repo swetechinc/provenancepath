@@ -31,7 +31,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           for p in packages/*/package.json; do
-            v="$(node -p 'require(process.argv[1]).version' "$p")"
+            # A bare path in require() is looked up as a module name, so resolve it first.
+            v="$(node -p 'require(require("node:path").resolve(process.argv[1])).version' "$p")"
             [ "v$v" = "$TAG" ] || { echo "$p is $v, tag is $TAG"; exit 1; }
           done
       - run: pnpm clean && pnpm build
