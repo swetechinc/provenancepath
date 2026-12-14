@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: release candidate `0.1.0-rc.2`, not yet published to npm. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+> Status: release candidate `0.1.0-rc.2`, on npm as `provenancepath@next`. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
 ## Who it's for
 
@@ -294,7 +294,7 @@ A regression is a case that now fails and did not, or now fails at a different s
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: swetechinc/provenancepath@v0.1.0-rc.2   # once tagged; pin to a commit SHA in production
+- uses: swetechinc/provenancepath@v0.1.0-rc.2   # pin to a commit SHA in production
   with:
     config: provenancepath.yml
     fixtures: fixtures                       # optional: generate the test fixtures first

@@ -123,7 +123,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Every package is versioned `0.1.0-rc.2`. rc.1 was never published, so rc.2 is the first version on npm; the changelog says so and lists what came after rc.1.
 - Checked as a user would get it: every package packed, installed from the tarballs with npm into an empty project, and the README's examples run there (the quick-look library code, the starter config, the soft binding commands and library example). No package holds a key, a test or a fixture it does not need; `@provenancepath/softbinding` carries the notices for the code it ports.
 - `npm audit` on the published dependencies: two advisories, both in the C2PA engine binding's install script (`unzipper`, `glob`), on code paths that script does not use. Recorded as a known issue in the changelog.
-- Not done: publishing, the tag and the GitHub release. They need the npm organization and token, and a maintainer's decision; [releasing](releasing.md) has the steps.
+- Published December 13, 2026: all 9 packages on npm under the `next` tag, each with provenance that links it to the release run, the `v0.1.0-rc.2` tag and a GitHub pre-release. The first two release runs failed before publishing anything (see [lessons](lessons.md)); both steps are now run by tests on every pull request.
 
 ## Later
 

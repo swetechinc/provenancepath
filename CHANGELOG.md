@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-rc.2 (release candidate, not yet published)
+## 0.1.0-rc.2 (release candidate, published December 13, 2026)
 
 The second release candidate. 0.1.0-rc.1 was never published, so this is the first version on npm; it is everything in rc.1 below plus video, audio, streaming, remote manifests and soft bindings.
 
@@ -41,7 +41,7 @@ The second release candidate. 0.1.0-rc.1 was never published, so this is the fir
 - **Tool matrix**: MOV, MOV to MP4, HLS and DASH packaging. Both packagers drop the credential.
 - **Fixes**: video and audio are compared by when they start relative to each other, so HLS of video with B-frames reads as packaged, not edited, while a 40 ms delay still reads as an edit; when separate audio was not read, the summary says so; a DASH SegmentTemplate split across levels is merged; QuickTime version 2 PCM entries are compared by their format flags too; an unspecified colour box no longer counts as a change in how video is shown; a remux, HLS or DASH of low frame rate video with B-frames no longer reads as delayed; a playlist naming a missing segment no longer crashes `inspect` and `diff`; output piped into a command that stops reading early (`| head`) no longer crashes the CLI.
 
-## 0.1.0-rc.1 (release candidate, not yet published)
+## 0.1.0-rc.1 (release candidate, never published)
 
 The first release: a testing framework that runs signed media through the steps your platform uses, verifies the credential after every step with the official C2PA engine, and says which step lost or broke it, why, and how to fix it.
 
