@@ -353,3 +353,7 @@ Second review, before merging: 5 important and about 12 minor findings, all fixe
 
 - After 15 rounds the README explained every feature well and never said who it was for. A reader decides in the first screen, so it now opens with the users and what they get, then a five-minute start that needs no keys, then four use cases that each point to a working example.
 - The quick start's output and the `diff` example were captured by running the packed release in an empty folder, not written by hand, so they match what a new user will see.
+
+## The first release run
+
+- The release workflow's first step failed on the first tag ever pushed: `node -p 'require(path)'` treats `packages/cli/package.json` as a module name, not a path. Nothing was published, because the build job stops before the publish job. The workflow only runs on a tag, so none of the 20 pull requests before it ever ran that line. A test now extracts that step from the workflow and runs it, so the shell that only runs on release day is exercised on every pull request.
