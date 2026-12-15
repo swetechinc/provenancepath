@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, get as httpGet, type Server } from "node:http";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,11 +52,17 @@ async function uploadEcho(): Promise<number> {
 }
 
 async function fetchByUrl(): Promise<number> {
-  return listen(async (req, res) => {
-    const target = new URL(req.url ?? "/", "http://x").searchParams.get("url");
-    if (!target) return void res.writeHead(400).end();
-    const r = await fetch(target);
-    res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream" }).end(Buffer.from(await r.arrayBuffer()));
+  return listen((req, res) => {
+    const target = new URL(new URL(req.url ?? "/", "http://x").searchParams.get("url") ?? "http://x/");
+    // Like a real image service with a remote-pattern allowlist: only the
+    // short-lived server ProvenancePath starts on 127.0.0.1 is fetched from.
+    const port = Number(target.port);
+    if (target.hostname !== "127.0.0.1" || !Number.isInteger(port) || port < 1024) return void res.writeHead(400).end();
+    httpGet({ host: "127.0.0.1", port, path: target.pathname }, (r) => {
+      const chunks: Buffer[] = [];
+      r.on("data", (c: Buffer) => chunks.push(c));
+      r.on("end", () => res.writeHead(r.statusCode ?? 502, { "content-type": r.headers["content-type"] ?? "application/octet-stream" }).end(Buffer.concat(chunks)));
+    }).on("error", () => res.writeHead(502).end());
   });
 }
 
