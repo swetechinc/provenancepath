@@ -125,6 +125,12 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - `npm audit` on the published dependencies: two advisories, both in the C2PA engine binding's install script (`unzipper`, `glob`), on code paths that script does not use. Recorded as a known issue in the changelog.
 - Published December 13, 2026: all 9 packages on npm under the `next` tag, each with provenance that links it to the release run, the `v0.1.0-rc.2` tag and a GitHub pre-release. The first two release runs failed before publishing anything (see [lessons](lessons.md)); both steps are now run by tests on every pull request.
 
+## 0.1.0
+
+- The first stable release, at the same version in all nine packages, on npm's `latest` tag; the README and changelog no longer say `@next`.
+- Since rc.2: `--c2pa-trust` checks real files against the official C2PA trust lists with nothing to download first; `init --template` starts from the kind of pipeline you have; `inspect` and `diff` take a URL and show what each browser gets; clearer errors for a missing config or trust file.
+- The release is ready for npm trusted publishing (no stored token), every GitHub Action is pinned by commit, and the repository's dependency alerts are fixed.
+
 ## Later
 
 Watermark decoding (TrustMark), video and audio fingerprints, a runtime gateway, a React badge and viewer, hosted monitoring.

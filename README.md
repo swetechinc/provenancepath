@@ -4,7 +4,7 @@
 
 ProvenancePath is an open-source testing framework for digital content provenance ([C2PA](https://c2pa.org) Content Credentials). It runs signed media through the steps your platform uses (upload, resize, transcode, CDN, download), verifies the result after every step with the official C2PA engine, and tells you which step lost or broke the credential, what exactly it did to the file, and how to fix it.
 
-> Status: release candidate `0.1.0-rc.2`, on npm as `provenancepath@next`. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
+> Status: `0.1.0`, the first stable release. It covers JPEG, PNG, WebP, AVIF, HEIC, MP4 and MOV, MP3, WAV, FLAC and M4A audio, video packaged for HLS and DASH streaming and streams signed segment by segment, remote manifests and sidecars, finding a stripped file's manifest again by fingerprint, real services (Next.js Image, Thumbor, an upload server) and a measured tool matrix. See the [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md).
 
 ## Who it's for
 
@@ -22,11 +22,11 @@ What they get:
 ## Install
 
 ```sh
-npx provenancepath@next --help        # the release candidate, once published
-npm install -g provenancepath@next     # or install the command
+npx provenancepath --help        # run it without installing
+npm install -g provenancepath    # or install the command
 ```
 
-Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way. Until 0.1.0 is out, the first version published is also npm's `latest`, so `npx provenancepath` without `@next` gets it too.
+Node 22.12 or later. The library packages (`@provenancepath/core`, `@provenancepath/forensics` and the others below) install the same way.
 
 The C2PA engine downloads a native library when it installs. npm runs that step by itself; pnpm 10 and later block install scripts by default, so with pnpm run `pnpm approve-builds` and allow `@contentauth/c2pa-node` (and `sharp`).
 
@@ -36,9 +36,9 @@ No signing keys or real content needed: ProvenancePath makes its own test files,
 
 ```sh
 mkdir pp-try && cd pp-try
-npx provenancepath@next init              # a starter provenancepath.yml: a sharp thumbnail step
-npx provenancepath@next fixtures fixtures # 36 signed test images: captured, AI-generated, AI-edited, tampered, ...
-npx provenancepath@next test --report html=report.html
+npx provenancepath init              # a starter provenancepath.yml: a sharp thumbnail step
+npx provenancepath fixtures fixtures # 36 signed test images: captured, AI-generated, AI-edited, tampered, ...
+npx provenancepath test --report html=report.html
 ```
 
 ```text
@@ -59,11 +59,11 @@ thumbnail  original → resize (sharp)
 That is the default thumbnail step of most Node sites, and it loses every credential and every AI label, even with `keepMetadata()`. Open `report.html` for the details. Then replace the `resize` step with your own: your image library, a command-line tool (`use: command`) or your own service (`use: http`), as shown in [Test a pipeline](#test-a-pipeline). Or start from the template closest to your pipeline, which marks the lines to change with `CHANGE`:
 
 ```sh
-npx provenancepath@next init --list
-npx provenancepath@next init --template upload       # POST each file to your upload endpoint
-npx provenancepath@next init --template image-url    # a service that fetches by URL: Next.js Image, imgproxy, Thumbor, a CDN
-npx provenancepath@next init --template command      # your own script or command-line tool
-npx provenancepath@next init --template video        # an FFmpeg transcode and HLS packaging
+npx provenancepath init --list
+npx provenancepath init --template upload       # POST each file to your upload endpoint
+npx provenancepath init --template image-url    # a service that fetches by URL: Next.js Image, imgproxy, Thumbor, a CDN
+npx provenancepath init --template command      # your own script or command-line tool
+npx provenancepath init --template video        # an FFmpeg transcode and HLS packaging
 ```
 
 Each template is a complete config that runs: the tests run every one of them, against stand-in services where it calls one. [examples/resign](examples/resign/provenancepath.yml) is the same pipeline with the fix applied, and every check passes.
@@ -71,7 +71,7 @@ Each template is a complete config that runs: the tests run every one of them, a
 To check a real image's credential, against the official C2PA trust lists:
 
 ```sh
-npx provenancepath@next inspect photo.jpg --c2pa-trust
+npx provenancepath inspect photo.jpg --c2pa-trust
 ```
 
 ## Use cases
@@ -330,7 +330,7 @@ A regression is a case that now fails and did not, or now fails at a different s
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: swetechinc/provenancepath@v0.1.0-rc.2   # pin to a commit SHA in production
+- uses: swetechinc/provenancepath@v0.1.0        # pin to a commit SHA in production
   with:
     config: provenancepath.yml
     fixtures: fixtures                       # optional: generate the test fixtures first
