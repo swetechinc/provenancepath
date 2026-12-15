@@ -1,13 +1,13 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { ACCEPT_PROFILES, type FetchedUrl, UrlError, fetchUrl, formatBytes, isUrl, profilesFrom } from "./url.js";
 import { type Observation, type RecoveryResult, sniffFormat, type RemoteManifestCheck, type SoftBindingCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
 import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, generateFixtures } from "@provenancepath/fixtures";
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, sidecarOf, StreamError, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, indexAsset, pemText, recoverManifest, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
 import { ManifestIndex, createResolutionServer, fingerprint } from "@provenancepath/softbinding";
-import { ACCEPT_PROFILES, type FetchedUrl, UrlError, fetchUrl, formatBytes, isUrl, profilesFrom } from "./url.js";
 
 export interface Io {
   stdout: (s: string) => void;
