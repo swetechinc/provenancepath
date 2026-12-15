@@ -7,7 +7,7 @@
 # Expects the examples' dependencies to be installed already:
 #   examples/upload-server: npm install
 #   examples/nextjs-image:  npm install && npm run build
-#   examples/thumbor:       pip install -r requirements.txt (thumbor on PATH, or THUMBOR=/path/to/thumbor)
+#   examples/thumbor:       see its README (thumbor on PATH, or THUMBOR=/path/to/thumbor)
 #
 # Usage: scripts/service-examples.sh [upload-server] [nextjs-image] [thumbor]
 #        UPDATE=1 scripts/service-examples.sh ...   rewrites the baselines instead

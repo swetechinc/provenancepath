@@ -48,6 +48,8 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/pip install --quiet -r requirements.txt
+          # Thumbor 7.8.0 asks for Pillow below 13; requirements.txt explains.
+          .venv/bin/pip install --quiet --no-deps thumbor==7.8.0
       - name: Run the examples against their baselines
         run: scripts/service-examples.sh
         env:
