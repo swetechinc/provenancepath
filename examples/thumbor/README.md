@@ -5,6 +5,7 @@ does to Content Credentials.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --no-deps thumbor==7.8.0   # see requirements.txt for why --no-deps
 .venv/bin/thumbor -p 8888 -i 127.0.0.1 -c thumbor.conf
 npx provenancepath fixtures fixtures
 npx provenancepath test

@@ -24,6 +24,9 @@
     "onlyBuiltDependencies": [
       "@contentauth/c2pa-node",
       "sharp"
-    ]
+    ],
+    "overrides": {
+      "@contentauth/c2pa-node>unzipper": "0.12.5"
+    }
   }
 }
