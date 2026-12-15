@@ -112,10 +112,22 @@ async function verifierFor(
 ): Promise<{ verifier: C2paVerifier; trustPolicy: boolean; tsa: boolean }> {
   const remote = remoteOptions(values, io);
   const remoteManifests = remote ? { remoteManifests: remote } : {};
-  const read = (paths: string[] | undefined) => Promise.all((paths ?? []).map((p) => readFile(resolve(io.cwd, p), "utf8")));
-  const anchors = await read(values.trust);
-  const allowedList = await read(values.allowed);
-  const timestampAnchors = await read(values.tsa);
+  // A missing file or a folder is a mistake in the command, so say which option and path, not a stack trace.
+  const read = (paths: string[] | undefined, flag: string) =>
+    Promise.all(
+      (paths ?? []).map(async (p) => {
+        try {
+          return await readFile(resolve(io.cwd, p), "utf8");
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code;
+          const why = code === "EISDIR" ? "is a folder, not a PEM file" : code === "ENOENT" ? "does not exist" : `cannot be read (${code ?? String(e)})`;
+          throw new ConfigError(`${flag} ${p} ${why}`);
+        }
+      }),
+    );
+  const anchors = await read(values.trust, "--trust");
+  const allowedList = await read(values.allowed, "--allowed");
+  const timestampAnchors = await read(values.tsa, "--tsa");
   if (timestampAnchors.length && !anchors.length && !allowedList.length) throw new ConfigError("--tsa needs --trust or --allowed: a timestamp only matters once the signer is trusted");
   if (!anchors.length && !allowedList.length) return { verifier: new C2paVerifier(remoteManifests), trustPolicy: false, tsa: false };
   // Check each option on its own, so an error names the option that holds the bad file.
