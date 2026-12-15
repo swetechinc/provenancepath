@@ -69,7 +69,8 @@ async function runTemplate(name: string, port?: number) {
   let yml = await readFile(file, "utf8");
   if (port) {
     expect(yml).toMatch(/url: "http:\/\/127\.0\.0\.1:3000\//);
-    yml = yml.replace(/(?<=url: ")http:\/\/127\.0\.0\.1:3000\/[^"]*/, (u) => (u.includes("{input_url}") ? `http://127.0.0.1:${port}/img?url={input_url}` : `http://127.0.0.1:${port}/upload`));
+    // Only the port changes: the template's own path and query are what the stand-in answers.
+    yml = yml.replace(/(?<=url: "http:\/\/127\.0\.0\.1:)3000(?=\/)/, String(port));
     await writeFile(file, yml);
   }
   const formats = /formats: \[([^\]]+)\]/.exec(yml)![1].replace(/ /g, "");

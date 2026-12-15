@@ -26,8 +26,8 @@ const NOT_TAMPERED = `      # Never ship a file whose old manifest no longer mat
         at: each
         causeNot: [carried-reencoded, carried-lossless, carried-container-rewritten, carried-modified]`;
 
-const AI_LABEL = `      # An AI-generated input must keep saying so.
-      - id: ai-label-kept
+const AI_LABEL = `      # Each input's disclosure (AI-generated, AI-edited, captured, ...) must still be readable.
+      - id: disclosure-kept
         disclosureKept: true`;
 
 export interface Template {
@@ -95,9 +95,12 @@ ${AI_LABEL}
     summary: "an image service that fetches by URL (Next.js Image, imgproxy, Thumbor, a CDN)",
     next: "start your service, then: provenancepath fixtures fixtures && provenancepath test",
     body: `${HEADER}
-# The service fetches each test file from a short-lived local server that
-# ProvenancePath starts, then returns its resized or converted copy. It needs
-# network access, and the service must be able to reach this machine.
+# The service fetches each test file from a short-lived server that
+# ProvenancePath starts on 127.0.0.1, then returns its resized or converted
+# copy. So the service has to run on this machine, outside a container, and
+# be allowed to fetch from 127.0.0.1: Next.js Image, for one, needs
+# images.remotePatterns (and dangerouslyAllowLocalIP in recent versions) in
+# next.config for that. examples/nextjs-image and examples/thumbor are set up.
 allowNetwork: true
 
 # Test files signed by a throwaway test CA. Make them with: provenancepath fixtures fixtures
