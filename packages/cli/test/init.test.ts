@@ -97,6 +97,23 @@ describe("init templates", () => {
     expect(bad.err()).toMatch(/unknown template "nope"; choose one of: sharp, upload/);
   });
 
+  it("names the next step the way init was run: through npx or installed", async () => {
+    const saved = process.env.npm_command;
+    try {
+      process.env.npm_command = "exec";
+      const viaNpx = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
+      expect(await main(["init"], viaNpx.io)).toBe(0);
+      expect(viaNpx.out()).toMatch(/Next: npx provenancepath fixtures fixtures && npx provenancepath test\n/);
+      delete process.env.npm_command;
+      const installed = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
+      expect(await main(["init"], installed.io)).toBe(0);
+      expect(installed.out()).toMatch(/Next: provenancepath fixtures fixtures && provenancepath test\n/);
+    } finally {
+      if (saved === undefined) delete process.env.npm_command;
+      else process.env.npm_command = saved;
+    }
+  });
+
   it.each(TEMPLATES.map((t) => t.name))("%s is a valid config", async (name) => {
     const d = await mkdtemp(join(tmpdir(), "pp-tpl-"));
     expect(await main(["init", join(d, "p.yml"), "-t", name], io(d).io)).toBe(0);

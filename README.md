@@ -68,6 +68,12 @@ npx provenancepath@next init --template video        # an FFmpeg transcode and H
 
 Each template is a complete config that runs: the tests run every one of them, against stand-in services where it calls one. [examples/resign](examples/resign/provenancepath.yml) is the same pipeline with the fix applied, and every check passes.
 
+To check a real image's credential, against the official C2PA trust lists:
+
+```sh
+npx provenancepath@next inspect photo.jpg --c2pa-trust
+```
+
 ## Use cases
 
 1. **An AI image app keeps its "AI-generated" label through thumbnails and CDN.** Run your generated images through the steps that serve them and require `disclosureKept: true` and a `re-signed` or `verified` verdict at the end. Re-sign derivatives with the original as a parent ingredient, as [examples/resign](examples/resign/provenancepath.yml) does, and check the lineage is `verified`. See [Lineage and AI disclosure](#lineage-and-ai-disclosure).
@@ -230,15 +236,20 @@ The tests run on generated fixtures, but they are also checked against real file
 - **A pinned corpus of real signed files** ([corpus/corpus.json](corpus/corpus.json)): images from Adobe Firefly, the Gemini app, Google's C2PA 2.2 samples, Bing Image Creator and ChatGPT, a Nikon camera image, C2PA conformance samples with broken signatures, data and links, an MP4 and a HEIC. CI downloads them, checks their hashes and checks the result for each. This is how ProvenancePath learned that an expired signing certificate is a trust problem and not tampering, that a failed ingredient signature must be reported even when the active manifest is fine, that Bing labels its images as AI-generated only in free text, so tools that read the IPTC type miss it, and that Google's transcodes declare only `algorithmicallyEnhanced` on top of an AI-generated parent, so a reader of the active manifest alone calls an AI image an enhancement.
 - **Real services** ([examples](examples)): a Next.js app, Thumbor and a small upload server, each with a config and what we measured. All of them except a plain upload dropped the credential and the AI label, for test fixtures and for the real Bing and ChatGPT images. CI starts all three on every pull request and compares the results with a committed baseline, so a change in what they do is caught.
 
-To verify real files you need real trust anchors. Pass the [C2PA trust list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list) and, for older files, the interim list that the Content Authenticity Initiative's Verify site uses. `--trust` and `--allowed` can be given more than once, and so can `trust.anchors` in a config.
-
-Also pass the C2PA **time-stamp authority** trust list with `--tsa` (`trust.timestampAnchors` in a config). A credential stays valid after its signing certificate expires only if its timestamp comes from a trusted authority. Google signs with short-lived certificates and its own time-stamp authority, which is on that list and not on the signer lists: without it, Google's C2PA 2.2 samples already read as untrusted (their certificates have expired), and a Gemini image made in October 2026 will from February 2027.
+To verify real files you need real trust anchors. `--c2pa-trust` checks signers against the [C2PA trust list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list), the interim lists that the Content Authenticity Initiative's Verify site uses for older files, and the C2PA time-stamp authority list. ProvenancePath downloads them from GitHub the first time (about 360 KB), keeps them in your cache folder (`PROVENANCEPATH_TRUST_DIR` moves it) and refreshes them after a week. When a refresh fails it uses the copy it has and says so.
 
 ```sh
-node scripts/fetch-corpus.mjs     # downloads the corpus and the trust lists into .corpus/
-provenancepath inspect .corpus/gemini-app.jpg \
-  --trust .corpus/C2PA-TRUST-LIST.pem --trust .corpus/verify-anchors.pem --allowed .corpus/verify-allowed.pem \
-  --tsa .corpus/C2PA-TSA-TRUST-LIST.pem
+provenancepath inspect photo.jpg --c2pa-trust
+provenancepath trust-lists trust     # copies the lists into ./trust and prints the trust: lines for provenancepath.yml
+```
+
+`--c2pa-trust` works with `inspect`, `diff`, `index` and `lookup`. You can also pass your own lists with `--trust`, `--allowed` and `--tsa`, each more than once, alone or beside `--c2pa-trust`, and `trust.anchors`, `trust.allowedList` and `trust.timestampAnchors` in a config.
+
+The **time-stamp authority** list matters. A credential stays valid after its signing certificate expires only if its timestamp comes from a trusted authority. Google signs with short-lived certificates and its own time-stamp authority, which is on that list and not on the signer lists: without it, Google's C2PA 2.2 samples already read as untrusted (their certificates have expired), and a Gemini image made in October 2026 will from February 2027. `--c2pa-trust` includes it; when you pass lists yourself, add it with `--tsa`.
+
+```sh
+node scripts/fetch-corpus.mjs     # downloads the corpus into .corpus/
+provenancepath inspect .corpus/gemini-app.jpg --c2pa-trust
 ```
 
 `inspect` reports the timestamp, and warns when a verified credential will stop verifying once its certificate expires. For claim version 1 credentials (the Firefly, Bing and ChatGPT images in the corpus among them) the engine does not check who issued the timestamp, so those read as `unchecked`. A pipeline that re-signs can check that its own credentials will last:

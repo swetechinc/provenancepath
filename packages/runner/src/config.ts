@@ -297,6 +297,9 @@ export async function loadConfig(path: string): Promise<LoadedConfig> {
   try {
     text = await readFile(abs, "utf8");
   } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") throw new ConfigError(`Cannot read config ${abs}: there is no such file. Make one with "provenancepath init", or name yours with --config`);
+    if (code === "EISDIR") throw new ConfigError(`Cannot read config ${abs}: it is a folder, not a YAML file`);
     throw new ConfigError(`Cannot read config ${abs}: ${(e as Error).message}`);
   }
   let doc: unknown;

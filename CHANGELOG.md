@@ -3,6 +3,10 @@
 ## Unreleased
 
 - **`init --template`**: starter configs for the common kinds of pipeline, besides the sharp default: `upload` (POST each file to your endpoint), `image-url` (a service that fetches by URL, such as Next.js Image, imgproxy or Thumbor), `command` (your own script or tool) and `video` (an FFmpeg transcode and HLS packaging). `init --list` shows them. Each marks the lines to change, and the tests run every template.
+- **`--c2pa-trust`**: check signers against the C2PA trust list, the Content Authenticity Initiative's interim lists and the C2PA time-stamp authority list, with no files to find first. They are downloaded once into the user's cache folder and refreshed weekly; an older copy is used, with a note, when a refresh fails. Works with `inspect`, `diff`, `index` and `lookup`. `provenancepath trust-lists <dir>` copies the lists for a config and prints its `trust:` lines.
+- **`inspect` and `diff` take a URL**: `inspect` asks for it the way Chrome, Firefox and Safari do and shows which of them get the credential; it exits 1 when they disagree, and `--require-credential` also fails when none gets it. HTTPS to public addresses only, unless `--allow-private`.
+- Clearer errors: a `--trust`, `--allowed` or `--tsa` path that is a folder or missing, and a missing config, now give one line that says what to do instead of a stack trace or a raw system error. After `npx provenancepath init`, the next step it prints says `npx` too.
+- Every GitHub Action is pinned by commit, the release publishes on Node 24 and is ready for npm trusted publishing, and the 45 open dependency alerts are fixed (Pillow 13 for the Thumbor example, unzipper 0.12.5 in the workspace).
 
 ## 0.1.0-rc.2 (release candidate, published December 13, 2026)
 
