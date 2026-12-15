@@ -22,7 +22,7 @@ What they get:
 ## Install
 
 ```sh
-npx provenancepath@next --help        # the release candidate, once published
+npx provenancepath@next --help        # the release candidate
 npm install -g provenancepath@next     # or install the command
 ```
 
