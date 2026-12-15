@@ -190,7 +190,7 @@ async function fetchManifest(url: string, opts: RemoteFetchOptions): Promise<Rem
 
 /** What guardedRequest got back, or why it sent nothing or got nothing. */
 export type GuardedResponse =
-  | { ok: true; status: number; host: string; contentType?: string; body: Uint8Array }
+  | { ok: true; status: number; host: string; contentType?: string; body: Uint8Array; /** The URL that answered, after redirects. */ url: string; /** The response's Link header, if any. */ link?: string }
   | { ok: false; refused: boolean; detail: string };
 
 export interface GuardedRequestInit {
@@ -242,7 +242,7 @@ export async function guardedRequest(url: string, opts: RemoteFetchOptions = {},
     if (!hostAllowed(host, opts.allowHosts)) return { ok: false, refused: true, detail: `${host} is not in allowHosts` };
     if (!allowPrivate && u.port && u.port !== "443") return { ok: false, refused: true, detail: `port ${u.port} is not followed` };
     if (isIP(host) && !allowPrivate && !isPublicAddress(host)) return { ok: false, refused: true, detail: `${host} is not a public address` };
-    let res: { status: number; location?: string; contentType?: string; body: Uint8Array };
+    let res: { status: number; location?: string; contentType?: string; link?: string; body: Uint8Array };
     try {
       res = await send(u, {
         max,
@@ -265,7 +265,7 @@ export async function guardedRequest(url: string, opts: RemoteFetchOptions = {},
       current = new URL(res.location, u).toString();
       continue;
     }
-    return { ok: true, status: res.status, host: u.host, ...(res.contentType ? { contentType: res.contentType } : {}), body: res.body };
+    return { ok: true, status: res.status, host: u.host, url: u.toString(), ...(res.contentType ? { contentType: res.contentType } : {}), ...(res.link ? { link: res.link } : {}), body: res.body };
   }
   return { ok: false, refused: false, detail: "too many redirects" };
 }
@@ -280,7 +280,7 @@ const LOOPBACK = (() => {
 function send(
   u: URL,
   o: { max: number; signal: AbortSignal; allowPrivate: boolean; method: string; body?: Uint8Array; contentType?: string; accept: string; bearer?: string; ca?: string },
-): Promise<{ status: number; location?: string; contentType?: string; body: Uint8Array }> {
+): Promise<{ status: number; location?: string; contentType?: string; link?: string; body: Uint8Array }> {
   const lookup: LookupFunction = (hostname, options, callback) => {
     dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
       if (err) return (callback as (e: Error) => void)(err);
@@ -314,6 +314,7 @@ function send(
         const status = res.statusCode ?? 0;
         const location = res.headers.location;
         const contentType = res.headers["content-type"];
+        const link = typeof res.headers.link === "string" ? res.headers.link : undefined;
         if (status >= 300 && status < 400) {
           res.resume();
           return resolvePromise({ status, ...(location ? { location } : {}), body: new Uint8Array() });
@@ -334,7 +335,7 @@ function send(
           }
           chunks.push(c);
         });
-        res.on("end", () => resolvePromise({ status, ...(contentType ? { contentType } : {}), body: new Uint8Array(Buffer.concat(chunks)) }));
+        res.on("end", () => resolvePromise({ status, ...(contentType ? { contentType } : {}), ...(link ? { link } : {}), body: new Uint8Array(Buffer.concat(chunks)) }));
         res.on("error", reject);
       },
     );
