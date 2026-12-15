@@ -100,6 +100,13 @@ describe("cli", () => {
     const tsaOnly = io(dir);
     expect(await main(["inspect", "fx/png/captured.png", "--tsa", "fx/trust/anchors.pem"], tsaOnly.io)).toBe(2);
     expect(tsaOnly.err()).toMatch(/--tsa needs --trust or --allowed/);
+    const folder = io(dir);
+    expect(await main(["inspect", "fx/png/captured.png", "--trust", "fx/trust"], folder.io)).toBe(2);
+    expect(folder.err()).toMatch(/--trust fx\/trust is a folder, not a PEM file/);
+    expect(folder.err()).not.toMatch(/\n\s+at /);
+    const missing = io(dir);
+    expect(await main(["inspect", "fx/png/captured.png", "--allowed", "nope.pem"], missing.io)).toBe(2);
+    expect(missing.err()).toMatch(/--allowed nope\.pem does not exist/);
     const noStamp = io(dir);
     expect(await main(["inspect", "fx/png/captured.png", "--trust", "fx/trust/anchors.pem", "--tsa", "fx/trust/anchors.pem"], noStamp.io)).toBe(0);
     expect(noStamp.out()).toMatch(/there is no timestamp, so this credential will read as untrusted once the signing certificate expires/);
