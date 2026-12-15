@@ -12,7 +12,15 @@ Every package in `packages/` is published together, at the same version. Nothing
    - optionally, add required reviewers, so every publish waits for an approval.
 4. Add a tag ruleset for `v*` that only maintainers can bypass, so nobody else can push a release tag.
 
-npm's trusted publishing (OIDC) can replace the token once the packages exist.
+### Switch to trusted publishing (no stored token)
+
+Once the packages exist, npm's trusted publishing replaces the token: npm checks that the publish comes from this repository's release workflow and environment, with a short-lived OIDC credential, and adds provenance by itself. The publish job already runs on Node 24 (npm 11.5.1 or later) with `id-token: write`, so only npm needs setting up:
+
+1. For **each of the nine packages** on npmjs.com (`provenancepath` and every `@provenancepath/*`), open **Settings → Trusted Publisher → GitHub Actions** and enter: organization `swetechinc`, repository `provenancepath`, workflow filename `release.yml`, environment `npm`.
+2. Publish the next version. npm uses trusted publishing first and the token only for a package with no trusted publisher, so a package you missed still publishes. The run's log shows which one was used.
+3. Then delete the `NPM_TOKEN` secret from the `npm` environment, revoke the token on npmjs.com, and on each package choose **Settings → Publishing access → Require two-factor authentication and disallow tokens**.
+
+A new trusted publisher that has not published within two days expires on npm's side, so set it up shortly before a release.
 
 ## Each release
 
