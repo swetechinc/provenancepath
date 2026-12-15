@@ -56,7 +56,17 @@ thumbnail  original → resize (sharp)
 9 passed, 18 failed, 0 errored (27 cases, 0.2s)
 ```
 
-That is the default thumbnail step of most Node sites, and it loses every credential and every AI label, even with `keepMetadata()`. Open `report.html` for the details. Then replace the `resize` step with your own: your image library, a command-line tool (`use: command`) or your own service (`use: http`), as shown in [Test a pipeline](#test-a-pipeline). [examples/resign](examples/resign/provenancepath.yml) is the same pipeline with the fix applied, and every check passes.
+That is the default thumbnail step of most Node sites, and it loses every credential and every AI label, even with `keepMetadata()`. Open `report.html` for the details. Then replace the `resize` step with your own: your image library, a command-line tool (`use: command`) or your own service (`use: http`), as shown in [Test a pipeline](#test-a-pipeline). Or start from the template closest to your pipeline, which marks the lines to change with `CHANGE`:
+
+```sh
+npx provenancepath@next init --list
+npx provenancepath@next init --template upload       # POST each file to your upload endpoint
+npx provenancepath@next init --template image-url    # a service that fetches by URL: Next.js Image, imgproxy, Thumbor, a CDN
+npx provenancepath@next init --template command      # your own script or command-line tool
+npx provenancepath@next init --template video        # an FFmpeg transcode and HLS packaging
+```
+
+Each template is a complete config that runs: the tests run every one of them, against stand-in services where it calls one. [examples/resign](examples/resign/provenancepath.yml) is the same pipeline with the fix applied, and every check passes.
 
 ## Use cases
 
@@ -309,7 +319,7 @@ Other commands:
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
 provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats adds mp4,mov video and mp3,wav,flac,m4a audio)
-provenancepath init                                    # a starter provenancepath.yml
+provenancepath init --template upload                 # a starter provenancepath.yml (--list shows the templates)
 provenancepath compat --markdown compat.md             # what each installed image, video and audio tool does to a credential
 provenancepath fingerprint photo.jpg                   # ISCC codes; index, lookup and resolver are under "Soft bindings" above
 ```
