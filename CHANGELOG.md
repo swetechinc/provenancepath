@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`init --template`**: starter configs for the common kinds of pipeline, besides the sharp default: `upload` (POST each file to your endpoint), `image-url` (a service that fetches by URL, such as Next.js Image, imgproxy or Thumbor), `command` (your own script or tool) and `video` (an FFmpeg transcode and HLS packaging). `init --list` shows them. Each marks the lines to change, and the tests run every template.
+
 ## 0.1.0-rc.2 (release candidate, published December 13, 2026)
 
 The second release candidate. 0.1.0-rc.1 was never published, so this is the first version on npm; it is everything in rc.1 below plus video, audio, streaming, remote manifests and soft bindings.
