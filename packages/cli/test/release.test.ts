@@ -101,3 +101,39 @@ it("runs the release workflow's publish step as written, and npm takes each tarb
   for (const line of log) expect(line).toMatch(/^publish \.\//);
   expect(run.stdout + run.stderr).not.toMatch(/git/);
 }, 180_000);
+
+it("pins every third-party action in the workflows and the Action to a full commit SHA", async () => {
+  // A tag like @v4 can be moved by whoever controls the action's repository; a commit SHA cannot.
+  const files = [join(root, "..", "action.yml"), ...(await readdir(join(root, "..", ".github", "workflows"))).map((f) => join(root, "..", ".github", "workflows", f))];
+  let count = 0;
+  for (const f of files) {
+    for (const m of (await readFile(f, "utf8")).matchAll(/uses:\s*(\S+)(.*)/g)) {
+      if (m[1].startsWith("./")) continue;
+      count++;
+      expect(m[1], `${f}: ${m[1]}`).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      expect(m[2], `${f}: ${m[1]} names its version in a comment`).toMatch(/# v\d+\.\d+\.\d+/);
+    }
+  }
+  expect(count).toBeGreaterThan(10);
+});
+
+it("checks npm is new enough for trusted publishing before publishing anything", async () => {
+  const workflow = await readFile(join(root, "..", ".github", "workflows", "release.yml"), "utf8");
+  const step = /- name: Check npm can use trusted publishing\n(?:.*\n)*?\s+run: \|\n((?: {10}.*\n)+)/.exec(workflow)?.[1];
+  expect(step).toBeDefined();
+  const script = step!.replace(/^ {10}/gm, "");
+  // The step comes before the publish step, so a failure stops the job first.
+  expect(workflow.indexOf("Check npm can use trusted publishing")).toBeLessThan(workflow.indexOf("- name: Publish"));
+  const work = await mkdtemp(join(tmpdir(), "pp-npmver-"));
+  await mkdir(join(work, "bin"));
+  const run = async (version: string) => {
+    await writeFile(join(work, "bin", "npm"), `#!/bin/bash\necho ${version}\n`);
+    await chmod(join(work, "bin", "npm"), 0o755);
+    return spawnSync("bash", ["-e", "-c", script], { env: { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}` }, encoding: "utf8" }).status;
+  };
+  expect(await run("11.5.1")).toBe(0);
+  expect(await run("11.10.0")).toBe(0);
+  expect(await run("12.0.0")).toBe(0);
+  expect(await run("11.5.0")).toBe(1);
+  expect(await run("10.9.2")).toBe(1);
+});
