@@ -7,6 +7,7 @@ import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters"
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, sidecarOf, StreamError, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, indexAsset, pemText, recoverManifest, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
 import { ManifestIndex, createResolutionServer, fingerprint } from "@provenancepath/softbinding";
+import { DEFAULT_TEMPLATE, TEMPLATES, template } from "./templates.js";
 
 export interface Io {
   stdout: (s: string) => void;
@@ -32,7 +33,8 @@ Usage:
       Remote manifests: --remote-dir <url-prefix>=<folder> reads the manifests a file links to from a folder;
       --fetch-remote fetches them over HTTPS (public addresses only, 16 MiB, 10 s).
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
-  provenancepath init [<file>]
+  provenancepath init [<file>] [--template <name>] [--list]
+      Write a starter provenancepath.yml. Templates: ${TEMPLATES.map((t) => t.name).join(", ")} (default ${DEFAULT_TEMPLATE}).
   provenancepath fingerprint <file>... [--json]
       The file's ISCC (io.iscc.v0, IEP-0020): the soft binding a lookup service is asked with.
   provenancepath index <dir> <file>... [--no-compute] [--trust <anchors.pem>]...
@@ -56,36 +58,6 @@ With --baseline, only regressions (cases that newly fail, or fail differently) g
 --update-baseline writes the current results to the baseline file instead; it refuses when a step errored.
 --strict-baseline gives exit code 1 on any difference: regressions, fixed cases, cases that
 ended with another verdict, and cases added to or missing from the run.
-`;
-
-const SAMPLE_CONFIG = `# ProvenancePath config. Docs: https://github.com/swetechinc/provenancepath
-version: 1
-
-# Test files signed by a throwaway test CA. Make them with: provenancepath fixtures fixtures
-inputs:
-  - fixtures: ./fixtures
-    formats: [jpeg, png, webp]
-
-# Trust anchors for your real signers. When unset, the fixtures' TEST anchors are used.
-# trust:
-#   anchors: ./trust/anchors.pem
-#   # The C2PA TSA trust list keeps credentials valid after their signing certificate expires.
-#   timestampAnchors: ./trust/tsa-anchors.pem
-
-pipelines:
-  - name: thumbnail
-    steps:
-      - name: resize
-        use: sharp
-        with: { resize: { width: 160 }, keepMetadata: true }
-    expect:
-      # A credentialed upload should still carry a valid credential, or a new one that links back to it.
-      - id: credential-survives
-        verdict: [verified, untrusted, re-signed]
-      # Never ship a file whose old manifest no longer matches its pixels.
-      - id: never-looks-tampered
-        at: each
-        causeNot: [carried-reencoded, carried-lossless, carried-container-rewritten, carried-modified]
 `;
 
 function fail(io: Io, msg: string): number {
@@ -514,11 +486,25 @@ async function cmdCompat(args: string[], io: Io): Promise<number> {
 }
 
 async function cmdInit(args: string[], io: Io): Promise<number> {
-  const target = resolve(io.cwd, args[0] ?? "provenancepath.yml");
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { template: { type: "string", short: "t", default: DEFAULT_TEMPLATE }, list: { type: "boolean" } },
+  });
+  if (values.list) {
+    const width = Math.max(...TEMPLATES.map((t) => t.name.length));
+    io.stdout(TEMPLATES.map((t) => `${t.name.padEnd(width)}  ${t.summary}\n`).join(""));
+    return EXIT.ok;
+  }
+  if (positionals.length > 1) return fail(io, "init takes at most one file");
+  const chosen = template(values.template);
+  if (!chosen) return fail(io, `unknown template "${values.template}"; choose one of: ${TEMPLATES.map((t) => t.name).join(", ")}`);
+  const target = resolve(io.cwd, positionals[0] ?? "provenancepath.yml");
   const exists = await access(target).then(() => true, () => false);
   if (exists) return fail(io, `${target} already exists`);
-  await writeFile(target, SAMPLE_CONFIG);
-  io.stdout(`Wrote ${target}. Next: provenancepath fixtures fixtures && provenancepath test\n`);
+  await writeFile(target, chosen.body);
+  const edits = chosen.body.includes("# CHANGE:") ? ` Edit the lines marked CHANGE first.` : "";
+  io.stdout(`Wrote ${target} (${chosen.name} template).${edits}\nNext: ${chosen.next}\n`);
   return EXIT.ok;
 }
 
