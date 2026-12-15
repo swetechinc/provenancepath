@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { c2paLinkFromHeader, guardedRequest } from "@provenancepath/verifier-c2pa";
+import { isIP } from "node:net";
+import { c2paLinkFromHeader, guardedRequest, isPublicAddress } from "@provenancepath/verifier-c2pa";
 
 /**
  * Reading a file from a URL, the way a browser asks for it. Image CDNs and
@@ -7,6 +8,8 @@ import { c2paLinkFromHeader, guardedRequest } from "@provenancepath/verifier-c2p
  * serve from the request's Accept header, so the same URL can keep a
  * credential for one browser and drop it for another. Each profile sends the
  * Accept header that browser sends for an <img>; versions differ a little.
+ * Only the Accept header changes: a CDN that also picks the format from the
+ * User-Agent can still serve a real browser something else.
  */
 export const ACCEPT_PROFILES: Record<string, string> = {
   any: "*/*",
@@ -54,13 +57,26 @@ export interface FetchedUrl {
  */
 export async function fetchUrl(url: string, profile: string, opts: { allowPrivate?: boolean; accept?: string } = {}): Promise<FetchedUrl> {
   const accept = opts.accept ?? ACCEPT_PROFILES[profile]!;
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    throw new UrlError(`${url} is not a valid URL`);
+  }
   const res = await guardedRequest(
     url,
-    { maxBytes: URL_MAX_BYTES, timeoutMs: URL_TIMEOUT_MS, ...(opts.allowPrivate ? { allowPrivateNetworks: true } : {}) },
+    {
+      maxBytes: URL_MAX_BYTES,
+      timeoutMs: URL_TIMEOUT_MS,
+      // --allow-private is for the server the user named: redirects may not leave that host for another one,
+      // so a public site cannot send the request into this network.
+      ...(opts.allowPrivate ? { allowPrivateNetworks: true, allowHosts: [host] } : {}),
+    },
     { accept, ...(opts.allowPrivate ? { allowLoopbackHttp: true } : {}) },
   );
   if (!res.ok) {
-    const hint = res.refused && !opts.allowPrivate && /public address|not public|port|https/.test(res.detail) ? " (for a server on this machine or your own network, add --allow-private)" : "";
+    const local = host === "localhost" || host.endsWith(".localhost") || (isIP(host) !== 0 && !isPublicAddress(host));
+    const hint = res.refused && !opts.allowPrivate && (local || /resolves only to addresses that are not public/.test(res.detail)) ? " (for a server on this machine or your own network, add --allow-private)" : "";
     throw new UrlError(`${url}: ${res.detail}${hint}`);
   }
   if (res.status !== 200) throw new UrlError(`${url} answered ${res.status}`);

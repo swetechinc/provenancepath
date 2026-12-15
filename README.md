@@ -78,20 +78,20 @@ That is the default thumbnail step of most Node sites, and it loses every creden
 
    Here ExifTool set one tag (the author). The picture is untouched, but the credential breaks. `inspect` shows a file's credential history, and `lookup` finds the credential of a copy that lost it, by fingerprint (see [Soft bindings](#soft-bindings-finding-a-manifest-again)).
 
-5. **Check what your site serves right now.** Give `inspect` a URL and it asks for the file the way Chrome, Firefox and Safari ask for an image, and as a plain `*/*` request. Image CDNs and services such as Next.js Image pick the format from that request, so the credential can survive for one browser and be gone for another. Here a test server sends AVIF to browsers that accept it:
+5. **Check what your site serves right now.** Give `inspect` a URL and it asks for the file with the `Accept` header that Chrome, Firefox and Safari send for an image, and once with a plain `*/*`. Image CDNs and services such as Next.js Image pick the format from that header, so the credential can survive for one browser and be gone for another. Here a test server sends AVIF to browsers that accept it:
 
    ```text
    $ provenancepath inspect https://cdn.example.com/photo.jpg --trust anchors.pem
    ...
-   What each browser gets from https://cdn.example.com/photo.jpg
+   What each profile gets from https://cdn.example.com/photo.jpg (by Accept header)
      any      image/jpeg    65.1 KB  verified
      chrome   image/avif     4.3 KB  missing
      firefox  image/avif     4.3 KB  missing (same file as chrome)
      safari   image/avif     4.3 KB  missing (same file as chrome)
-     The credential depends on the browser: any gets it, chrome, firefox and safari do not.
+     The credential depends on the request: any gets it, chrome, firefox and safari do not.
    ```
 
-   It exits 1 when that happens, so it works as a check in CI or a monitor. `diff photo.jpg https://cdn.example.com/photo.jpg` compares your original with what Chrome gets (`--as` picks another browser). Only HTTPS to public addresses is read, up to 64 MiB; add `--allow-private` for a server on your own machine or network.
+   It exits 1 when the profiles disagree like this or one can't be checked; add `--require-credential` to also fail when every profile gets a copy without a credential, for a check in CI or a monitor. `diff photo.jpg https://cdn.example.com/photo.jpg` compares your original with what Chrome's request gets (`--as` picks another). Only the `Accept` header changes, so a CDN that also looks at the browser's user agent can still serve real browsers something else. Only HTTPS to public addresses is read, up to 64 MiB; add `--allow-private` for a server on your own machine or network.
 
 ## Why
 
@@ -323,7 +323,7 @@ Other commands:
 ```sh
 provenancepath inspect photo.jpg --trust anchors.pem   # verdict, signer, actions, credential history, carrier
 provenancepath diff before.jpg after.jpg               # what changed between two files, and why the credential broke
-provenancepath inspect https://cdn.example.com/a.jpg  # what Chrome, Firefox and Safari each get from a URL (--as picks one)
+provenancepath inspect https://cdn.example.com/a.jpg   # what Chrome, Firefox and Safari each get from a URL (--as picks one)
 provenancepath fixtures ./fixtures                     # 36 test-signed images with expected results (--formats adds mp4,mov video and mp3,wav,flac,m4a audio)
 provenancepath init                                    # a starter provenancepath.yml
 provenancepath compat --markdown compat.md             # what each installed image, video and audio tool does to a credential

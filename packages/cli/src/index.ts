@@ -25,11 +25,12 @@ Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
-  provenancepath inspect <file>... [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
+  provenancepath inspect <file-or-url>... [--as <profiles>] [--require-credential] [--allow-private] [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
       A file may be an https URL: it is read the way a browser asks for it (--as any, chrome, firefox or safari;
       inspect reads it as each of them unless --as says otherwise, diff as chrome). Image services pick the format
-      from that request, so one browser can get the credential and another not; inspect then exits 1.
+      from that request (the profiles send each browser's Accept header, not its user agent), so one browser can
+      get the credential and another not; inspect then exits 1, and with --require-credential also when any gets none.
       HTTPS and public addresses only (64 MiB, 30 s); --allow-private also reads a server on this machine or network.
       A file may be an HLS playlist (.m3u8) or DASH manifest (.mpd): the stream is read from its folder,
       and a stream signed segment by segment is checked segment by segment.
@@ -252,99 +253,138 @@ async function sidecarOptions(path: string, asset: { stream?: unknown }): Promis
   return manifest ? { manifest: { bytes: new Uint8Array(await readFile(manifest)), source: "sidecar" } } : {};
 }
 
+/** What a URL served to one profile; the bytes are dropped once checked, so four profiles of a large video don't stay in memory. */
+type Served = Omit<FetchedUrl, "bytes"> & { size: number };
+
 /** A file read from disk, or from a URL with one Accept profile. */
-async function readInput(p: string, io: Io, verifier: C2paVerifier, profile: string, allowPrivate: boolean, label = p): Promise<{ obs: Observation; stream: boolean; fetched?: FetchedUrl }> {
+async function readInput(p: string, io: Io, verifier: C2paVerifier, profile: string, allowPrivate: boolean, label = p): Promise<{ obs: Observation; stream: boolean; served?: Served }> {
   if (isUrl(p)) {
-    const fetched = await fetchUrl(p, profile, { allowPrivate });
-    if (sniffFormat(fetched.bytes) === "unknown") throw new UrlError(`${p} answered with ${fetched.contentType ?? "a body with no content type"}, not an image, video or audio file ProvenancePath reads`);
-    const obs = await observe(label, fetched.bytes, verifier, undefined, fetched.linkUrl ? { linkUrl: fetched.linkUrl } : {});
-    return { obs, stream: false, fetched };
+    const { bytes, ...fetched } = await fetchUrl(p, profile, { allowPrivate });
+    if (sniffFormat(bytes) === "unknown") throw new UrlError(`${p} answered ${profile} with ${fetched.contentType ?? "a body with no content type"}, not an image, video or audio file ProvenancePath reads`);
+    const obs = await observe(label, bytes, verifier, undefined, fetched.linkUrl ? { linkUrl: fetched.linkUrl } : {});
+    return { obs, stream: false, served: { ...fetched, size: bytes.byteLength } };
   }
   const asset = await readAsset(resolve(io.cwd, p));
   return { obs: await observe(label, asset.bytes, verifier, asset.stream, await sidecarOptions(resolve(io.cwd, p), asset)), stream: Boolean(asset.stream) };
 }
 
-function servedLine(f: FetchedUrl): string {
-  const moved = f.finalUrl !== f.url ? `, from ${f.finalUrl}` : "";
-  return `  served       ${f.contentType ?? "no content type"}, ${formatBytes(f.bytes.byteLength)}${moved}`;
+const redirected = (f: Served) => f.finalUrl !== new URL(f.url).href;
+
+function servedLine(f: Served): string {
+  return `  served       ${f.contentType ?? "no content type"}, ${formatBytes(f.size)}${redirected(f) ? `, from ${f.finalUrl}` : ""}`;
+}
+
+/** Whether a copy still carries a credential that matches it. */
+const keeps = (o: Observation) => o.verification.presence !== "none" && o.verification.integrity !== "invalid";
+
+const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+type ProfileRow = { profile: string; served: Served; obs: Observation; sameAs?: string } | { profile: string; error: string };
+
+/**
+ * inspect of a URL: read once per profile, check each distinct file once,
+ * and compare a copy that lost the credential with one that kept it. Returns
+ * whether the URL failed: profiles disagree, a profile could not be read,
+ * or (with requireCredential) any profile's copy has no intact credential.
+ */
+async function inspectUrl(
+  p: string,
+  profiles: string[],
+  values: { json?: boolean; "allow-private"?: boolean; "require-credential"?: boolean },
+  io: Io,
+  verifier: C2paVerifier,
+  policy: { trustPolicy: boolean; tsa: boolean },
+  results: unknown[],
+): Promise<boolean> {
+  const seen = new Map<string, { profile: string; obs: Observation }>();
+  const rows: ProfileRow[] = [];
+  for (const profile of profiles) {
+    try {
+      const { obs, served } = await readInput(p, io, verifier, profile, values["allow-private"] === true, profiles.length > 1 ? `${p} (as ${profile})` : p);
+      const earlier = seen.get(served!.sha256);
+      rows.push({ profile, served: served!, obs: earlier?.obs ?? obs, ...(earlier ? { sameAs: earlier.profile } : {}) });
+      if (!earlier) seen.set(served!.sha256, { profile, obs });
+    } catch (e) {
+      if (!(e instanceof UrlError)) throw e;
+      rows.push({ profile, error: e.message });
+    }
+  }
+  const ok = rows.filter((r): r is Extract<ProfileRow, { served: Served }> => "served" in r);
+  const errors = rows.filter((r): r is Extract<ProfileRow, { error: string }> => "error" in r);
+  // Nothing was read: a bad URL, a refused address or a 404 is a usage error, as before.
+  if (!ok.length) throw new UrlError(errors[0]!.error);
+  const reference = ok.find((r) => keeps(r.obs));
+  const kept = ok.filter((r) => keeps(r.obs)).map((r) => r.profile);
+  const lost = ok.filter((r) => !keeps(r.obs)).map((r) => r.profile);
+  for (const r of rows) {
+    if ("error" in r) {
+      results.push({ url: p, profile: r.profile, accept: ACCEPT_PROFILES[r.profile], error: r.error });
+      if (!values.json) io.stdout(`${p} (as ${r.profile})\n  error        ${r.error}\n\n`);
+      continue;
+    }
+    const verdict = deriveVerdict(r.obs.verification);
+    // Named by the host in the diagnosis: "cdn.example.com re-encoded the image and ...".
+    const diagnosis = reference && !keeps(r.obs) ? diagnose(reference.obs, { ...r.obs, step: new URL(r.served.finalUrl).host }, [], {}) : undefined;
+    const { size, ...served } = r.served;
+    results.push({
+      ...served,
+      bytes: size,
+      contentType: served.contentType ?? null,
+      ...(r.sameAs ? { sameAs: r.sameAs } : {}),
+      verdict,
+      ...(diagnosis ? { comparedWith: reference!.profile, cause: diagnosis.cause } : {}),
+      disclosure: classifyDisclosure(r.obs.verification),
+      carrier: r.obs.carrier,
+      verification: r.obs.verification,
+    });
+    if (values.json) continue;
+    if (r.sameAs) {
+      io.stdout(`${p} (as ${r.profile})\n  same file as ${r.sameAs}\n\n`);
+      continue;
+    }
+    const [head, ...rest] = describeObservation(r.obs, verdict, policy).split("\n");
+    const lines = [head, servedLine(r.served), ...rest];
+    if (diagnosis) lines.push(`  compared     with what ${reference!.profile} gets: ${diagnosis.cause}, ${diagnosis.summary}`);
+    io.stdout(lines.join("\n") + "\n\n");
+  }
+  if (!values.json && rows.length > 1) {
+    const w = Math.max(...rows.map((r) => r.profile.length));
+    io.stdout(`What each profile gets from ${p} (by Accept header)\n`);
+    for (const r of rows) {
+      if ("error" in r) {
+        io.stdout(`  ${r.profile.padEnd(w)}  could not be checked\n`);
+        continue;
+      }
+      const type = (r.served.contentType ?? "?").split(";")[0]!.trim();
+      io.stdout(`  ${r.profile.padEnd(w)}  ${type.padEnd(11)} ${formatBytes(r.served.size).padStart(9)}  ${deriveVerdict(r.obs.verification)}${r.sameAs ? ` (same file as ${r.sameAs})` : ""}\n`);
+    }
+    if (kept.length && lost.length) io.stdout(`  The credential depends on the request: ${listOf(kept)} ${kept.length > 1 ? "get" : "gets"} it, ${listOf(lost)} ${lost.length > 1 ? "do" : "does"} not.\n`);
+    if (errors.length) io.stdout(`  ${listOf(errors.map((r) => r.profile))} could not be checked; see above.\n`);
+    io.stdout("\n");
+  }
+  return (kept.length > 0 && lost.length > 0) || errors.length > 0 || (values["require-credential"] === true && lost.length > 0);
 }
 
 async function cmdInspect(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: TRUST_OPTIONS });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { ...TRUST_OPTIONS, "require-credential": { type: "boolean" } } });
   if (positionals.length === 0) return fail(io, "inspect needs at least one file or URL");
   const profiles = profilesFrom(values.as, Object.keys(ACCEPT_PROFILES));
   const { verifier, ...policy } = await verifierFor(values, io);
-  const results = [];
-  let browserDependent = false;
+  const results: unknown[] = [];
+  let failed = false;
   for (const p of positionals) {
-    if (!isUrl(p)) {
-      const { obs } = await readInput(p, io, verifier, "any", false);
-      const verdict = deriveVerdict(obs.verification);
-      const history = credentialHistory(obs.verification);
-      results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(history.length ? { history } : {}), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
-      if (!values.json) io.stdout(describeObservation(obs, verdict, policy) + "\n\n");
+    if (isUrl(p)) {
+      if (await inspectUrl(p, profiles, values, io, verifier, policy, results)) failed = true;
       continue;
     }
-    // A URL is read once per profile; a profile served the same bytes as an earlier one is not checked again.
-    const seen = new Map<string, { profile: string; obs: Observation }>();
-    const rows: Array<{ profile: string; fetched: FetchedUrl; obs: Observation; sameAs?: string }> = [];
-    for (const profile of profiles) {
-      const { obs, fetched } = await readInput(p, io, verifier, profile, values["allow-private"] === true, profiles.length > 1 ? `${p} (as ${profile})` : p);
-      const earlier = seen.get(fetched!.sha256);
-      rows.push({ profile, fetched: fetched!, obs: earlier?.obs ?? obs, ...(earlier ? { sameAs: earlier.profile } : {}) });
-      if (!earlier) seen.set(fetched!.sha256, { profile, obs });
-    }
-    const verdicts = new Map(rows.map((r) => [r.profile, deriveVerdict(r.obs.verification)]));
-    // The best-kept copy is the reference: what the others are compared with.
-    const reference = rows.find((r) => r.obs.verification.presence !== "none" && r.obs.verification.integrity !== "invalid");
-    for (const r of rows) {
-      const lost = reference && r.fetched.sha256 !== reference.fetched.sha256 && (r.obs.verification.presence === "none" || r.obs.verification.integrity === "invalid");
-      if (lost) browserDependent = true;
-      // Named by the host in the diagnosis: "cdn.example.com re-encoded the image and ...".
-      const diagnosis = lost ? diagnose(reference!.obs, { ...r.obs, step: new URL(r.fetched.finalUrl).host }, [], {}) : undefined;
-      results.push({
-        url: p,
-        profile: r.profile,
-        accept: r.fetched.accept,
-        finalUrl: r.fetched.finalUrl,
-        contentType: r.fetched.contentType ?? null,
-        bytes: r.fetched.bytes.byteLength,
-        sha256: r.fetched.sha256,
-        ...(r.sameAs ? { sameAs: r.sameAs } : {}),
-        verdict: verdicts.get(r.profile),
-        ...(diagnosis ? { comparedWith: reference!.profile, cause: diagnosis.cause } : {}),
-        disclosure: classifyDisclosure(r.obs.verification),
-        carrier: r.obs.carrier,
-        verification: r.obs.verification,
-      });
-      if (values.json) continue;
-      if (r.sameAs) {
-        io.stdout(`${p} (as ${r.profile})\n  same file as ${r.sameAs}\n\n`);
-        continue;
-      }
-      const [head, ...rest] = describeObservation(r.obs, verdicts.get(r.profile)!, policy).split("\n");
-      const lines = [head, servedLine(r.fetched), ...rest];
-      if (diagnosis) lines.push(`  compared     with what ${reference!.profile} gets: ${diagnosis.cause}, ${diagnosis.summary}`);
-      io.stdout(lines.join("\n") + "\n\n");
-    }
-    if (!values.json && rows.length > 1) {
-      const w = Math.max(...rows.map((r) => r.profile.length));
-      io.stdout(`What each browser gets from ${p}\n`);
-      for (const r of rows) {
-        const type = (r.fetched.contentType ?? "?").split(";")[0]!.trim();
-        io.stdout(`  ${r.profile.padEnd(w)}  ${type.padEnd(11)} ${formatBytes(r.fetched.bytes.byteLength).padStart(9)}  ${verdicts.get(r.profile)}${r.sameAs ? ` (same file as ${r.sameAs})` : ""}\n`);
-      }
-      const without = rows.filter((r) => reference && r.fetched.sha256 !== reference.fetched.sha256 && (r.obs.verification.presence === "none" || r.obs.verification.integrity === "invalid"));
-      if (without.length) {
-        const names = without.map((r) => r.profile);
-        const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-        io.stdout(`  The credential depends on the browser: ${reference!.profile} gets it, ${list} ${names.length > 1 ? "do" : "does"} not.\n`);
-      }
-      io.stdout("\n");
-    }
+    const { obs } = await readInput(p, io, verifier, "any", false);
+    const verdict = deriveVerdict(obs.verification);
+    const history = credentialHistory(obs.verification);
+    results.push({ file: p, verdict, disclosure: classifyDisclosure(obs.verification), ...(history.length ? { history } : {}), ...(obs.pixels ? { pixels: obs.pixels } : {}), carrier: obs.carrier, verification: obs.verification });
+    if (!values.json) io.stdout(describeObservation(obs, verdict, policy) + "\n\n");
   }
   if (values.json) io.stdout(JSON.stringify(results, null, 2) + "\n");
-  return browserDependent ? EXIT.failed : EXIT.ok;
+  return failed ? EXIT.failed : EXIT.ok;
 }
 
 async function cmdDiff(args: string[], io: Io): Promise<number> {
@@ -356,10 +396,10 @@ async function cmdDiff(args: string[], io: Io): Promise<number> {
   const [a, b] = positionals as [string, string];
   const read = (p: string) => readInput(p, io, verifier, profiles[0]!, values["allow-private"] === true);
   const { obs: before } = await read(a);
-  const { obs: after, stream: afterStream, fetched } = await read(b);
+  const { obs: after, stream: afterStream, served: fetched } = await read(b);
   const verdicts = deriveVerdicts([before, after]);
   const d = diagnose(before, after, [], afterStream ? { stream: {} } : {});
-  if (fetched && !values.json) io.stdout(`${b} as ${fetched.profile}: ${fetched.contentType ?? "no content type"}, ${formatBytes(fetched.bytes.byteLength)}${fetched.finalUrl !== b ? `, from ${fetched.finalUrl}` : ""}\n`);
+  if (fetched && !values.json) io.stdout(`${b} as ${fetched.profile}: ${fetched.contentType ?? "no content type"}, ${formatBytes(fetched.size)}${redirected(fetched) ? `, from ${fetched.finalUrl}` : ""}\n`);
   if (values.json) {
     io.stdout(JSON.stringify({ before: { file: a, verdict: verdicts[0] }, after: { file: b, verdict: verdicts[1] }, diagnosis: d }, null, 2) + "\n");
   } else {
