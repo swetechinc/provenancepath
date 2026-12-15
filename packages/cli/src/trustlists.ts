@@ -40,9 +40,12 @@ export const TRUST_LISTS = [
 
 /** How old a cached copy may be before it is refreshed. */
 export const TRUST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** After a failed refresh, how long to use the old copy before trying again, so an offline machine doesn't wait on every run. */
+export const TRUST_RETRY_MS = 60 * 60 * 1000;
 const TRUST_HOSTS = ["raw.githubusercontent.com"];
 const MAX_BYTES = 4 * 1024 * 1024;
-const META = "fetched.json";
+/** One file holds all four lists, so a write is a single rename and two runs can't mix their copies. */
+const BUNDLE = "trust-lists.json";
 
 export class TrustListError extends Error {}
 
@@ -67,43 +70,52 @@ export interface TrustLists {
   anchors: string[];
   allowed: string[];
   tsa: string[];
+  /** Each list's text, by file name. */
+  texts: Record<string, string>;
   dir: string;
   fetchedAt: Date;
-  /** Set when the copy used is older than a week because a refresh failed: why it failed. */
+  /** Set when the copy used is older than a week because a refresh failed or was tried within the hour: why. */
   stale?: string;
+  /** Set when the lists were downloaded but could not be saved in the cache: why. They are still used for this run. */
+  notSaved?: string;
   /** True when this call downloaded the lists. */
   downloaded: boolean;
 }
 
-interface Meta {
+interface Bundle {
   fetchedAt: string;
-  files: Record<string, { url: string; sha256: string }>;
+  /** When a refresh last failed, and why. */
+  lastFailure?: { at: string; why: string };
+  lists: Record<string, { url: string; sha256: string; text: string }>;
 }
 
-async function readCache(dir: string): Promise<{ meta: Meta; texts: Record<string, string> } | undefined> {
-  let meta: Meta;
+const sha256 = (t: string) => createHash("sha256").update(t).digest("hex");
+
+async function readBundle(dir: string): Promise<Bundle | undefined> {
+  let b: Bundle;
   try {
-    meta = JSON.parse(await readFile(join(dir, META), "utf8")) as Meta;
+    b = JSON.parse(await readFile(join(dir, BUNDLE), "utf8")) as Bundle;
   } catch {
     return undefined;
   }
-  const texts: Record<string, string> = {};
+  if (typeof b?.fetchedAt !== "string" || Number.isNaN(Date.parse(b.fetchedAt))) return undefined;
   for (const l of TRUST_LISTS) {
-    try {
-      const text = await readFile(join(dir, l.file), "utf8");
-      // A file that was changed by hand, or cut short, is not used.
-      if (createHash("sha256").update(text).digest("hex") !== meta.files?.[l.file]?.sha256) return undefined;
-      texts[l.file] = text;
-    } catch {
-      return undefined;
-    }
+    const e = b.lists?.[l.file];
+    // A copy that was changed by hand, or that a different version wrote, is not used.
+    if (typeof e?.text !== "string" || e.sha256 !== sha256(e.text)) return undefined;
   }
-  if (Number.isNaN(Date.parse(meta.fetchedAt))) return undefined;
-  return { meta, texts };
+  return b;
 }
 
-/** Download all four lists, check each is PEM with certificates that parse, then write them. */
-export async function downloadTrustLists(dir: string, fetcher: TrustFetcher = fetchOverHttps, now = new Date()): Promise<Record<string, string>> {
+async function writeBundle(dir: string, b: Bundle): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const tmp = join(dir, `.${BUNDLE}.${process.pid}.${Date.now()}.tmp`);
+  await writeFile(tmp, JSON.stringify(b) + "\n");
+  await rename(tmp, join(dir, BUNDLE));
+}
+
+/** Download all four lists and check each is PEM whose certificates parse. Writes nothing. */
+export async function fetchTrustLists(fetcher: TrustFetcher = fetchOverHttps): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
   for (const l of TRUST_LISTS) {
     let text: string;
@@ -119,53 +131,59 @@ export async function downloadTrustLists(dir: string, fetcher: TrustFetcher = fe
     }
     texts[l.file] = text;
   }
-  await mkdir(dir, { recursive: true });
-  const meta: Meta = { fetchedAt: now.toISOString(), files: {} };
-  // Write each list beside its final name and rename it into place, then the
-  // metadata last, so a run that stops half way leaves no list that is used.
-  for (const l of TRUST_LISTS) {
-    const text = texts[l.file]!;
-    const tmp = join(dir, `.${l.file}.${process.pid}.tmp`);
-    await writeFile(tmp, text);
-    await rename(tmp, join(dir, l.file));
-    meta.files[l.file] = { url: l.url, sha256: createHash("sha256").update(text).digest("hex") };
-  }
-  const tmp = join(dir, `.${META}.${process.pid}.tmp`);
-  await writeFile(tmp, JSON.stringify(meta, null, 2) + "\n");
-  await rename(tmp, join(dir, META));
+  return texts;
+}
+
+const bundleOf = (texts: Record<string, string>, at: Date): Bundle => ({
+  fetchedAt: at.toISOString(),
+  lists: Object.fromEntries(TRUST_LISTS.map((l) => [l.file, { url: l.url, sha256: sha256(texts[l.file]!), text: texts[l.file]! }])),
+});
+
+/** Download the lists and save them in the cache folder. For tests and for seeding a cache. */
+export async function downloadTrustLists(dir: string, fetcher: TrustFetcher = fetchOverHttps, now = new Date()): Promise<Record<string, string>> {
+  const texts = await fetchTrustLists(fetcher);
+  await writeBundle(dir, bundleOf(texts, now));
   return texts;
 }
 
 /**
  * The C2PA trust lists from the cache, downloaded first when there is no
- * usable copy, when the copy is older than a week, or when refresh is set.
- * A failed refresh falls back to the cached copy and says so in `stale`.
+ * usable copy, when the copy is older than a week (or dated in the future),
+ * or when refresh is set. A failed refresh falls back to the cached copy and
+ * says so in `stale`, and the next try waits an hour unless refresh is set.
  */
 export async function c2paTrustLists(opts: { dir?: string; refresh?: boolean; fetcher?: TrustFetcher; now?: Date } = {}): Promise<TrustLists> {
   const dir = opts.dir ?? trustCacheDir();
   const now = opts.now ?? new Date();
-  const cached = await readCache(dir);
-  const fresh = cached && now.getTime() - Date.parse(cached.meta.fetchedAt) < TRUST_MAX_AGE_MS;
-  let texts: Record<string, string>;
-  let fetchedAt: Date;
-  let stale: string | undefined;
-  let downloaded = false;
-  if (cached && fresh && !opts.refresh) {
-    texts = cached.texts;
-    fetchedAt = new Date(cached.meta.fetchedAt);
-  } else {
-    try {
-      texts = await downloadTrustLists(dir, opts.fetcher, now);
-      fetchedAt = now;
-      downloaded = true;
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      if (!cached) throw new TrustListError(`${why}. Check the network, or pass trust lists you already have with --trust, --allowed and --tsa`);
-      texts = cached.texts;
-      fetchedAt = new Date(cached.meta.fetchedAt);
-      stale = why;
-    }
+  const cached = await readBundle(dir);
+  const age = cached ? now.getTime() - Date.parse(cached.fetchedAt) : Infinity;
+  const fresh = age >= 0 && age < TRUST_MAX_AGE_MS;
+  const lastFailure = cached?.lastFailure;
+  const failedAgo = lastFailure ? now.getTime() - Date.parse(lastFailure.at) : Infinity;
+  const recentlyFailed = failedAgo >= 0 && failedAgo < TRUST_RETRY_MS;
+  const result = (texts: Record<string, string>, fetchedAt: Date, extra: Partial<TrustLists>): TrustLists => {
+    const pick = (kind: string) => TRUST_LISTS.filter((l) => l.kind === kind).map((l) => texts[l.file]!);
+    return { anchors: pick("anchors"), allowed: pick("allowed"), tsa: pick("tsa"), texts, dir, fetchedAt, downloaded: false, ...extra };
+  };
+  const cachedTexts = (b: Bundle) => Object.fromEntries(TRUST_LISTS.map((l) => [l.file, b.lists[l.file]!.text]));
+
+  if (cached && !opts.refresh && (fresh || recentlyFailed)) {
+    return result(cachedTexts(cached), new Date(cached.fetchedAt), fresh ? {} : { stale: `the last refresh failed within the hour: ${lastFailure!.why}` });
   }
-  const pick = (kind: string) => TRUST_LISTS.filter((l) => l.kind === kind).map((l) => texts[l.file]!);
-  return { anchors: pick("anchors"), allowed: pick("allowed"), tsa: pick("tsa"), dir, fetchedAt, downloaded, ...(stale ? { stale } : {}) };
+  let texts: Record<string, string>;
+  try {
+    texts = await fetchTrustLists(opts.fetcher);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    if (!cached) throw new TrustListError(`${why}. Check the network, or pass trust lists you already have with --trust, --allowed and --tsa`);
+    // Remember the failure so the next runs don't wait on the network again; not saving it is harmless.
+    await writeBundle(dir, { ...cached, lastFailure: { at: now.toISOString(), why } }).catch(() => undefined);
+    return result(cachedTexts(cached), new Date(cached.fetchedAt), { stale: why });
+  }
+  try {
+    await writeBundle(dir, bundleOf(texts, now));
+  } catch (e) {
+    return result(texts, now, { downloaded: true, notSaved: `${dir}: ${e instanceof Error ? e.message : String(e)}` });
+  }
+  return result(texts, now, { downloaded: true });
 }

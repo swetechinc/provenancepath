@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { main } from "@provenancepath/cli";
-import { loadConfig } from "@provenancepath/runner";
+import { TOOL, loadConfig } from "@provenancepath/runner";
 import { TEMPLATES } from "../src/templates.js";
 
 function io(cwd: string) {
@@ -103,7 +103,7 @@ describe("init templates", () => {
       process.env.npm_command = "exec";
       const viaNpx = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
       expect(await main(["init"], viaNpx.io)).toBe(0);
-      expect(viaNpx.out()).toMatch(/Next: npx provenancepath fixtures fixtures && npx provenancepath test\n/);
+      expect(viaNpx.out()).toContain(`Next: npx provenancepath@${TOOL.version} fixtures fixtures && npx provenancepath@${TOOL.version} test\n`);
       delete process.env.npm_command;
       const installed = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
       expect(await main(["init"], installed.io)).toBe(0);

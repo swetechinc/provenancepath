@@ -1,5 +1,5 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { ACCEPT_PROFILES, type FetchedUrl, UrlError, fetchUrl, formatBytes, isUrl, profilesFrom } from "./url.js";
 import { type Observation, type RecoveryResult, sniffFormat, type RemoteManifestCheck, type SoftBindingCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
@@ -116,7 +116,8 @@ async function verifierFor(
   if (values["c2pa-trust"]) {
     // The official lists come first, already checked as PEM when they were downloaded.
     const lists = await c2paTrustLists();
-    if (lists.downloaded) io.stderr(`Downloaded the C2PA trust lists to ${lists.dir}\n`);
+    if (lists.downloaded && !lists.notSaved) io.stderr(`Downloaded the C2PA trust lists to ${lists.dir}\n`);
+    if (lists.notSaved) io.stderr(`Downloaded the C2PA trust lists, but could not save them, so the next run downloads them again: ${lists.notSaved}\n`);
     if (lists.stale) io.stderr(`Using the C2PA trust lists from ${lists.fetchedAt.toISOString().slice(0, 10)}, because a refresh failed: ${lists.stale}\n`);
     anchors.unshift(...lists.anchors);
     allowedList.unshift(...lists.allowed);
@@ -644,8 +645,9 @@ async function cmdTrustLists(args: string[], io: Io): Promise<number> {
   if (positionals.length > 1) return fail(io, "trust-lists takes at most one folder");
   const lists = await c2paTrustLists({ refresh: values.update === true });
   if (lists.stale) io.stderr(`Could not refresh the lists, so these are from ${lists.fetchedAt.toISOString().slice(0, 10)}: ${lists.stale}\n`);
+  if (lists.notSaved) io.stderr(`Downloaded the lists, but could not save them in the cache: ${lists.notSaved}\n`);
   const when = lists.fetchedAt.toISOString().slice(0, 10);
-  io.stdout(`${lists.downloaded ? "Downloaded" : "Using"} the C2PA trust lists in ${lists.dir} (from ${when}):\n`);
+  io.stdout(`${lists.downloaded ? "Downloaded" : "Using"} the C2PA trust lists from ${when}, cached in ${lists.dir}:\n`);
   for (const l of TRUST_LISTS) io.stdout(`  ${l.file.padEnd(24)} ${l.source}\n`);
   if (!positionals[0]) {
     io.stdout(`Use them with --c2pa-trust, for example: provenancepath inspect photo.jpg --c2pa-trust\n`);
@@ -653,16 +655,18 @@ async function cmdTrustLists(args: string[], io: Io): Promise<number> {
   }
   const target = resolve(io.cwd, positionals[0]);
   await mkdir(target, { recursive: true });
-  for (const l of TRUST_LISTS) await writeFile(resolve(target, l.file), await readFile(resolve(lists.dir, l.file)));
-  const rel = positionals[0].replace(/\/+$/, "");
-  const path = (f: string) => `${rel}/${f}`;
+  for (const l of TRUST_LISTS) await writeFile(resolve(target, l.file), lists.texts[l.file]!);
+  // Paths in a config are relative to the config file; these assume it sits in this folder.
+  // JSON quoting is valid YAML, so a folder name with spaces, "#" or ": " stays one value.
+  const rel = relative(io.cwd, target).split(sep).join("/") || ".";
+  const path = (f: string) => JSON.stringify(`${rel}/${f}`);
   io.stdout(
-    `Copied them to ${target}. A test config uses them with:\n` +
+    `Copied them to ${target}. A provenancepath.yml in ${io.cwd} uses them with:\n` +
       `trust:\n` +
       `  anchors: [${path("C2PA-TRUST-LIST.pem")}, ${path("verify-anchors.pem")}]\n` +
       `  allowedList: ${path("verify-allowed.pem")}\n` +
       `  timestampAnchors: ${path("C2PA-TSA-TRUST-LIST.pem")}\n` +
-      `Refresh the copies now and then: the lists change as the C2PA adds members.\n`,
+      `Paths in a config are relative to the config file. Run this again now and then: the lists change as the C2PA adds members.\n`,
   );
   return EXIT.ok;
 }
@@ -687,7 +691,7 @@ async function cmdInit(args: string[], io: Io): Promise<number> {
   await writeFile(target, chosen.body);
   const edits = chosen.body.includes("# CHANGE:") ? ` Edit the lines marked CHANGE first.` : "";
   // Run through npx, the bare command is not on PATH, so the next step says npx too.
-  const next = process.env.npm_command === "exec" ? chosen.next.replace(/\bprovenancepath\b/g, "npx provenancepath") : chosen.next;
+  const next = process.env.npm_command === "exec" ? chosen.next.replace(/\bprovenancepath\b/g, `npx provenancepath@${TOOL.version}`) : chosen.next;
   io.stdout(`Wrote ${target} (${chosen.name} template).${edits}\nNext: ${next}\n`);
   return EXIT.ok;
 }
