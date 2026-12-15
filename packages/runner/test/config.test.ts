@@ -64,6 +64,7 @@ describe("config", () => {
     expect(loaded.baseDir).toBe(d);
     await writeFile(join(d, "bad.yml"), "version: 1\ninputs: [\n");
     await expect(loadConfig(join(d, "bad.yml"))).rejects.toThrow(/Cannot parse YAML/);
-    await expect(loadConfig(join(d, "missing.yml"))).rejects.toThrow(/Cannot read config/);
+    await expect(loadConfig(join(d, "missing.yml"))).rejects.toThrow(/Cannot read config .*missing\.yml: there is no such file\. Make one with "provenancepath init"/);
+    await expect(loadConfig(d)).rejects.toThrow(/it is a folder, not a YAML file/);
   });
 });

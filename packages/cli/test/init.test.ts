@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { main } from "@provenancepath/cli";
-import { loadConfig } from "@provenancepath/runner";
+import { TOOL, loadConfig } from "@provenancepath/runner";
 import { TEMPLATES } from "../src/templates.js";
 
 function io(cwd: string) {
@@ -95,6 +95,23 @@ describe("init templates", () => {
     const bad = io(d);
     expect(await main(["init", "--template", "nope"], bad.io)).toBe(2);
     expect(bad.err()).toMatch(/unknown template "nope"; choose one of: sharp, upload/);
+  });
+
+  it("names the next step the way init was run: through npx or installed", async () => {
+    const saved = process.env.npm_command;
+    try {
+      process.env.npm_command = "exec";
+      const viaNpx = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
+      expect(await main(["init"], viaNpx.io)).toBe(0);
+      expect(viaNpx.out()).toContain(`Next: npx provenancepath@${TOOL.version} fixtures fixtures && npx provenancepath@${TOOL.version} test\n`);
+      delete process.env.npm_command;
+      const installed = io(await mkdtemp(join(tmpdir(), "pp-tpl-")));
+      expect(await main(["init"], installed.io)).toBe(0);
+      expect(installed.out()).toMatch(/Next: provenancepath fixtures fixtures && provenancepath test\n/);
+    } finally {
+      if (saved === undefined) delete process.env.npm_command;
+      else process.env.npm_command = saved;
+    }
   });
 
   it.each(TEMPLATES.map((t) => t.name))("%s is a valid config", async (name) => {

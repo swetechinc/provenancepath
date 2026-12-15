@@ -1,5 +1,5 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { ACCEPT_PROFILES, type FetchedUrl, UrlError, fetchUrl, formatBytes, isUrl, profilesFrom } from "./url.js";
 import { type Observation, type RecoveryResult, sniffFormat, type RemoteManifestCheck, type SoftBindingCheck, type VerifyOptions, classifyDisclosure, credentialHistory, deriveVerdict, deriveVerdicts, diagnose, essenceNoun, formatHistory, formatTrackChanges, sampleUnit } from "@provenancepath/core";
@@ -9,6 +9,7 @@ import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, re
 import { C2paVerifier, indexAsset, pemText, recoverManifest, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
 import { ManifestIndex, createResolutionServer, fingerprint } from "@provenancepath/softbinding";
 import { DEFAULT_TEMPLATE, TEMPLATES, template } from "./templates.js";
+import { TRUST_LISTS, TrustListError, c2paTrustLists } from "./trustlists.js";
 
 export interface Io {
   stdout: (s: string) => void;
@@ -28,6 +29,9 @@ Usage:
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
   provenancepath inspect <file-or-url>... [--as <profiles>] [--require-credential] [--allow-private] [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
+      --c2pa-trust checks signers against the C2PA trust list, the Content Authenticity Initiative's
+      interim lists and the C2PA time-stamp authority list, downloaded once and refreshed weekly.
+      It works with inspect, diff, index and lookup, beside or instead of --trust, --allowed and --tsa.
       A file may be an https URL: it is read the way a browser asks for it (--as any, chrome, firefox or safari;
       inspect reads it as each of them unless --as says otherwise, diff as chrome). Image services pick the format
       from that request (the profiles send each browser's Accept header, not its user agent), so one browser can
@@ -55,6 +59,9 @@ Usage:
   provenancepath resolver <dir> [--port <n>] [--host 127.0.0.1] [--token <token>]
       Serve a manifest index with the Soft Binding Resolution API, for testing lookup code
       (a test server; token also from PROVENANCEPATH_RESOLVER_TOKEN).
+  provenancepath trust-lists [<dir>] [--update]
+      Download the trust lists that --c2pa-trust uses (--update to refresh them now). With <dir>,
+      also copy them there and print the trust: lines for provenancepath.yml.
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
       Measure what each image, video and audio tool installed here does to a credential.
 
@@ -85,7 +92,7 @@ function remoteOptions(values: { "remote-dir"?: string[]; "fetch-remote"?: boole
 }
 
 async function verifierFor(
-  values: { trust?: string[]; allowed?: string[]; tsa?: string[]; "remote-dir"?: string[]; "fetch-remote"?: boolean },
+  values: { trust?: string[]; allowed?: string[]; tsa?: string[]; "remote-dir"?: string[]; "fetch-remote"?: boolean; "c2pa-trust"?: boolean },
   io: Io,
 ): Promise<{ verifier: C2paVerifier; trustPolicy: boolean; tsa: boolean }> {
   const remote = remoteOptions(values, io);
@@ -106,6 +113,16 @@ async function verifierFor(
   const anchors = await read(values.trust, "--trust");
   const allowedList = await read(values.allowed, "--allowed");
   const timestampAnchors = await read(values.tsa, "--tsa");
+  if (values["c2pa-trust"]) {
+    // The official lists come first, already checked as PEM when they were downloaded.
+    const lists = await c2paTrustLists();
+    if (lists.downloaded && !lists.notSaved) io.stderr(`Downloaded the C2PA trust lists to ${lists.dir}\n`);
+    if (lists.notSaved) io.stderr(`Downloaded the C2PA trust lists, but could not save them, so the next run downloads them again: ${lists.notSaved}\n`);
+    if (lists.stale) io.stderr(`Using the C2PA trust lists from ${lists.fetchedAt.toISOString().slice(0, 10)}, because a refresh failed: ${lists.stale}\n`);
+    anchors.unshift(...lists.anchors);
+    allowedList.unshift(...lists.allowed);
+    timestampAnchors.unshift(...lists.tsa);
+  }
   if (timestampAnchors.length && !anchors.length && !allowedList.length) throw new ConfigError("--tsa needs --trust or --allowed: a timestamp only matters once the signer is trusted");
   if (!anchors.length && !allowedList.length) return { verifier: new C2paVerifier(remoteManifests), trustPolicy: false, tsa: false };
   // Check each option on its own, so an error names the option that holds the bad file.
@@ -131,6 +148,7 @@ const TRUST_OPTIONS = {
   tsa: { type: "string", multiple: true },
   "remote-dir": { type: "string", multiple: true },
   "fetch-remote": { type: "boolean" },
+  "c2pa-trust": { type: "boolean" },
   json: { type: "boolean" },
   as: { type: "string" },
   "allow-private": { type: "boolean" },
@@ -622,6 +640,37 @@ async function cmdCompat(args: string[], io: Io): Promise<number> {
   return EXIT.ok;
 }
 
+async function cmdTrustLists(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { update: { type: "boolean" } } });
+  if (positionals.length > 1) return fail(io, "trust-lists takes at most one folder");
+  const lists = await c2paTrustLists({ refresh: values.update === true });
+  if (lists.stale) io.stderr(`Could not refresh the lists, so these are from ${lists.fetchedAt.toISOString().slice(0, 10)}: ${lists.stale}\n`);
+  if (lists.notSaved) io.stderr(`Downloaded the lists, but could not save them in the cache: ${lists.notSaved}\n`);
+  const when = lists.fetchedAt.toISOString().slice(0, 10);
+  io.stdout(`${lists.downloaded ? "Downloaded" : "Using"} the C2PA trust lists from ${when}, cached in ${lists.dir}:\n`);
+  for (const l of TRUST_LISTS) io.stdout(`  ${l.file.padEnd(24)} ${l.source}\n`);
+  if (!positionals[0]) {
+    io.stdout(`Use them with --c2pa-trust, for example: provenancepath inspect photo.jpg --c2pa-trust\n`);
+    return EXIT.ok;
+  }
+  const target = resolve(io.cwd, positionals[0]);
+  await mkdir(target, { recursive: true });
+  for (const l of TRUST_LISTS) await writeFile(resolve(target, l.file), lists.texts[l.file]!);
+  // Paths in a config are relative to the config file; these assume it sits in this folder.
+  // JSON quoting is valid YAML, so a folder name with spaces, "#" or ": " stays one value.
+  const rel = relative(io.cwd, target).split(sep).join("/") || ".";
+  const path = (f: string) => JSON.stringify(`${rel}/${f}`);
+  io.stdout(
+    `Copied them to ${target}. A provenancepath.yml in ${io.cwd} uses them with:\n` +
+      `trust:\n` +
+      `  anchors: [${path("C2PA-TRUST-LIST.pem")}, ${path("verify-anchors.pem")}]\n` +
+      `  allowedList: ${path("verify-allowed.pem")}\n` +
+      `  timestampAnchors: ${path("C2PA-TSA-TRUST-LIST.pem")}\n` +
+      `Paths in a config are relative to the config file. Run this again now and then: the lists change as the C2PA adds members.\n`,
+  );
+  return EXIT.ok;
+}
+
 async function cmdInit(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -641,7 +690,9 @@ async function cmdInit(args: string[], io: Io): Promise<number> {
   if (exists) return fail(io, `${target} already exists`);
   await writeFile(target, chosen.body);
   const edits = chosen.body.includes("# CHANGE:") ? ` Edit the lines marked CHANGE first.` : "";
-  io.stdout(`Wrote ${target} (${chosen.name} template).${edits}\nNext: ${chosen.next}\n`);
+  // Run through npx, the bare command is not on PATH, so the next step says npx too.
+  const next = process.env.npm_command === "exec" ? chosen.next.replace(/\bprovenancepath\b/g, `npx provenancepath@${TOOL.version}`) : chosen.next;
+  io.stdout(`Wrote ${target} (${chosen.name} template).${edits}\nNext: ${next}\n`);
   return EXIT.ok;
 }
 
@@ -744,6 +795,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return await cmdInit(rest, io);
       case "compat":
         return await cmdCompat(rest, io);
+      case "trust-lists":
+        return await cmdTrustLists(rest, io);
       case "fingerprint":
         return await cmdFingerprint(rest, io);
       case "index":
@@ -774,6 +827,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     if (e instanceof ConfigError) return fail(io, e.message);
     if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     if (e instanceof UrlError) return fail(io, e.message);
+    if (e instanceof TrustListError) return fail(io, e.message);
     throw e;
   }
 }

@@ -11,6 +11,7 @@ version: 1
 
 const TRUST = `
 # Trust anchors for your real signers. When unset, the fixtures' TEST anchors are used.
+# For the official C2PA lists, run: provenancepath trust-lists trust (it prints the lines to put here)
 # trust:
 #   anchors: ./trust/anchors.pem
 #   # The C2PA TSA trust list keeps credentials valid after their signing certificate expires.
