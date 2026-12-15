@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes every package to npm when a maintainer pushes a version tag such as
-# v0.1.0-rc.2. Nothing else starts it. See docs/releasing.md.
+# v0.1.0. Nothing else starts it. See docs/releasing.md.
 #
 # Two jobs, so no npm credential is ever present while third-party code runs:
 #   build:   installs dependencies, tests and packs, with no secrets and no OIDC token.
