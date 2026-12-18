@@ -1,0 +1,26 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: imageproxy-resize
+    steps:
+      - name: imageproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8092/256x/{input_url_raw}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: imageproxy-no-op
+    steps:
+      - name: imageproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8092/x/{input_url_raw}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]

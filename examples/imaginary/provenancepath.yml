@@ -1,0 +1,39 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+    formats: [jpeg, png, webp]   # this image (1.2.4) answers 406 to AVIF
+pipelines:
+  - name: imaginary-resize
+    steps:
+      - name: imaginary
+        use: http
+        with:
+          url: "http://127.0.0.1:9001/resize?width=256&url={input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: imaginary-resize-keep-metadata
+    steps:
+      - name: imaginary
+        use: http
+        with:
+          url: "http://127.0.0.1:9001/resize?width=256&stripmeta=false&url={input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: imaginary-convert-webp
+    steps:
+      - name: imaginary
+        use: http
+        with:
+          url: "http://127.0.0.1:9001/convert?type=webp&url={input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true

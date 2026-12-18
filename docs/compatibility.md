@@ -55,6 +55,28 @@ Measured on real running services with the `http` step, on JPEG, PNG, WebP and A
 | Upload server (sharp 0.35.6) | store as uploaded | ✅ kept |
 | Upload server (sharp 0.35.6) | resize, with or without `keepMetadata()` | ➖ removed, AI label lost |
 
+## Image servers and CMSs, 2026-12-18
+
+Each started from a Docker image pinned by digest, on the same JPEG, PNG, WebP and AVIF fixtures (a service that refuses a format is noted). Each folder in [examples](../examples) has the setup, the config and the full results; CI runs them all against their baselines. The summary is in [Which image services keep Content Credentials](services.md).
+
+| Service | Request | Result |
+|---|---|---|
+| imgproxy 4.0.27 | resize, or no change asked for | ➖ removed in all 24 signed cases, AI label lost; with no change, PNG and lossless WebP come back pixel-identical (`stripped-lossless`) |
+| imgproxy 4.0.27 | the same with `strip_metadata` off (`sm:0`) | ➖ removed, the same as with it on |
+| imgproxy 4.0.27 | `skip_processing` (`skp:`) | ✅ kept, byte-identical |
+| imagor 1.10.8 | resize, or no change asked for | ➖ removed in all 24, AI label lost |
+| imagor 1.10.8 | `filters:raw()` | ✅ kept, byte-identical |
+| Imaginary 1.2.4 | resize (with or without `stripmeta=false`), convert to WebP | ➖ removed in all 18 (AVIF refused with 406) |
+| imageproxy (2021 image) | resize | ➖ removed in 18 of 24; kept in the 6 already smaller than the target, which it passes through |
+| imageproxy (2021 image) | no change asked for (`/x/`) | ✅ kept, byte-identical |
+| WordPress 7.2 (Imagick, ImageMagick 7.1.1) | the stored upload and the full size up to 2560 px | ✅ kept, byte-identical |
+| WordPress 7.2 | `medium` and `thumbnail` sizes, WebP or AVIF output, the `-scaled` copy of an image over 2560 px | ➖ removed, AI label lost, wherever WordPress made a new file (an upload already smaller than `medium` is served as is); the same with `image_strip_meta` off or the GD editor |
+| WordPress 7.2 | over 2560 px with `big_image_size_threshold` off | ✅ kept, byte-identical |
+| Ghost 6.84.2 (sharp 0.35.6) | the image posts embed, and every `size/` and `format/` URL | ➖ removed in all 18, AI label lost (AVIF uploads refused) |
+| Ghost 6.84.2 | the stored original (`_o`), or the served image with `imageOptimization__resize=false` | ✅ kept, byte-identical |
+| Directus 12.7.0 (sharp 0.35.5) | `/assets/<id>` with no query | ✅ kept, byte-identical |
+| Directus 12.7.0 | `width`, `format`, `quality` or a preset `key` | ➖ removed in all 24, AI label lost; no transform option keeps metadata |
+
 ## Real AI images through a lossless optimizer, 2026-12-12
 
 Real signed JPEGs from the [corpus](../corpus/corpus.json): Adobe Firefly, the Gemini app, Google's C2PA 2.2 samples and Bing Image Creator. jpegtran 2.1.5, ImageMagick 6.9.12 and sharp 0.35.6 on Ubuntu 24.04.
@@ -300,7 +322,7 @@ Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's
 - **Lossless and metadata-only tools are the dangerous ones.** ExifTool (setting one tag), `jpegtran -copy all -optimize` and OptiPNG keep the manifest while changing bytes it covers, so a validator reports the file as tampered even though nobody touched the picture. ProvenancePath compares decoded pixels to show that nothing in the picture changed. These tools are typical in optimization and CDN pipelines. Run them before signing, or remove the manifest and re-sign after them.
 - **ImageMagick 6 is worse than 7.** IM 6 copies the store unchanged into the re-encoded JPEG (it reads as tampered) and, for a store larger than 64 KB, re-cuts its segments without their JPEG XT headers so no engine can read it at all. IM 7.1.2 drops the store. Re-signed derivatives embed their parent's manifest, so large stores are normal in practice.
 - **Converting to AVIF or HEIC drops it, whatever the encoder.** Sign the converted file with the upload as its parent ingredient.
-- **Image CDNs and optimizers drop it too.** Next.js Image and Thumbor re-encode every image they serve, even when nothing about it changes. A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
+- **Image servers and CMSs drop it too.** Next.js Image, Thumbor, imgproxy, imagor, Imaginary, WordPress, Ghost and Directus re-encode every image they resize or convert, and most re-encode even when nothing about it changes; turning off their metadata stripping does not help. Only the original survives: the upload as stored, or a pass-through option (imgproxy `skip_processing`, imagor `filters:raw()`, imageproxy with no options). A site that shows AI-generated images through them shows them without the label. Serve such images unoptimized, or sign the optimized output with the original as its parent ingredient.
 - **Streaming packagers drop it, and signing the source does not help.** FFmpeg HLS and MP4Box DASH write no C2PA box. Sign the packaged stream segment by segment with the source as its parent ingredient (`c2patool -p`, see [examples/signed-stream](../examples/signed-stream)), and test it with a `package` step. Check that players and CDNs serve every signed segment, in order: the C2PA library does not.
 - **Audio tag editors break the credential they keep.** eyeD3, Mutagen, `metaflac` and MP3Gain change bytes the manifest's hash covers, and LAME copies the old manifest onto re-encoded audio. Edit tags before signing, and sign a re-encode or a cut as a new asset with the original as its parent ingredient.
 - **Video tools behave like image tools.** FFmpeg drops the credential even on a lossless remux; qt-faststart, MP4Box interleaving and ExifTool keep it but break it. Run fast start, interleaving and tag edits before signing, and sign a cut as a new asset with the original as its parent ingredient.

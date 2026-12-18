@@ -1,0 +1,63 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+    # Ghost refuses AVIF uploads (HTTP 415, "Please select a valid image"), so AVIF inputs are left out.
+    formats: [jpeg, png, webp]
+pipelines:
+  - name: ghost-original
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, original, "{input}", "{output}"]
+    expect:
+      - verdict: [verified]
+      - disclosureKept: true
+  - name: ghost-served
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, served, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: ghost-w600
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, w600, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: ghost-w160
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, w160, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: ghost-w160-webp
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, w160-webp, "{input}", "{output}"]
+          outputExt: webp
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: ghost-w160-avif
+    steps:
+      - name: ghost
+        use: command
+        with:
+          run: [node, ./upload.mjs, w160-avif, "{input}", "{output}"]
+          outputExt: avif
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true

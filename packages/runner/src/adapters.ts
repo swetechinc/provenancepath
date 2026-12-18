@@ -286,6 +286,20 @@ async function serveOnce(bytes: Uint8Array, mime: string, ext: string): Promise<
   };
 }
 
+/**
+ * Puts the served input's address into a service URL: {input_url} URL-encoded (a query
+ * parameter or a path segment), {input_url_raw} as is, for services that read the address
+ * from the rest of the path (willnorris/imageproxy, Cloudflare's /cdn-cgi/image/).
+ */
+export function withInputUrl(template: string, inputUrl: string): string {
+  const encoded = encodeURIComponent(inputUrl);
+  return template
+    .replaceAll("{input_url_raw}", inputUrl)
+    .replaceAll("%7Binput_url_raw%7D", inputUrl)
+    .replaceAll("{input_url}", encoded)
+    .replaceAll("%7Binput_url%7D", encoded);
+}
+
 function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapter {
   return {
     kind: "http",
@@ -296,7 +310,7 @@ function httpAdapter(opts: Extract<StepConfig, { use: "http" }>["with"]): Adapte
       // Headers compares names without regard to case, so a configured "Content-Type" is not sent twice.
       const headers = new Headers(opts.headers ?? {});
       const served = opts.serveInput ? await serveOnce(input.bytes, mime, EXT[input.format] ?? "bin") : undefined;
-      const url = served ? opts.url.replaceAll("{input_url}", encodeURIComponent(served.url)).replaceAll("%7Binput_url%7D", encodeURIComponent(served.url)) : opts.url;
+      const url = served ? withInputUrl(opts.url, served.url) : opts.url;
       try {
         if (served) {
           body = undefined;

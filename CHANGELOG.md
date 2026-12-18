@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Which image services keep Content Credentials** ([docs/services.md](docs/services.md)): imgproxy, imagor, Imaginary, imageproxy, WordPress, Ghost and Directus measured with signed fixtures, beside Next.js Image, Thumbor and the upload server. Every one drops the credential and the AI label from the images it resizes or converts, even with metadata stripping off; the report gives the original or pass-through setting that keeps it for each. Each has an example with a config, a baseline and its findings, and CI runs all seven against pinned container images on every pull request.
+- **`{input_url_raw}`** in an `http` step's URL puts the served input's address in as is, for services such as imageproxy that read it unencoded; `{input_url}` stays URL-encoded.
+
 ## 0.1.0 (first stable release)
 
 The first stable release: everything in 0.1.0-rc.2 below, plus checking real files against the official C2PA trust lists, starter configs for the common kinds of pipeline, and checking what a live URL serves. It is npm's `latest`, so the `@next` tag is no longer needed.
