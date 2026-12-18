@@ -16,7 +16,7 @@ What they get:
 - **No false tamper alarms**: a metadata rewrite or a lossless optimizer is told apart from a real edit, so an honest photo is not flagged.
 - **AI labels that survive**: a check that the "AI-generated" or "AI-edited" disclosure is still there after every step.
 - **A CI guard**: a baseline, so a library upgrade or a CDN setting that newly breaks credentials fails the pull request.
-- **Evidence before adopting a tool or service**: a measured [compatibility matrix](docs/compatibility.md), and `compat` to measure the tools on your own machine.
+- **Evidence before adopting a tool or service**: a measured [compatibility matrix](docs/compatibility.md), a [report on ten image services and CMSs](docs/services.md), and `compat` to measure the tools on your own machine.
 - **Local-first**: it runs on your machine or in CI; no media is uploaded anywhere.
 
 ## Install
@@ -78,7 +78,7 @@ npx provenancepath inspect photo.jpg --c2pa-trust
 
 1. **An AI image app keeps its "AI-generated" label through thumbnails and CDN.** Run your generated images through the steps that serve them and require `disclosureKept: true` and a `re-signed` or `verified` verdict at the end. Re-sign derivatives with the original as a parent ingredient, as [examples/resign](examples/resign/provenancepath.yml) does, and check the lineage is `verified`. See [Lineage and AI disclosure](#lineage-and-ai-disclosure).
 2. **A CMS or social app guards its upload pipeline in CI.** Point an `http` step at your upload endpoint, as [examples/upload-server](examples/upload-server) does, record today's results with `--update-baseline`, and add the [GitHub Action](#github-action). From then on a pull request fails only when a change breaks credentials in a new way. See [Adopt it on a pipeline that already loses credentials](#adopt-it-on-a-pipeline-that-already-loses-credentials).
-3. **Check an image service or CDN before you adopt it.** Test it with an `http` step, the way [examples/nextjs-image](examples/nextjs-image) and [examples/thumbor](examples/thumbor) test Next.js Image and Thumbor (both drop the credential and the AI label). Read the [compatibility matrix](docs/compatibility.md) for the common tools, run `provenancepath compat` on your own machine, and keep watching a service you don't control with `--strict-baseline`.
+3. **Check an image service or CDN before you adopt it.** Test it with an `http` step, the way [examples/nextjs-image](examples/nextjs-image) and [examples/thumbor](examples/thumbor) test Next.js Image and Thumbor (both drop the credential and the AI label). Read the [service report](docs/services.md) for ten common image servers and CMSs and the [compatibility matrix](docs/compatibility.md) for the common tools, run `provenancepath compat` on your own machine, and keep watching a service you don't control with `--strict-baseline`.
 4. **A newsroom finds out why a photo's credential now reads as tampered.** `diff` the file you received with the one you published:
 
    ```text
@@ -124,6 +124,7 @@ A Content Credential is cryptographically bound to the exact bytes of a file. Al
 | A segment inserted ahead of the manifest, pixels untouched | **Manifest kept, data hash no longer lines up: reads as tampered** |
 | Next.js 16 `next/image` optimizer, any format and Accept header | Credential removed, AI label lost ([example](examples/nextjs-image)) |
 | Thumbor 7, even with no resize | Credential removed, AI label lost ([example](examples/thumbor)) |
+| imgproxy, imagor, Imaginary, imageproxy, WordPress, Ghost, Directus: any resize or conversion | Credential removed, AI label lost, even with metadata stripping off; only originals and pass-through settings keep it ([report](docs/services.md)) |
 | Re-signed with the original as a parent ingredient | New valid credential that links to the original |
 
 The full [compatibility matrix](docs/compatibility.md) is measured in CI, and `provenancepath compat` measures it for the tools on your own machine.
@@ -204,7 +205,7 @@ Steps:
 | `sharp` | Resize, rotate, re-encode with sharp/libvips, optionally `keepMetadata` |
 | `imagemagick` | `magick` or `convert` with your arguments |
 | `command` | Any local tool; `{input}` and `{output}` become temp file paths. Runs without a shell. |
-| `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. For services that fetch images by URL (Next.js Image, Thumbor, imgproxy), `method: GET` with `serveInput: true` serves the input from a one-off local address and puts it where the url says `{input_url}`. Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
+| `http` | POSTs the file (raw or multipart) to your service and verifies what comes back. For services that fetch images by URL (Next.js Image, Thumbor, imgproxy), `method: GET` with `serveInput: true` serves the input from a one-off local address and puts it where the url says `{input_url}` (URL-encoded) or `{input_url_raw}` (as is, for services that read the address from the rest of the path, such as imageproxy). Needs `allowNetwork: true`; redirects are refused and query strings are kept out of reports. |
 | `simulate` | `strip` or `tamper-essence`, to see how a failure is reported |
 | `package` | Packages a video for streaming with FFmpeg HLS (`packager: ffmpeg-hls`), MP4Box DASH (`mp4box-dash`) or your own packager (`command`, with `run` and `playlist`), then reads the playlist back: the init segment and media segments, in order, are verified as the file a player decodes. It reports how many segments carry a C2PA box. |
 | `resign` | Signs the current output with an earlier asset (`parent: original` or a step name) as its parent ingredient, the fix most diagnoses recommend. Keeps the parent's IPTC digital source type unless `keepSourceType: false`. Uses `with.signer: { chain, key }`, or the fixtures' **test** signer when the inputs are fixtures. |
@@ -234,7 +235,7 @@ After every step ProvenancePath also records:
 The tests run on generated fixtures, but they are also checked against real files and real services:
 
 - **A pinned corpus of real signed files** ([corpus/corpus.json](corpus/corpus.json)): images from Adobe Firefly, the Gemini app, Google's C2PA 2.2 samples, Bing Image Creator and ChatGPT, a Nikon camera image, C2PA conformance samples with broken signatures, data and links, an MP4 and a HEIC. CI downloads them, checks their hashes and checks the result for each. This is how ProvenancePath learned that an expired signing certificate is a trust problem and not tampering, that a failed ingredient signature must be reported even when the active manifest is fine, that Bing labels its images as AI-generated only in free text, so tools that read the IPTC type miss it, and that Google's transcodes declare only `algorithmicallyEnhanced` on top of an AI-generated parent, so a reader of the active manifest alone calls an AI image an enhancement.
-- **Real services** ([examples](examples)): a Next.js app, Thumbor and a small upload server, each with a config and what we measured. All of them except a plain upload dropped the credential and the AI label, for test fixtures and for the real Bing and ChatGPT images. CI starts all three on every pull request and compares the results with a committed baseline, so a change in what they do is caught.
+- **Real services** ([examples](examples)): a Next.js app, Thumbor, a small upload server, the imgproxy, imagor, Imaginary and imageproxy image servers, and WordPress, Ghost and Directus, each with a config and what we measured. Every one of them drops the credential and the AI label from the images it resizes or converts; only originals and pass-through settings keep it. [Which image services keep Content Credentials](docs/services.md) sums it up with the setting for each. CI starts all ten on every pull request and compares the results with a committed baseline, so a change in what they do is caught.
 
 To verify real files you need real trust anchors. `--c2pa-trust` checks signers against the [C2PA trust list](https://github.com/c2pa-org/conformance-public/tree/main/trust-list), the interim lists that the Content Authenticity Initiative's Verify site uses for older files, and the C2PA time-stamp authority list. ProvenancePath downloads them from GitHub the first time (about 360 KB), keeps them in your cache folder (`PROVENANCEPATH_TRUST_DIR` moves it) and refreshes them after a week. When a refresh fails it uses the copy it has and says so.
 

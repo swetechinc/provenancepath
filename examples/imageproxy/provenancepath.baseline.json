@@ -1,0 +1,330 @@
+{
+  "schema": "provenancepath.baseline/v1",
+  "createdAt": "2026-12-18T05:54:14.836Z",
+  "cases": {
+    "imageproxy-no-op/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "imageproxy-no-op/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "imageproxy-no-op/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "imageproxy-no-op/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "imageproxy-no-op/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "imageproxy-no-op/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "imageproxy-no-op/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-no-op/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "imageproxy-no-op/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-no-op/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "imageproxy-resize/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-resize/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-resize/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-resize/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-resize/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "imageproxy-resize/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "imageproxy-resize/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "imageproxy-resize/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "imageproxy-resize/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-lossless",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "imageproxy-resize/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    },
+    "imageproxy-resize/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "imageproxy-resize/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "imageproxy-resize/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "imageproxy"
+    }
+  }
+}

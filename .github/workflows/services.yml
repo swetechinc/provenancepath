@@ -1,8 +1,9 @@
 name: Service examples
 
-# Runs the Next.js Image, Thumbor and upload-server examples against real
-# running services, and compares the results with each example's committed
-# baseline. Fails when a service breaks credentials differently than recorded,
+# Runs the service examples against real running services (Next.js Image,
+# Thumbor and the upload server in one job; image servers and CMSs started from
+# pinned Docker images in another) and compares the results with each example's
+# committed baseline. Fails when a service breaks credentials differently than recorded,
 # or stops breaking them (then the baseline and the example's README need
 # updating). The results are in the job summary.
 on:
@@ -59,4 +60,28 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: service-examples
+          path: out/services/
+
+  docker-services:
+    name: Image servers and CMSs (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the examples against their baselines
+        # Images are pinned by digest in the script.
+        run: scripts/service-examples.sh imgproxy imagor imaginary imageproxy directus ghost wordpress
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-service-examples
           path: out/services/

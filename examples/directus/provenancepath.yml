@@ -1,0 +1,61 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: directus-original
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, original, "{input}", "{output}"]
+    expect:
+      - verdict: [verified]
+      - disclosureKept: true
+  - name: directus-width-256
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, width-256, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: directus-webp
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, webp, "{input}", "{output}"]
+          outputExt: webp
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: directus-avif
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, avif, "{input}", "{output}"]
+          outputExt: avif
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: directus-quality-90
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, quality-90, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: directus-thumbnail
+    steps:
+      - name: directus
+        use: command
+        with:
+          run: [node, ./upload.mjs, thumbnail, "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true

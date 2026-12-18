@@ -1,0 +1,108 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  # What WordPress serves after a plain upload through the REST API (as the block
+  # editor uploads), with its default image editor (Imagick) and settings.
+  - name: wordpress-original
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, original, "{input}", "{output}"] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-full
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, full, "{input}", "{output}"] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-medium
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, medium, "{input}", "{output}"] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-thumbnail
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, thumbnail, "{input}", "{output}"] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+
+  # Settings that might keep the credential, switched per upload by
+  # mu-plugins/provenancepath-variants.php.
+  - name: wordpress-medium-keep-meta     # add_filter('image_strip_meta', '__return_false')
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, medium, "{input}", "{output}", --variant, keep-meta] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-medium-gd            # the GD editor instead of Imagick
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, medium, "{input}", "{output}", --variant, gd] }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-webp-conversion      # image_editor_output_format: sub-sizes saved as WebP
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, webp, "{input}", "{output}", --variant, webp], outputExt: webp }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: wordpress-avif-conversion      # image_editor_output_format: sub-sizes saved as AVIF
+    steps:
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, avif, "{input}", "{output}", --variant, avif], outputExt: avif }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+
+  # A large image: each fixture enlarged to 3000 px wide and signed again (with the
+  # fixture as its parent ingredient), so it is over big_image_size_threshold (2560 px)
+  # and WordPress makes a "-scaled" copy that it serves as the full size.
+  - name: large-original
+    steps:
+      - { name: enlarge, use: sharp, with: { resize: { width: 3000 } } }
+      - { name: sign, use: resign }
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, original, "{input}", "{output}"], timeoutMs: 300000 }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: large-full
+    steps:
+      - { name: enlarge, use: sharp, with: { resize: { width: 3000 } } }
+      - { name: sign, use: resign }
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, full, "{input}", "{output}"], timeoutMs: 300000 }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: large-full-no-big-threshold    # add_filter('big_image_size_threshold', '__return_false')
+    steps:
+      - { name: enlarge, use: sharp, with: { resize: { width: 3000 } } }
+      - { name: sign, use: resign }
+      - name: wordpress
+        use: command
+        with: { run: [node, upload.mjs, full, "{input}", "{output}", --variant, no-big-threshold], timeoutMs: 300000 }
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true

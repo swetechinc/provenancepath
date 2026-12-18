@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deriveVerdicts } from "@provenancepath/core";
 import { generateFixtures, type FixtureIndex } from "@provenancepath/fixtures";
-import { evaluateExpectations, observe, parseConfig, resolveInputs, run, type LoadedConfig } from "@provenancepath/runner";
+import { evaluateExpectations, observe, parseConfig, resolveInputs, run, withInputUrl, type LoadedConfig } from "@provenancepath/runner";
 import { C2paVerifier } from "@provenancepath/verifier-c2pa";
 
 let dir: string;
@@ -264,6 +264,15 @@ describe("http adapter", () => {
     expect(() => one({ url: `${base}/fetch?url={input_url}`, method: "GET" })).toThrow(/serveInput/);
     expect(() => one({ url: `${base}/fetch?url={input_url}`, serveInput: true, field: "file" })).toThrow(/cannot be used together/);
     expect(() => one({ url: `${base}/fetch?url={input_url}`, method: "GET", serveInput: true })).not.toThrow();
+    expect(() => one({ url: `${base}/256x/{input_url_raw}`, method: "GET", serveInput: true })).not.toThrow();
+  });
+
+  it("puts the input's address into the url encoded or as is", () => {
+    const at = "http://127.0.0.1:4567/abc/input.jpg";
+    expect(withInputUrl("http://s/img?url={input_url}&w=1", at)).toBe("http://s/img?url=http%3A%2F%2F127.0.0.1%3A4567%2Fabc%2Finput.jpg&w=1");
+    expect(withInputUrl("http://s/256x/{input_url_raw}", at)).toBe(`http://s/256x/${at}`);
+    expect(withInputUrl("http://s/256x/%7Binput_url_raw%7D", at)).toBe(`http://s/256x/${at}`);
+    expect(withInputUrl("http://s/%7Binput_url%7D", at)).toBe("http://s/http%3A%2F%2F127.0.0.1%3A4567%2Fabc%2Finput.jpg");
   });
 });
 

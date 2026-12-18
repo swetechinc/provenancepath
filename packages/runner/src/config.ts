@@ -113,14 +113,15 @@ const httpStep = z
     /**
      * Serve the input from a short-lived local server instead of uploading it,
      * for services that fetch images by URL (Next.js Image, imgproxy, Thumbor).
-     * {input_url} in `url` is replaced with the input's address, URL-encoded.
+     * {input_url} in `url` is replaced with the input's address, URL-encoded;
+     * {input_url_raw} with the address as is, for services that take it as the rest of the path.
      */
     serveInput: z.boolean().default(false),
     timeoutMs: z.number().int().positive().optional(),
   })
   .strict()
-  .refine((h) => !h.serveInput || h.url.includes("{input_url}") || h.url.includes("%7Binput_url%7D"), {
-    message: "serveInput needs {input_url} in the url, where the service should fetch the image from",
+  .refine((h) => !h.serveInput || /\{input_url(_raw)?\}|%7Binput_url(_raw)?%7D/.test(h.url), {
+    message: "serveInput needs {input_url} (or {input_url_raw}) in the url, where the service should fetch the image from",
   })
   .refine((h) => h.serveInput || h.method !== "GET", { message: "a GET request sends no image; set serveInput: true so the service can fetch it" })
   .refine((h) => !(h.serveInput && h.field), { message: "serveInput and field cannot be used together" });

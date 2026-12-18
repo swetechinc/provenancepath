@@ -1,0 +1,57 @@
+version: 1
+allowNetwork: true
+inputs:
+  - fixtures: ./fixtures
+pipelines:
+  - name: imgproxy-resize
+    steps:
+      - name: imgproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8090/insecure/rs:fit:256:0/plain/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: imgproxy-no-op
+    steps:
+      - name: imgproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8090/insecure/plain/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+  - name: imgproxy-resize-keep-metadata
+    steps:
+      - name: imgproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8090/insecure/rs:fit:256:0/sm:0/plain/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: imgproxy-no-op-keep-metadata
+    steps:
+      - name: imgproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8090/insecure/sm:0/plain/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]
+  - name: imgproxy-skip-processing
+    steps:
+      - name: imgproxy
+        use: http
+        with:
+          url: "http://127.0.0.1:8090/insecure/skp:jpg:png:webp:avif/plain/{input_url}"
+          method: GET
+          serveInput: true
+    expect:
+      - verdict: [verified, re-signed]

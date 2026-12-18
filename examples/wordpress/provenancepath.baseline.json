@@ -1,0 +1,1926 @@
+{
+  "schema": "provenancepath.baseline/v1",
+  "createdAt": "2026-12-18T05:50:38.970Z",
+  "cases": {
+    "large-full-no-big-threshold/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/avif-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/jpeg-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/png-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full-no-big-threshold/webp-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-full/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-full/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "large-full/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "enlarge"
+    },
+    "large-original/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/avif-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/jpeg-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/png-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "large-original/webp-untrusted-signer": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-avif-conversion/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-avif-conversion/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-avif-conversion/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-avif-conversion/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-avif-conversion/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-avif-conversion/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-avif-conversion/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-full/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-full/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-full/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-full/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-full/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-full/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-full/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-full/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-full/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-full/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-medium-gd/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-gd/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-gd/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-gd/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-gd/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-gd/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-gd/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-gd/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-gd/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-gd/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-gd/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-keep-meta/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-keep-meta/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-keep-meta/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-keep-meta/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-keep-meta/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-keep-meta/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium-keep-meta/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium-keep-meta/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium-keep-meta/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium-keep-meta/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-medium/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-medium/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-medium/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-medium/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-original/avif-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/avif-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/avif-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/avif-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/avif-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-original/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-original/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-original/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-original/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-original/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-original/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "wordpress-original/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "wordpress-original/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-original/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "wordpress-thumbnail/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-thumbnail/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-thumbnail/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-thumbnail/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-thumbnail/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-thumbnail/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-thumbnail/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/avif-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/avif-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-webp-conversion/avif-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/avif-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-webp-conversion/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-webp-conversion/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    },
+    "wordpress-webp-conversion/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "wordpress-webp-conversion/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "wordpress-webp-conversion/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "wordpress"
+    }
+  }
+}
