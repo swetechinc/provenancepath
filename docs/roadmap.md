@@ -139,6 +139,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Adobe TrustMark wrappers and a measurement in [examples/trustmark](../examples/trustmark): what common image steps do to the watermark, and how often TrustMark reads one in unmarked images. Its models download from Adobe, so it runs only in CI, on pull requests that touch watermark code. First two runs: kept through 33 of 42 steps, read in 2 of 97 unmarked images.
 - Not done: a baseline for TrustMark; other watermarks; watermarks in video and audio.
 
+## Badge (in progress)
+
+- `@provenancepath/badge`: a React badge, details panel and media wrapper that show a file's Content Credential to visitors, from `inspect --json`. A summary module with no React (`toSummary`, `describe`) lets a server send a page only a few hundred bytes of JSON.
+- Six states, each worded and tested: signer on the trust list, signer unknown or not checked, changed after signing (which a harmless metadata rewrite causes too), expired certificate without a trusted timestamp, no credential ("This doesn't say how it was made."), and not checked. No state says "authentic", "real" or "safe".
+- The AI label from the IPTC digital source type, with where it came from: the latest manifest, an ingredient (Google's transcodes declare only `algorithmicallyEnhanced` on an AI-generated parent), or free text only. A changed file's panel still says what its credential declared, marked as no longer reliable.
+- Tested on the fixtures' real `inspect` output, on the corpus's expired Google and Nikon files, rendered on the server and driven in a DOM. [examples/badge](../examples/badge) builds a page with every state.
+- Not done: an expired-certificate fixture (the C2PA engine refuses to sign with an expired certificate, so the test uses the corpus and a fixture's output with the engine's expired codes), translations, and a visual check in real browsers.
+
 ## Later
 
-A runtime gateway, a React badge and viewer, hosted monitoring.
+A runtime gateway, hosted monitoring.

@@ -380,6 +380,21 @@ When a credential builds on earlier ones, `inspect` and the HTML report show its
 
 Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `html` (one self-contained file with no scripts). Exit code 0 when everything passes, 1 when a check fails or a step errors, 2 for bad usage or config. When the config names no trust anchors and the inputs are fixtures, the fixtures' **test** anchors are used and every report says so.
 
+## Show Content Credentials on your site
+
+[`@provenancepath/badge`](packages/badge) is a React badge and details panel for the credential a file carries: who signed it, whether it says it was made with AI (including a label only an ingredient carries), its history, and whether the credential checks out. Check the file on the server with `inspect --json`, keep the small summary, and render it:
+
+```tsx
+import { toSummary } from "@provenancepath/badge/summary"; // no React: runs on the server
+import { CredentialMedia } from "@provenancepath/badge";
+import "@provenancepath/badge/styles.css";
+
+// [result] = JSON.parse(output of: provenancepath inspect photo.jpg --c2pa-trust --json)
+<CredentialMedia src="/photo.jpg" alt="Harbour at dawn" summary={toSummary(result)} />
+```
+
+It has a separate state for a trusted signer, an unknown signer, a file changed after signing (which a harmless rewrite can cause too), an expired certificate, and no credential, which reads "No Content Credentials found. This doesn't say how it was made." and never "not AI". React 18 or 19, no other runtime dependencies, server-rendered, keyboard and screen-reader friendly. [examples/badge](examples/badge) builds a page with every state.
+
 ## Packages
 
 | Package | Purpose |
@@ -392,6 +407,7 @@ Reports: `terminal`, `json`, `junit`, `markdown` (for CI job summaries) and `htm
 | [`@provenancepath/runner`](packages/runner) | Config schema, step adapters, pipeline runner, expectations |
 | [`@provenancepath/reporters`](packages/reporters) | Terminal, JSON, JUnit XML, Markdown and HTML reports |
 | [`@provenancepath/cli`](packages/cli) | The `provenancepath` command |
+| [`@provenancepath/badge`](packages/badge) | A React badge and details panel that show a file's Content Credential |
 | [`provenancepath`](packages/provenancepath) | Installs the `provenancepath` command (`npx provenancepath`); the only package with a command |
 
 ## Quick look
