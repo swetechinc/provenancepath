@@ -4,7 +4,7 @@ Part of [ProvenancePath](https://github.com/swetechinc/provenancepath), an open-
 
 C2PA soft bindings, so a manifest can be found again after a pipeline strips it:
 
-- **ISCC fingerprints** (`io.iscc.v0`, [IEP-0020](https://ieps.iscc.codes/iep-0020/)): the Image-Code, Data-Code and Instance-Code of ISO 24138, in TypeScript. They match the reference implementation (`iscc-core` and `iscc-sdk`) bit for bit, Pillow's image normalisation included, on the test images in the repository.
+- **ISCC fingerprints** (`io.iscc.v0`, [IEP-0020](https://ieps.iscc.codes/iep-0020/)): the Image-Code, Audio-Code, Video-Code, Data-Code and Instance-Code of ISO 24138, in TypeScript. They match the reference implementation (`iscc-core` and `iscc-sdk`) bit for bit, Pillow's image normalisation included, on the test images, audio and video in the repository. The Audio-Code and Video-Code need `fpcalc` (Chromaprint) and FFmpeg on the machine, as `iscc-sdk` does (or `PROVENANCEPATH_FPCALC` and `PROVENANCEPATH_FFMPEG`); without them a file gets only its Data-Code and Instance-Code, and `contentNote` says why.
 - **The `c2pa.soft-binding` assertion**: make one for a file before signing, and read the bindings back from a manifest.
 - **A manifest index**: manifest stores on disk, looked up by soft binding (IEP-0020 similarity for ISCC, exact values for watermarks).
 - **A test server** for the C2PA Soft Binding Resolution API (`/matches/byBinding`, `/matches/byContent`, `/manifests/{id}`, `/services/supportedAlgorithms`), to test a product's lookup code against known manifests.
