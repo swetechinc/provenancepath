@@ -14,12 +14,15 @@ import {
   encodeSeq,
   hashInstance,
   isFeaturelessImage,
+  softHashAudio,
   softHashData,
   softHashImage,
+  softHashVideo,
   unitToString,
   type IsccUnit,
   type SeqComparison,
 } from "./iscc.js";
+import { MediaToolError, chromaprint, mp7Signature, readMp7Signature, withTempFile, type MediaToolOptions } from "./media.js";
 import { normalizeImage } from "./normalize.js";
 
 export const ISCC_ALG = "io.iscc.v0";
@@ -28,7 +31,11 @@ const IEP_0020_URL = "https://ieps.iscc.codes/iep-0020/";
 
 /** The ISCC units of a file and the ISCC-SEQ made from them. */
 export interface Fingerprint {
-  /** Content-Code (images only, left out when featureless or undecodable), Data-Code and Instance-Code, in that order. */
+  /**
+   * Content-Code (an Image-Code for images, a Video-Code for video, an
+   * Audio-Code for audio; left out when it cannot be made), Data-Code and
+   * Instance-Code, in that order.
+   */
   units: IsccUnit[];
   /** The units as canonical "ISCC:" strings. */
   codes: string[];
@@ -39,19 +46,44 @@ export interface Fingerprint {
   /** Why there is no Image-Code, when the file is an image without one. */
   /** "undecodable": this machine has no decoder for the image, or it is past the pixel limit; "featureless": a blank image. */
   imageNote?: "featureless" | "undecodable";
+  /**
+   * Why there is no Audio-Code or Video-Code, when the file is audio or video
+   * without one. "undecodable": this machine could not read it (fpcalc or
+   * FFmpeg is missing, has no decoder for it, or timed out); "featureless":
+   * it was read but gave nothing to hash (too short, or no frames).
+   */
+  contentNote?: "featureless" | "undecodable";
+  /** What went wrong, when contentNote is set. */
+  contentDetail?: string;
+}
+
+export interface FingerprintOptions extends MediaToolOptions {
+  /** Leave out the Audio-Code and Video-Code, so no tool is run. */
+  skipMedia?: boolean;
 }
 
 const NOT_DECODABLE_HERE = /exceeds pixel limit|has not been built in|unsupported (codec|compression|image format)|no (suitable )?decoder|not a known file format|unsupported file format/i;
 const IMAGE_FORMATS = new Set(["jpeg", "png", "webp", "avif", "gif", "tiff", "heic", "svg"]);
+const VIDEO_FORMATS = new Set(["mp4", "mov"]);
+const AUDIO_FORMATS = new Set(["mp3", "wav", "flac", "m4a"]);
 
 /**
  * Computes the ISCC soft binding units of `bytes` with 256-bit bodies, as
  * iscc-sdk 0.9.7 does without its optional Meta-Code and Semantic-Code.
- * `format` decides whether an Image-Code is tried; pass "unknown" to try.
+ * `format` decides which Content-Code is tried: an Image-Code for images (pass
+ * "unknown" to try one), a Video-Code for MP4 and QuickTime (an Audio-Code
+ * when the file has no video), an Audio-Code for MP3, WAV, FLAC and M4A.
+ * Audio and video need fpcalc and FFmpeg; without them the file gets only its
+ * Data-Code and Instance-Code, and contentNote says why.
  */
-export async function fingerprint(bytes: Uint8Array, format: string = "unknown"): Promise<Fingerprint> {
+export async function fingerprint(bytes: Uint8Array, format: string = "unknown", options: FingerprintOptions = {}): Promise<Fingerprint> {
   const units: IsccUnit[] = [];
   let imageNote: Fingerprint["imageNote"];
+  let content: Awaited<ReturnType<typeof mediaContentUnit>> = {};
+  if (!options.skipMedia && (VIDEO_FORMATS.has(format) || AUDIO_FORMATS.has(format))) {
+    content = await mediaContentUnit(bytes, format, options);
+    if (content.unit) units.push(content.unit);
+  }
   if (IMAGE_FORMATS.has(format) || format === "unknown") {
     try {
       const image: IsccUnit = {
@@ -72,7 +104,43 @@ export async function fingerprint(bytes: Uint8Array, format: string = "unknown")
   units.push({ mainType: MainType.DATA, subType: 0, version: 0, bits: 256, body: softHashData(bytes) });
   units.push({ mainType: MainType.INSTANCE, subType: 0, version: 0, bits: 256, body: hashInstance(bytes) });
   const seq = encodeSeq(units);
-  return { units, codes: units.map(unitToString), seq, base64: Buffer.from(seq).toString("base64"), ...(imageNote ? { imageNote } : {}) };
+  return {
+    units,
+    codes: units.map(unitToString),
+    seq,
+    base64: Buffer.from(seq).toString("base64"),
+    ...(imageNote ? { imageNote } : {}),
+    ...(content.note ? { contentNote: content.note, contentDetail: content.detail } : {}),
+  };
+}
+
+/**
+ * The Video-Code or Audio-Code of a video or audio file. A tool that is
+ * missing, has no decoder or times out says nothing about the file, so that
+ * is "undecodable"; a file the tool rejects outright gets no unit and no note,
+ * like a corrupt image.
+ */
+async function mediaContentUnit(bytes: Uint8Array, format: string, options: MediaToolOptions): Promise<{ unit?: IsccUnit; note?: "featureless" | "undecodable"; detail?: string }> {
+  const unit = (subType: number, body: Uint8Array): IsccUnit => ({ mainType: MainType.CONTENT, subType, version: 0, bits: 256, body });
+  try {
+    return await withTempFile(bytes, format, async (path, dir) => {
+      if (VIDEO_FORMATS.has(format)) {
+        const sig = await mp7Signature(path, dir, options);
+        if (sig) {
+          const frames = readMp7Signature(sig);
+          if (!frames.length) return { note: "featureless", detail: "the video has no frames" };
+          return { unit: unit(ContentSubType.VIDEO, softHashVideo(frames.map((f) => f.vector))) };
+        }
+        // No video stream: an MP4 or QuickTime file with sound only is fingerprinted as audio.
+      }
+      const cv = await chromaprint(path, options);
+      if (!cv.length) return { note: "featureless", detail: "the audio is too short to fingerprint" };
+      return { unit: unit(ContentSubType.AUDIO, softHashAudio(cv)) };
+    });
+  } catch (e) {
+    if (e instanceof MediaToolError && e.unavailable) return { note: "undecodable", detail: e.message };
+    return {};
+  }
 }
 
 /**
@@ -162,13 +230,22 @@ export interface IsccMatch extends SeqComparison {
   matches: boolean;
   /** The Image-Code similarity alone, when both sides have one. */
   imageSimilarity?: number;
+  /** The best Content-Code similarity (image, audio or video), when both sides have one of the same kind. */
+  contentSimilarity?: number;
 }
 
 export function matchIscc(stored: Uint8Array | IsccUnit[], fp: Fingerprint, threshold = DEFAULT_THRESHOLD): IsccMatch {
   const units = stored instanceof Uint8Array ? decodeSeq(stored) : stored;
   const cmp = compareSeqs(units, fp.units);
   const image = cmp.pairs.find((p) => p.mainType === MainType.CONTENT && p.subType === ContentSubType.IMAGE);
-  return { ...cmp, threshold, matches: cmp.score >= threshold, ...(image ? { imageSimilarity: image.similarity } : {}) };
+  const content = cmp.pairs.filter((p) => p.mainType === MainType.CONTENT).map((p) => p.similarity);
+  return {
+    ...cmp,
+    threshold,
+    matches: cmp.score >= threshold,
+    ...(image ? { imageSimilarity: image.similarity } : {}),
+    ...(content.length ? { contentSimilarity: Math.max(...content) } : {}),
+  };
 }
 
 /** The check a verifier reports: how a file scores against a stored ISCC soft binding. */
@@ -181,5 +258,6 @@ export function softBindingCheck(stored: Uint8Array | IsccUnit[], fp: Fingerprin
     matches: m.matches,
     ...(m.imageSimilarity !== undefined ? { imageSimilarity: m.imageSimilarity } : {}),
     ...(fp.imageNote ? { imageNote: fp.imageNote } : {}),
+    ...(fp.contentNote ? { contentNote: fp.contentNote } : {}),
   };
 }

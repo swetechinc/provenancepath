@@ -16,6 +16,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { isTimed, sniffFormat } from "@provenancepath/core";
 import { ISCC_ALG, fingerprint } from "./binding.js";
 import { DEFAULT_THRESHOLD } from "./iscc.js";
 import type { ManifestIndex } from "./manifestIndex.js";
@@ -107,7 +108,9 @@ export function createResolutionServer(index: ManifestIndex, options: Resolution
       } catch (e) {
         return json(res, 413, { error: (e as Error).message });
       }
-      const fp = await fingerprint(body, type.startsWith("image/") ? "unknown" : "other");
+      // Images are tried whatever their bytes; audio and video by the format their bytes show.
+      const sniffed = sniffFormat(body);
+      const fp = await fingerprint(body, type.startsWith("image/") ? "unknown" : (type.startsWith("audio/") || type.startsWith("video/")) && isTimed(sniffed) ? sniffed : "other");
       return json(res, 200, { matches: index.matchFingerprint(fp, threshold, max).map(apiMatch) });
     }
 

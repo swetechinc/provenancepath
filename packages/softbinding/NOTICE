@@ -5,8 +5,13 @@ This package contains code ported from other projects, under these notices.
 
 ------------------------------------------------------------------------------
 iscc-core (https://github.com/iscc/iscc-core), Apache License 2.0.
-The ISCC algorithms, the Image-Code, Data-Code and Instance-Code, and the tables in
-src/constants.ts are ported from iscc-core 1.5.0.
+The ISCC algorithms, the Image-Code, Audio-Code, Video-Code, Data-Code and
+Instance-Code, and the tables in src/constants.ts are ported from iscc-core 1.5.0.
+
+------------------------------------------------------------------------------
+iscc-sdk (https://github.com/iscc/iscc-sdk), Apache License 2.0.
+The MPEG-7 video signature reader in src/media.ts is ported from iscc-sdk 0.9.7,
+and the audio and video feature extraction follows its fpcalc and FFmpeg calls.
 
 ------------------------------------------------------------------------------
 Fast discrete cosine transform (src/iscc.ts), as used by iscc-core, from

@@ -49,7 +49,7 @@ export interface CompatCell {
   verdict?: Verdict;
   detail?: string;
   /** For the soft-binding fixture: how the output scores against the input's ISCC soft binding, and whether a lookup would find the manifest. */
-  findable?: { score: number; matches: boolean; imageNote?: "undecodable" | "featureless" };
+  findable?: { score: number; matches: boolean; imageNote?: "undecodable" | "featureless"; contentNote?: "undecodable" | "featureless" };
 }
 
 export interface CompatReport {
@@ -354,7 +354,7 @@ export async function runCompat(options: CompatOptions = {}): Promise<CompatRepo
             format: c.input.format,
             fixture: c.input.fixtureCase ?? c.input.id,
             ...outcomeOf(c),
-            ...(sb ? { findable: { score: sb.score, matches: sb.matches, ...(sb.imageNote ? { imageNote: sb.imageNote } : {}) } } : {}),
+            ...(sb ? { findable: { score: sb.score, matches: sb.matches, ...(sb.imageNote ? { imageNote: sb.imageNote } : {}), ...(sb.contentNote ? { contentNote: sb.contentNote } : {}) } } : {}),
           });
         }
       }
@@ -400,7 +400,7 @@ const findText = (c: CompatCell | undefined, plain = false): string =>
     ? "·"
     : c.outcome === "error" || !c.findable
       ? (plain ? "error" : "❌ error")
-      : c.findable.imageNote === "undecodable" && !c.findable.matches
+      : (c.findable.imageNote === "undecodable" || c.findable.contentNote === "undecodable") && !c.findable.matches
         ? `${plain ? "not decoded here" : "❔ not decoded here"} (${c.findable.score})`
         : c.findable.matches ? `${plain ? "found" : "🔎 found"} (${c.findable.score})` : `${plain ? "NOT FOUND" : "✖ not found"} (${c.findable.score})`;
 
@@ -486,7 +486,7 @@ export function renderCompatMarkdown(r: CompatReport): string {
     }
     softLines.push(
       "",
-      `🔎 a lookup by fingerprint would still find the manifest, even where the tool removed it · ✖ it would not${soft.some((c) => c.findable?.imageNote === "undecodable") ? " · ❔ this machine could not decode the output's image, so only its bytes were compared" : ""}. The score is out of 100.`,
+      `🔎 a lookup by fingerprint would still find the manifest, even where the tool removed it · ✖ it would not${soft.some((c) => c.findable?.imageNote === "undecodable") ? " · ❔ this machine could not decode the output's image, so only its bytes were compared" : soft.some((c) => c.findable?.contentNote === "undecodable") ? " · ❔ this machine could not decode the output's audio or video (fpcalc or FFmpeg missing), so only its bytes were compared" : ""}. The score is out of 100.`,
     );
   }
   const missing = r.tools.filter((t) => !t.available).map((t) => t.name);

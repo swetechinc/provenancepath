@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Which image services keep Content Credentials** ([docs/services.md](docs/services.md)): imgproxy, imagor, Imaginary, imageproxy, WordPress, Ghost and Directus measured with signed fixtures, beside Next.js Image, Thumbor and the upload server. Every one drops the credential and the AI label from the images it resizes or converts, even with metadata stripping off; the report gives the original or pass-through setting that keeps it for each. Each has an example with a config, a baseline and its findings, and CI runs all seven against pinned container images on every pull request.
+- **Audio and video fingerprints**: `fingerprint`, `index`, `lookup`, the `resolver` and `findable` now give MP4, MOV, MP3, WAV, FLAC and M4A an ISCC Audio-Code or Video-Code, read with `fpcalc` and FFmpeg as `iscc-sdk` 0.9.7 does and checked bit for bit against it on committed test files, so a transcoded copy can be found again (a 128 kbit/s MP3 of a WAV scores 99, a smaller, lower-bitrate MP4 98). Without the tools a file gets only its Data-Code and Instance-Code, and the result says so.
 - **`{input_url_raw}`** in an `http` step's URL puts the served input's address in as is, for services such as imageproxy that read it unencoded; `{input_url}` stays URL-encoded.
 
 ## 0.1.0 (first stable release)

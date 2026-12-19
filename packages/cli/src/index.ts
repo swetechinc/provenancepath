@@ -47,6 +47,8 @@ Usage:
       Write a starter provenancepath.yml. Templates: ${TEMPLATES.map((t) => t.name).join(", ")} (default ${DEFAULT_TEMPLATE}).
   provenancepath fingerprint <file>... [--json]
       The file's ISCC (io.iscc.v0, IEP-0020): the soft binding a lookup service is asked with.
+      Audio and video get an Audio-Code or Video-Code when fpcalc and FFmpeg are installed
+      (or PROVENANCEPATH_FPCALC and PROVENANCEPATH_FFMPEG name them).
   provenancepath index <dir> <file>... [--no-compute] [--trust <anchors.pem>]...
       Add signed files' manifests to a manifest index in <dir>, under each soft binding they carry
       and an ISCC computed from the file (leave that out with --no-compute).
@@ -163,7 +165,16 @@ const SOURCE_TEXT: Record<NonNullable<RemoteManifestCheck["source"]>, string> = 
 
 /** One line on how a file scores against an ISCC soft binding. */
 function softBindingLine(c: SoftBindingCheck): string {
-  const note = c.imageNote === "undecodable" ? "; the image could not be decoded here, so only its bytes were compared" : c.imageNote === "featureless" ? "; the image is too flat to fingerprint" : "";
+  const note =
+    c.imageNote === "undecodable"
+      ? "; the image could not be decoded here, so only its bytes were compared"
+      : c.imageNote === "featureless"
+        ? "; the image is too flat to fingerprint"
+        : c.contentNote === "undecodable"
+          ? "; the audio or video could not be decoded here (it needs fpcalc and FFmpeg), so only its bytes were compared"
+          : c.contentNote === "featureless"
+            ? "; the audio or video is too short to fingerprint"
+            : "";
   return `${c.score} of 100 against the manifest's ISCC (threshold ${c.threshold}): a lookup ${c.matches ? "would" : "would not"} find this manifest${note}`;
 }
 
@@ -454,11 +465,20 @@ async function cmdFingerprint(args: string[], io: Io): Promise<number> {
   for (const p of positionals) {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
     const fp = await fingerprint(bytes, sniffFormat(bytes));
-    out.push({ file: p, alg: "io.iscc.v0", codes: fp.codes, value: fp.base64, ...(fp.imageNote ? { imageNote: fp.imageNote } : {}) });
+    out.push({
+      file: p,
+      alg: "io.iscc.v0",
+      codes: fp.codes,
+      value: fp.base64,
+      ...(fp.imageNote ? { imageNote: fp.imageNote } : {}),
+      ...(fp.contentNote ? { contentNote: fp.contentNote, contentDetail: fp.contentDetail } : {}),
+    });
     if (!values.json) {
       io.stdout(`${p}\n`);
       for (const c of fp.codes) io.stdout(`  ${c}\n`);
       if (fp.imageNote) io.stdout(`  note  no Image-Code: the image ${fp.imageNote === "undecodable" ? "could not be decoded here" : "is too flat to fingerprint"}\n`);
+      if (fp.contentNote)
+        io.stdout(`  note  no Audio-Code or Video-Code: ${fp.contentNote === "undecodable" ? "it could not be decoded here" : "nothing to fingerprint"} (${fp.contentDetail})\n`);
       io.stdout(`  value ${fp.base64}\n\n`);
     }
   }
