@@ -69,7 +69,9 @@ it("runs the release workflow's publish step as written, and npm takes each tarb
   const step = /- name: Publish\n(?:.*\n)*?\s+run: \|\n((?: {10}.*\n)+)/.exec(workflow)?.[1];
   expect(step).toBeDefined();
   const script = step!.replace(/^ {10}/gm, "");
-  const version = (JSON.parse(await readFile(join(root, "cli", "package.json"), "utf8")) as { version: string }).version;
+  // A version never published: newer npm refuses even a dry run over a version that is on the registry,
+  // so the packages' own version stops working here once it is released.
+  const version = "0.0.0-publish-test";
   const work = await mkdtemp(join(tmpdir(), "pp-publish-"));
   const real = spawnSync("bash", ["-c", "command -v npm"], { encoding: "utf8" }).stdout.trim();
   // Stand-in npm: nothing is published yet, and publish is a dry run of the real npm on the same argument.
