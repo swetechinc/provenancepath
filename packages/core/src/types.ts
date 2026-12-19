@@ -165,11 +165,14 @@ export interface RecoveredManifest {
   /**
    * Where the score comes from: "binding" (this file's fingerprint against the
    * manifest's own io.iscc.v0 binding), "index" (a local index) or "service"
-   * (what the resolution service said, unchecked).
+   * (what the resolution service said, unchecked); "watermark" when the
+   * watermark decoded from this file equals one the manifest records.
    */
-  scoreFrom?: "binding" | "index" | "service";
+  scoreFrom?: "binding" | "index" | "service" | "watermark";
   /** Where it was found: "index" for a local manifest index, or the resolution service's URL. */
   from: string;
+  /** How it was found: by the file's fingerprint, by the watermark decoded from it, or both. */
+  foundBy?: Array<"fingerprint" | "watermark">;
   /**
    * The manifest checked against this file as a detached manifest. A file
    * that was changed no longer matches the manifest's hard binding, so
@@ -200,6 +203,41 @@ export interface RecoveryResult {
   candidates: RecoveredManifest[];
   /** Sources that could not be asked, and why. */
   problems: Array<{ source: string; detail: string }>;
+  /** What the watermark decoder read from the file, when one was used. */
+  watermark?: WatermarkReading;
+}
+
+/**
+ * What a watermark decoder (an outside command, such as a TrustMark wrapper)
+ * read from a file. `value` is written the way a manifest records it in its
+ * c2pa.soft-binding assertion: the text, or base64 for bytes.
+ */
+export interface WatermarkReading {
+  /** The soft binding algorithm, such as com.adobe.trustmark.Q. */
+  alg: string;
+  found: boolean;
+  value?: string;
+  /** The decoder's own confidence, when it gives one. */
+  confidence?: number;
+}
+
+/**
+ * Whether a file still carries the watermark its input's manifest records:
+ * "kept" (it decodes to the same value), "lost" (no watermark found),
+ * "changed" (it decodes to another value or algorithm: another watermark, or a
+ * false positive), "not-checked" (no decoder, or it cannot read this one).
+ */
+export interface WatermarkCheck {
+  status: "kept" | "lost" | "changed" | "not-checked";
+  /** The recorded binding compared against. */
+  alg: string;
+  expected: string;
+  /** What the decoder read, when it ran. */
+  decoded?: WatermarkReading;
+  /** Why it was not checked. */
+  detail?: string;
+  /** The decoder failed (missing, timed out, bad output). */
+  error?: string;
 }
 
 export interface EngineInfo {

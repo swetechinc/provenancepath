@@ -7,3 +7,4 @@ export * from "./baseline.js";
 export * from "./compat.js";
 export * from "./pixels.js";
 export * from "./stream.js";
+export * from "./watermark.js";

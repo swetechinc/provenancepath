@@ -1,0 +1,7 @@
+# TrustMark and what it needs, for decode.py, encode.py and measure.py.
+# Install the CPU build of PyTorch first, so pip does not fetch the much larger CUDA build:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+#   pip install -r requirements.txt
+trustmark==0.9.2
+# 13 reads and writes AVIF and WebP.
+pillow==13.0.0

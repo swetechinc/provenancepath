@@ -1,5 +1,5 @@
 import { classifyDisclosure } from "@provenancepath/core";
-import type { Disclosure, Observation, Verdict } from "@provenancepath/core";
+import type { Disclosure, Observation, Verdict, WatermarkCheck } from "@provenancepath/core";
 import type { Expectation } from "./config.js";
 import type { ExpectationResult, StepRecord } from "./report.js";
 
@@ -15,6 +15,8 @@ export interface ExpectationContext {
   /** False when a step failed and the pipeline stopped early. */
   finished: boolean;
   stepNames: string[];
+  /** What the watermark decoder read from the input itself, when the pipeline checks watermarks. */
+  originalWatermark?: WatermarkCheck;
 }
 
 type Check = { status: "pass" | "fail" | "skipped"; message: string };
@@ -32,6 +34,7 @@ export function describeExpectation(e: Expectation): string {
   if (e.lineage) parts.push(`lineage is ${e.lineage.join(" or ")}`);
   if (e.findable) parts.push("its manifest can be found again by fingerprint");
   if (e.findable === false) parts.push("its manifest can no longer be found by fingerprint");
+  if (e.watermark) parts.push(`watermark is ${[e.watermark].flat().join(" or ")}`);
   const at = e.at === "final" ? "after the last step" : e.at === "each" ? "after every step" : `after "${e.at}"`;
   return `${parts.join(", ")} ${at}`;
 }
@@ -162,7 +165,28 @@ function checkStep(e: Expectation, rec: StepRecord, ctx: ExpectationContext): Ch
       );
     }
   }
+  if (e.watermark) checks.push(checkWatermarkExpectation([e.watermark].flat(), rec, ctx));
   return checks;
+}
+
+function checkWatermarkExpectation(want: string[], rec: StepRecord, ctx: ExpectationContext): Check {
+  const w = rec.watermark;
+  if (!w) return { status: "skipped", message: "the input's manifest records no watermark" };
+  if (w.error) return { status: "fail", message: `"${rec.step}": ${w.error}` };
+  const orig = ctx.originalWatermark;
+  // A step's result means little when the input itself does not decode to its recorded watermark.
+  const note = orig && orig.status !== "kept" && !orig.error && orig.status !== "not-checked" ? ` (the input itself reads as ${orig.status})` : "";
+  if (w.status === "not-checked" && !want.includes("not-checked")) return { status: "skipped", message: `"${rec.step}": watermark not checked, ${w.detail ?? "no decoder"}` };
+  const conf = w.decoded?.confidence !== undefined ? `, confidence ${w.decoded.confidence}` : "";
+  const what =
+    w.status === "kept"
+      ? `"${rec.step}" still decodes to the input's ${w.alg} watermark${conf}`
+      : w.status === "lost"
+        ? `"${rec.step}": no ${w.alg} watermark found; the input's manifest records ${w.expected}`
+        : w.status === "changed"
+          ? `"${rec.step}" decodes to ${w.decoded?.value} (${w.decoded?.alg}${conf}), not the input's ${w.expected}: another watermark, or a false positive`
+          : `"${rec.step}": watermark not checked, ${w.detail ?? "no decoder"}`;
+  return want.includes(w.status) ? { status: "pass", message: what + note } : { status: "fail", message: `${what}${note}; expected ${want.join(" or ")}` };
 }
 
 function combine(checks: Check[]): Check {

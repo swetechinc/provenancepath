@@ -137,7 +137,7 @@ A verifier that only says "valid", "invalid" or "missing" cannot tell these apar
 - **Step diagnosis.** For each step it names the cause (`stripped-container-only`, `stripped-lossless`, `stripped-and-edited`, `stripped-and-reencoded`, `carried-container-rewritten`, `carried-lossless`, `carried-edited`, `carried-reencoded`, `re-signed`, `replaced`, ...) with a concrete remediation. It compares the coded image data and the decoded pixels, so it can tell a metadata rewrite from a lossless re-compression from a real re-encode. A `causeNot` list that names `carried-reencoded` or `stripped-and-reencoded` also rules out its lossless kind, and the same goes for the `-edited` kinds (a video trimmed, retimed, rotated or given a dropped or added track without re-encoding), so configs written before those causes existed keep catching them.
 - **Multi-axis results.** Presence, integrity, trust and lineage are recorded separately. Verdicts (`verified`, `untrusted`, `missing`, `stripped`, `broken`, `re-signed`, `unsupported`) are derived by explicit rules. A missing credential is never treated as evidence that content is human-made.
 - **Fixture factory.** Generates a license-clean matrix of signed test media with a throwaway test CA: AI-generated, AI-edited and captured content, untrusted signers, tampered and stripped files, re-signed derivatives, and stores larger than one JPEG segment. Every file comes with its expected result.
-- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifests are read from a local folder; fetching them over the network is off by default, and when turned on it goes only over HTTPS, to public addresses and the hosts you list. A soft binding lookup sends a fingerprint, never the file.
+- **Local-first.** Runs on your machine or in CI. No media leaves it. Remote manifests are read from a local folder; fetching them over the network is off by default, and when turned on it goes only over HTTPS, to public addresses and the hosts you list. A soft binding lookup sends a fingerprint (or a decoded watermark's value), never the file.
 
 ## Test a pipeline
 
@@ -317,6 +317,28 @@ In a pipeline, `findable: true` expects every step's output to still be found by
 
 The fingerprint is ISCC (ISO 24138, the `io.iscc.v0` algorithm C2PA lists), implemented in TypeScript and checked bit for bit against the reference `iscc-core` and `iscc-sdk`. `compat` measures every installed tool against it: every image operation in the [matrix](docs/compatibility.md#found-again-by-fingerprint-2026-12-13) keeps the picture findable, scoring 88 to 100 against a threshold of 80.
 
+**Watermarks.** ProvenancePath carries no watermark model. It runs one you give it as a plug-in: a command, run without a shell, that reads (or, for test files, embeds) a watermark and prints one JSON line. [examples/trustmark](examples/trustmark) wraps Adobe's TrustMark.
+
+```yaml
+watermark:                     # in provenancepath.yml; commands run in the config's folder
+  decode: [python3, decode.py, "{input}"]              # prints {"alg": "com.adobe.trustmark.Q", "found": true, "value": "2*0110…"}
+  encode: [python3, encode.py, "{input}", "{output}"]  # prints {"alg": "…", "value": "…"}; {value} passes one in
+  timeoutMs: 120000
+pipelines:
+  - name: thumbnail
+    steps: [{ name: resize, use: sharp, with: { resize: { width: 160 } } }]
+    expect:
+      - id: watermark-survives
+        watermark: kept        # kept, lost, changed or not-checked
+```
+
+```sh
+provenancepath fixtures fx --cases watermark --watermark-encoder "python3 encode.py"   # marked before signing
+provenancepath lookup thumbnail.jpg --index ./manifests --watermark-decoder "python3 decode.py"
+```
+
+The decoder's last line of output is `{"alg", "found", "value", "confidence"?}`, with the value written as the manifest records it (text, or base64 for bytes); the encoder's is `{"alg", "value"}`. A missing command, a timeout or other output is an error, not a missing watermark. `watermark` checks decode each step's output and compare it with the watermark the input's manifest records: `changed` means it decoded to another value, which with TrustMark can be a false positive. Inputs that record no watermark are skipped, and without a decoder the check is skipped (or passes, if it lists `not-checked`). `lookup` with a decoder also looks the manifest up by the watermark, in the index and with each service's `byBinding`, says which way found each manifest, and counts one found by watermark only when the manifest itself records the same watermark. `index` already files a manifest under every soft binding it records, watermarks included.
+
 ### Adopt it on a pipeline that already loses credentials
 
 ```sh
@@ -417,7 +439,7 @@ To try the CLI from a checkout: `pnpm build && node packages/cli/dist/bin.js --h
 - Streams: the `package` step reads fragmented MP4 (CMAF) output from HLS or DASH, one rendition at a time, from the packager's local output directory. When video and audio are separate renditions, it reads the video and compares only the video. MPEG-TS segments, encrypted streams, live playlists and files outside the output directory (symlinks included) are refused with a reason. ProvenancePath does not sign streams. Streams signed segment by segment are checked against their Merkle tree (`c2pa.hash.bmff` v2 and v3 with `merkle` maps, tested with `c2patool` 0.29.1 for HLS and DASH); fixed and variable block sizes inside one segment are refused with a reason.
 - Audio: MP3, WAV, FLAC and M4A are tested end to end, with fixtures (`fixtures --formats mp3,wav,flac,m4a`) and audio tools in the tool matrix (FFmpeg, SoX, LAME, id3v2, eyeD3, Mutagen, MP3Gain, the FLAC tools, MP4Box, ExifTool). The audio is hashed apart from its tags (MPEG frames, the PCM data in 10 ms blocks, FLAC frames, M4A samples), so a tag edit, a cut without re-encoding and a re-encode read differently. A WAV cut is recognised when it starts on a 10 ms boundary, and the last part-block of a cut is not compared, so a change in its final 10 ms goes unseen. Cuts are named for audio up to about two and a half hours of WAV or seven hours of MP3 or M4A; longer files read a cut as a change. Ogg, Opus and AIFF are not covered: the C2PA engine used here does not sign them.
 - Remote manifests are checked only when you give a folder that holds them or turn on fetching; otherwise they read as `remote`, unverified. `simulate: strip` removes embedded stores, not the XMP link, so on a file with a remote manifest it changes nothing. A manifest fetched by the C2PA engine itself (the library's older `remoteManifestFetch: true` option) skips the address checks above; use `remoteManifests.fetch` instead.
-- Soft bindings: ISCC fingerprints are computed and matched here. Watermarks such as TrustMark are matched by the value a manifest records, but ProvenancePath does not embed or decode them, so it cannot measure whether one survives a step. HEIC output is not decoded on every machine; where it is not, its fingerprint is compared on bytes alone and the report says "not decoded here". The `resolver` command is a test server with an optional bearer token, not a production service; real resolution services use OAuth 2.0.
+- Soft bindings: ISCC fingerprints are computed and matched here. Watermarks are embedded and decoded only by a plug-in you give it; ProvenancePath trusts its output as far as the JSON contract goes, and a decoder can report a watermark that is not there. This repository measures TrustMark only in CI, because its models download from Adobe's server; what it measures (survival per step and false positives on unmarked images) comes with that run, and there is no baseline yet. HEIC output is not decoded on every machine; where it is not, its fingerprint is compared on bytes alone and the report says "not decoded here". The `resolver` command is a test server with an optional bearer token, not a production service; real resolution services use OAuth 2.0.
 - ProvenancePath tests and explains. It does not sign production content or manage production keys.
 - It produces engineering evidence. It does not certify compliance with any law, including California's AI Transparency Act; have counsel review how you use its output.
 
