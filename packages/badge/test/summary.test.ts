@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe as group, expect, it } from "vitest";
 import { main } from "@provenancepath/cli";
 import { generateFixtures, signDerived } from "@provenancepath/fixtures";
-import { type CredentialSummary, type InspectEntry, describe, describeAi, formatDate, toSummary } from "../src/summary.js";
+import { type CredentialSummary, type InspectEntry, actionLabel, describe, describeAi, formatDate, relationshipLabel, sourceTypeLabel, toSummary } from "../src/summary.js";
 
 let dir: string;
 const IPTC = "http://cv.iptc.org/newscodes/digitalsourcetype/";
@@ -208,6 +208,46 @@ group("toSummary on inspect --json", () => {
     expect(s.warnings).toEqual(['The history stops at "gone": that earlier credential is not included in this file.']);
     expect(() => toSummary([])).toThrow(/one inspect result/);
     expect(toSummary({ error: "fetch failed" })).toMatchObject({ state: "unchecked", uncheckedReason: "error" });
+  });
+
+  it("manifest text that names a built-in property is just text", () => {
+    expect(relationshipLabel("constructor")).toBe("Ingredient");
+    expect(relationshipLabel("__proto__")).toBe("Ingredient");
+    expect(actionLabel("toString")).toBe("ToString");
+    expect(sourceTypeLabel("hasOwnProperty")).toBe("hasOwnProperty");
+    const v = {
+      engine: { name: "x", version: "0" },
+      format: "png" as const,
+      assetSha256: "0",
+      presence: "embedded" as const,
+      integrity: "valid" as const,
+      trust: "trusted" as const,
+      manifestLabels: ["m", "p"],
+      codes: { success: [], informational: [], failure: [] },
+      activeManifest: {
+        label: "m",
+        actions: [{ action: "toString" }],
+        ingredients: [{ title: "parent", relationship: "constructor", activeManifest: "p", failures: ["constructor"] }],
+      },
+      manifests: [{ label: "p", actions: [{ action: "valueOf" }], ingredients: [] }],
+    };
+    const s = toSummary([{ verification: v as never }]);
+    expect(allText(s)).not.toMatch(/function|\[object/);
+  });
+
+  it("a file that could not be read is unchecked, not a file without a credential", () => {
+    const v = {
+      engine: { name: "x", version: "0" },
+      format: "jpeg" as const,
+      assetSha256: "0",
+      presence: "none" as const,
+      integrity: "not-applicable" as const,
+      trust: "unknown" as const,
+      manifestLabels: [],
+      codes: { success: [], informational: [], failure: [] },
+      error: "the JPEG ends inside a segment",
+    };
+    expect(toSummary([{ verification: v as never }])).toMatchObject({ state: "unchecked", uncheckedReason: "error" });
   });
 
   it("never says authentic, real, verified human or safe, in any state", async () => {

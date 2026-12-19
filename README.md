@@ -393,7 +393,7 @@ import "@provenancepath/badge/styles.css";
 <CredentialMedia src="/photo.jpg" alt="Harbour at dawn" summary={toSummary(result)} />
 ```
 
-It has a separate state for a trusted signer, an unknown signer, a file changed after signing (which a harmless rewrite can cause too), an expired certificate, and no credential, which reads "No Content Credentials found. This doesn't say how it was made." and never "not AI". React 18 or 19, no other runtime dependencies, server-rendered, keyboard and screen-reader friendly. [examples/badge](examples/badge) builds a page with every state.
+It has a separate state for a trusted signer, an unknown signer, a file changed after signing (which a harmless rewrite can cause too), an expired certificate, and no credential, which reads "No Content Credentials found. This doesn't say how it was made." and never "not AI". React 18 or 19 as a peer dependency, server-rendered, keyboard and screen-reader friendly. [examples/badge](examples/badge) builds a page with every state.
 
 ## Packages
 

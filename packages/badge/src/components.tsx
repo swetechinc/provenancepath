@@ -87,7 +87,7 @@ export function CredentialPanel({ summary, id, headingLevel = 3, formatDate = de
   if (hasCredential) {
     if (summary.signer?.name) facts.push(["Signed by", summary.signer.name]);
     if (summary.signer?.issuer) facts.push(["Certificate from", summary.signer.issuer]);
-    if (summary.issued) facts.push(["Signed on", <time dateTime={summary.issued}>{formatDate(summary.issued)}</time>]);
+    if (summary.issued) facts.push([summary.timestamp === "trusted" ? "Signed on" : "Signed on, as the signer states", <time dateTime={summary.issued}>{formatDate(summary.issued)}</time>]);
     if (summary.app) facts.push(["Made with", summary.app]);
     if (summary.title) facts.push(["Title", summary.title]);
   }
@@ -180,8 +180,8 @@ export function CredentialPanel({ summary, id, headingLevel = 3, formatDate = de
         <section className="ppb-section ppb-warnings" aria-labelledby={`${base}-warnings`}>
           <H2 id={`${base}-warnings`}>Notes</H2>
           <ul>
-            {summary.warnings.map((w) => (
-              <li key={w}>{w}</li>
+            {summary.warnings.map((w, i) => (
+              <li key={i}>{w}</li>
             ))}
           </ul>
         </section>
@@ -210,7 +210,7 @@ export interface CredentialBadgeProps {
 export function CredentialBadge({ summary, hideWhenNone = false, defaultOpen = false, headingLevel, formatDate, className }: CredentialBadgeProps) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = `${useId()}-panel`;
-  const root = useRef<HTMLSpanElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const focusPanel = useRef(false);
@@ -248,7 +248,7 @@ export function CredentialBadge({ summary, hideWhenNone = false, defaultOpen = f
   if (hideWhenNone && summary.state === "none") return null;
   const text = describe(summary);
   return (
-    <span ref={root} className={cx("ppb", className)} data-state={summary.state}>
+    <div ref={root} className={cx("ppb", className)} data-state={summary.state}>
       <button
         ref={button}
         type="button"
@@ -274,7 +274,7 @@ export function CredentialBadge({ summary, hideWhenNone = false, defaultOpen = f
         {...(headingLevel ? { headingLevel } : {})}
         {...(formatDate ? { formatDate } : {})}
       />
-    </span>
+    </div>
   );
 }
 

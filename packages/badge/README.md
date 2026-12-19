@@ -61,11 +61,11 @@ A missing credential never reads as "not AI", and no state says "authentic", "re
 
 ## Components
 
-- `<CredentialBadge summary hideWhenNone? defaultOpen? headingLevel? formatDate? className? />`: a pill with a real `<button>` (`aria-expanded`, `aria-controls`) that opens the panel. Focus moves into the panel when it opens; Escape, its Close button or a click outside closes it and returns focus. The panel is in the server-rendered HTML, `hidden` until opened.
+- `<CredentialBadge summary hideWhenNone? defaultOpen? headingLevel? formatDate? className? />`: a pill with a real `<button>` (`aria-expanded`, `aria-controls`) that opens the panel. Focus moves into the panel when it opens; Escape or its Close button closes it and returns focus to the badge; a click outside closes it. The panel is in the server-rendered HTML, `hidden` until opened.
 - `<CredentialPanel summary id? headingLevel? formatDate? onClose? hidden? className? panelRef? />`: the details: state, how it was made, signer, certificate issuer, date, app, what was done, ingredients, history and notes.
 - `<CredentialMedia summary src? alt? kind? badge?>{children?}</CredentialMedia>`: an `<img>`, `<video>` or `<audio>` (or your own element) with the badge over its corner.
 
-React 18 or 19 is a peer dependency; there are no other runtime dependencies. Nothing touches `window` at import, so it renders on the server, and ids come from `useId`, so it hydrates. Dates render the same on server and client (`2026-02-10 19:19 UTC`); pass `formatDate` to change them.
+React 18 or 19 is a peer dependency. The only other dependency is `@provenancepath/core`, for its types, which has no dependencies of its own. Nothing touches `window` at import, so it renders on the server, and ids come from `useId`, so it hydrates. Dates render the same on server and client (`2026-02-10 19:19 UTC`); pass `formatDate` to change them.
 
 ## Styling
 

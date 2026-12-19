@@ -83,7 +83,7 @@ describe("CredentialPanel", () => {
     expect(text).toMatch(/earlier version of the file \(an ingredient\)\. The latest change declares only "Enhanced by software"/);
     expect(text).toMatch(/Signed by Example News/);
     expect(text).toMatch(/Certificate from Example CA/);
-    expect(text).toMatch(/Signed on 2026-02-10 19:19 UTC/);
+    expect(text).toMatch(/Signed on, as the signer states 2026-02-10 19:19 UTC/);
     expect(text).toMatch(/Made with Example Camera\/1\.0/);
     expect(text).toMatch(/What was done Re-encoded with Example Encoder/);
     expect(text).toMatch(/Made from original\.png \(earlier version, with its own Content Credentials\)/);
@@ -120,7 +120,7 @@ describe("CredentialPanel", () => {
 
 describe("CredentialMedia", () => {
   it("wraps an image, video or audio with the badge", () => {
-    expect(renderToStaticMarkup(h(CredentialMedia, { summary: verified, src: "/a.jpg", alt: "A cat" }))).toMatch(/<figure class="ppb-media" data-kind="image"><img src="\/a\.jpg" alt="A cat"\/><span class="ppb ppb-media-badge"/);
+    expect(renderToStaticMarkup(h(CredentialMedia, { summary: verified, src: "/a.jpg", alt: "A cat" }))).toMatch(/<figure class="ppb-media" data-kind="image"><img src="\/a\.jpg" alt="A cat"\/><div class="ppb ppb-media-badge"/);
     expect(renderToStaticMarkup(h(CredentialMedia, { summary: verified, src: "/a.mp4", kind: "video" }))).toMatch(/<video src="\/a\.mp4" controls="">/);
     expect(renderToStaticMarkup(h(CredentialMedia, { summary: none, src: "/a.mp3", kind: "audio" }))).toMatch(/data-kind="audio"><audio src="\/a\.mp3" controls="">/);
     expect(renderToStaticMarkup(h(CredentialMedia, { summary: none }, h("canvas")))).toMatch(/<figure[^>]*><canvas><\/canvas>/);
