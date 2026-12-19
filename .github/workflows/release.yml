@@ -80,7 +80,7 @@ jobs:
       - name: Publish
         env:
           # npm tries trusted publishing (OIDC) first and uses this token only when the package
-          # has no trusted publisher set up on npmjs.com. Once all nine have one, delete the
+          # has no trusted publisher set up on npmjs.com. Once all ten have one, delete the
           # NPM_TOKEN secret; this then resolves to empty and only trusted publishing is left.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -91,7 +91,7 @@ jobs:
           case "$TAG" in *-*) dist=next ;; *) dist=latest ;; esac
           version="${TAG#v}"
           # Dependencies first, so no published package points at one that isn't there yet.
-          for name in core forensics softbinding verifier-c2pa fixtures runner reporters cli ""; do
+          for name in core forensics softbinding verifier-c2pa fixtures runner reporters cli badge ""; do
             if [ -n "$name" ]; then pkg="@provenancepath/$name"; file="provenancepath-$name-$version.tgz"; else pkg=provenancepath; file="provenancepath-$version.tgz"; fi
             # A re-run after a partial failure skips what already went out.
             if npm view "$pkg@$version" version >/dev/null 2>&1; then echo "$pkg@$version is already published"; continue; fi

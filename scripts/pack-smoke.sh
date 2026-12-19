@@ -84,4 +84,15 @@ install_only "$work/sb" @provenancepath/softbinding
 (cd "$work/sb" && node --input-type=module -e 'const m = await import("@provenancepath/softbinding"); const fp = await m.fingerprint(new Uint8Array(4096).fill(7)); if (fp.codes.length !== 2) process.exit(1)')
 install_only "$work/core" @provenancepath/core
 (cd "$work/core" && node --input-type=module -e 'const m = await import("@provenancepath/core"); if (typeof m.diagnose !== "function") process.exit(1)')
+# The badge: the summary subpath needs no React; the components render with the React that npm installs as its peer.
+install_only "$work/badge" @provenancepath/badge
+(cd "$work/badge" && npm install --no-audit --no-fund "react-dom@$(node -p 'require("react/package.json").version')" >/dev/null && node --input-type=module -e '
+const { toSummary, describe } = await import("@provenancepath/badge/summary");
+const s = toSummary({ verification: { presence: "none", integrity: "not-applicable", trust: "not-applicable", format: "jpeg", manifestLabels: [], codes: { success: [], informational: [], failure: [] } } });
+if (!describe(s).detail.startsWith("No Content Credentials found. This doesn'"'"'t say how it was made.")) process.exit(1);
+const { createElement } = await import("react");
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { CredentialBadge } = await import("@provenancepath/badge");
+if (!renderToStaticMarkup(createElement(CredentialBadge, { summary: s })).includes("aria-expanded=\"false\"")) process.exit(1);
+' && test -s node_modules/@provenancepath/badge/styles.css)
 echo "pack and install: ok"

@@ -99,7 +99,7 @@ it("runs the release workflow's publish step as written, and npm takes each tarb
   });
   expect(run.status, run.stderr + run.stdout).toBe(0);
   const log = (await readFile(join(work, "log"), "utf8")).trim().split("\n");
-  expect(log).toHaveLength(9);
+  expect(log).toHaveLength((await readdir(root)).length);
   for (const line of log) expect(line).toMatch(/^publish \.\//);
   expect(run.stdout + run.stderr).not.toMatch(/git/);
 }, 180_000);
