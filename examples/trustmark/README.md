@@ -13,7 +13,7 @@ It prints a markdown summary and writes `out/trustmark/` (`report.json`, `report
 
 ## Results
 
-First measured in CI on 2026-12-19: the watermark survived 33 of 42 steps, and was lost on every 90° turn and on some small resizes and conversions; TrustMark read a watermark in 2 of 97 unmarked images. The table and what it means are in [docs/compatibility.md](../../docs/compatibility.md#found-again-by-watermark-adobe-trustmark-2026-12-19).
+First measured in CI on 2026-12-19, in two runs: the watermark survived 33 of 42 steps each time, and was lost on every 90° turn and on some small resizes and conversions; once, a 96 px JPEG thumbnail decoded to a different value. TrustMark read a watermark in 2 of 97 unmarked images. The table and what it means are in [docs/compatibility.md](../../docs/compatibility.md#found-again-by-watermark-adobe-trustmark-2026-12-19).
 
 TrustMark's models download from Adobe's server on first use, so this repository measures it in CI: the TrustMark job in the [Compatibility matrix workflow](../../.github/workflows/compat.yml) runs on pull requests that touch watermark code, and on demand. The summary is in the job log and the job summary, and the files are in the `trustmark` artifact.
 

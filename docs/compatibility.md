@@ -304,17 +304,17 @@ The image fixtures signed with an ISCC soft binding (`io.iscc.v0`, fingerprinted
 
 ## Found again by watermark: Adobe TrustMark, 2026-12-19
 
-The JPEG, PNG and WebP fixtures (320 px wide), marked with [TrustMark](https://github.com/adobe/trustmark) 0.9.2, variant Q, before signing, through one step each in [examples/trustmark](../examples/trustmark). TrustMark then decoded each output and was compared with the value the original manifest records. Measured in CI, because TrustMark's models download from Adobe's server; one run on GitHub's `ubuntu-latest`.
+The JPEG, PNG and WebP fixtures (320 px wide), marked with [TrustMark](https://github.com/adobe/trustmark) 0.9.2, variant Q, before signing, through one step each in [examples/trustmark](../examples/trustmark). TrustMark then decoded each output and was compared with the value the original manifest records. Measured in CI, because TrustMark's models download from Adobe's server: two runs on GitHub's `ubuntu-latest`, each with new fixtures and new watermark values. Where the runs differed, the cell gives both.
 
 | Pipeline | JPEG | PNG | WebP |
 |---|---|---|---|
 | Byte copy (control) | ✅ kept | ✅ kept | ✅ kept |
 | Credential stripped | ✅ kept | ✅ kept | ✅ kept |
 | sharp re-encode | ✅ kept | ✅ kept | ✅ kept |
-| sharp to JPEG at quality 50 | ✅ kept | ✅ kept | ✅ kept |
+| sharp to JPEG at quality 50 | ✅ kept / ❌ lost | ✅ kept | ✅ kept |
 | sharp resize to 160 px | ✅ kept | ✅ kept | ❌ lost |
-| sharp thumbnail at 96 px | ❌ lost | ✅ kept | ❌ lost |
-| sharp to WebP at quality 80 | ✅ kept | ❌ lost | ✅ kept |
+| sharp thumbnail at 96 px | ❌ lost / ⚠️ changed | ✅ kept | ❌ lost |
+| sharp to WebP at quality 80 | ✅ kept | ❌ lost / ✅ kept | ✅ kept |
 | sharp to AVIF at quality 50 | ✅ kept | ✅ kept | ✅ kept |
 | sharp to PNG | ✅ kept | ✅ kept | ✅ kept |
 | sharp square crop, 240 px | ✅ kept | ✅ kept | ✅ kept |
@@ -323,10 +323,10 @@ The JPEG, PNG and WebP fixtures (320 px wide), marked with [TrustMark](https://g
 | ImageMagick resize 50% | ✅ kept | ✅ kept | ❌ lost |
 | ImageMagick JPEG at quality 75 | ✅ kept | ✅ kept | ✅ kept |
 
-- **The watermark survived 33 of the 42 steps,** including every step that only strips the credential or re-encodes at the same size, JPEG at quality 50, and conversion to AVIF and PNG. A platform that keeps its manifests can find a stripped copy's manifest by its watermark.
-- **It was lost on a 90° turn every time, and on some smaller copies:** halving these 320 px images lost it on WebP, and a 96 px thumbnail lost it on JPEG and WebP. Larger images may hold up better; these fixtures are small.
-- **TrustMark read a watermark in 2 of 97 unmarked images** (2.1 %), both synthetic AVIF fixtures with no watermark. A decoded watermark is a lead: `lookup` counts it only when a manifest records that same value, and then checks that manifest against the file. No value was ever read as another file's watermark (`changed`) in this run.
-- **The sample is small:** three synthetic images per step, one run, one variant. The ISCC fingerprint above is the other way back to a manifest, and the two can be recorded side by side.
+- **The watermark survived 33 of the 42 steps in each run,** including every step that only strips the credential or re-encodes at the same size, and conversion to AVIF and PNG. JPEG at quality 50 lost it once. A platform that keeps its manifests can find a stripped copy's manifest by its watermark.
+- **It was lost on a 90° turn every time, and on some smaller copies:** halving these 320 px images lost it on WebP, and a 96 px thumbnail lost it on WebP, and on JPEG once. Which cases fail changes from run to run. Larger images may hold up better; these fixtures are small.
+- **TrustMark read a watermark that isn't there in 2 of 97 unmarked images** (2.1 %) in each run, synthetic AVIF fixtures. Once, a 96 px JPEG thumbnail decoded to a different value than the one embedded (`changed`). So a decoded watermark is a lead: `lookup` counts it only when a manifest records that same value, and then checks that manifest against the file.
+- **The sample is small:** three synthetic images per step, two runs, one variant. The ISCC fingerprint above is the other way back to a manifest, and the two can be recorded side by side.
 
 ## Timestamps on real AI images, 2026-12-12
 

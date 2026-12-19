@@ -136,7 +136,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - A watermark plug-in: an outside command that decodes a watermark (and embeds one, for test files), run without a shell, with a timeout, and checked against a small JSON contract. Set in `provenancepath.yml` (`watermark:`) or with `--watermark-decoder` and `--watermark-encoder`.
 - `lookup` decodes the watermark and looks the manifest up by it, in the index and at resolution services, beside the fingerprint; it says which way found each manifest, and counts one only when the manifest records the same watermark.
 - A `watermark` expectation (`kept`, `lost`, `changed` or `not-checked`), and a `watermark` fixture case marked by the encoder before signing.
-- Adobe TrustMark wrappers and a measurement in [examples/trustmark](../examples/trustmark): what common image steps do to the watermark, and how often TrustMark reads one in unmarked images. Its models download from Adobe, so it runs only in CI, on pull requests that touch watermark code. First run: kept through 33 of 42 steps, read in 2 of 97 unmarked images.
+- Adobe TrustMark wrappers and a measurement in [examples/trustmark](../examples/trustmark): what common image steps do to the watermark, and how often TrustMark reads one in unmarked images. Its models download from Adobe, so it runs only in CI, on pull requests that touch watermark code. First two runs: kept through 33 of 42 steps, read in 2 of 97 unmarked images.
 - Not done: a baseline for TrustMark; other watermarks; watermarks in video and audio.
 
 ## Later
