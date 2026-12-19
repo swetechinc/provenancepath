@@ -1,14 +1,16 @@
 /**
- * ISCC v0 (ISO 24138) in plain TypeScript: the Image-Code, Data-Code and
- * Instance-Code units, their headers, and the ISCC-SEQ that C2PA uses as the
- * value of an `io.iscc.v0` soft binding (IEP-0020).
+ * ISCC v0 (ISO 24138) in plain TypeScript: the Image-Code, Audio-Code,
+ * Video-Code, Data-Code and Instance-Code units, their headers, and the
+ * ISCC-SEQ that C2PA uses as the value of an `io.iscc.v0` soft binding
+ * (IEP-0020).
  *
  * The algorithms follow iscc-core 1.5.0 step by step and are checked against
  * its conformance vectors in the tests. Image normalization (decoding, border
- * trim, grayscale, 32 x 32 resize) lives in normalize.ts.
+ * trim, grayscale, 32 x 32 resize) lives in normalize.ts; audio and video
+ * features (Chromaprint, MPEG-7 frame signatures) come from media.ts.
  */
 import { blake3 } from "@noble/hashes/blake3.js";
-import { CDC_GEAR, MPA, MPB } from "./constants.js";
+import { CDC_GEAR, MPA, MPB, WTA_VIDEO_ID_PERMUTATIONS } from "./constants.js";
 
 export const MainType = { META: 0, SEMANTIC: 1, CONTENT: 2, DATA: 3, INSTANCE: 4, ISCC: 5 } as const;
 export const ContentSubType = { TEXT: 0, IMAGE: 1, AUDIO: 2, VIDEO: 3, MIXED: 4 } as const;
@@ -84,6 +86,91 @@ export function softHashImage(pixels: ArrayLike<number>, bits = 256): Uint8Array
     if (out.length >= bits) break;
   }
   return bitsToBytes(out.slice(0, bits));
+}
+
+// ---------------------------------------------------------------------------
+// Audio-Code and Video-Code soft hashes
+
+/**
+ * Similarity hash of equal-length digests (iscc_core.simhash.alg_simhash): a
+ * bit is set when at least half of the digests have it set.
+ */
+export function simhash(digests: readonly Uint8Array[]): Uint8Array {
+  if (!digests.length) throw new Error("simhash needs at least one digest");
+  const nBytes = digests[0]!.length;
+  const counts = new Array<number>(nBytes * 8).fill(0);
+  for (const d of digests) {
+    if (d.length !== nBytes) throw new Error("simhash digests must have the same length");
+    for (let i = 0; i < nBytes * 8; i++) counts[i]! += (d[i >> 3]! >> (7 - (i & 7))) & 1;
+  }
+  const min = digests.length / 2;
+  return bitsToBytes(counts.map((c) => (c >= min ? 1 : 0)));
+}
+
+/** A signed 32-bit integer as 4 big-endian bytes (int.to_bytes(4, "big", signed=True)). */
+function int32Bytes(v: number): Uint8Array {
+  if (!Number.isInteger(v) || v < -(2 ** 31) || v >= 2 ** 31) throw new Error(`Chromaprint value ${v} is not a signed 32-bit integer`);
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setInt32(0, v);
+  return out;
+}
+
+/** Splits `items` into `n` parts in order, the first ones one longer when it does not divide evenly (more_itertools.divide). */
+function divide<T>(n: number, items: readonly T[]): T[][] {
+  const q = Math.floor(items.length / n);
+  const r = items.length % n;
+  const parts: T[][] = [];
+  let start = 0;
+  for (let i = 0; i < n; i++) {
+    const end = start + q + (i < r ? 1 : 0);
+    parts.push(items.slice(start, end));
+    start = end;
+  }
+  return parts;
+}
+
+/**
+ * The Audio-Code body for a Chromaprint vector of signed 32-bit integers, as
+ * `fpcalc -raw -signed` prints it (iscc_core.code_content_audio.soft_hash_audio_v0):
+ * a simhash of the whole vector, of each quarter in order, then of each third
+ * of the sorted vector, 32 bits each. An empty vector gives 256 zero bits
+ * whatever `bits` asks for, as in iscc-core; the unit encoding cuts them.
+ */
+export function softHashAudio(cv: readonly number[], bits = 256): Uint8Array {
+  if (bits < 64 || bits > 256 || bits % 32 !== 0) throw new Error("Audio-Code length must be a multiple of 32 from 64 to 256 bits");
+  if (!cv.length) return new Uint8Array(32);
+  const part = (vs: readonly number[]) => (vs.length ? simhash(vs.map(int32Bytes)) : new Uint8Array(4));
+  const parts = [part(cv)];
+  for (const q of divide(4, cv)) parts.push(part(q));
+  const sorted = [...cv].sort((a, b) => a - b);
+  for (const t of divide(3, sorted)) parts.push(part(t));
+  return concat(parts).subarray(0, bits / 8);
+}
+
+/**
+ * Winner-take-all hash of a 380-value vector (iscc_core.wtahash.alg_wtahash):
+ * one bit per index pair, set when the second value is the larger.
+ */
+export function wtaHash(vec: ArrayLike<number>, bits = 256): Uint8Array {
+  if (bits < 8 || bits > WTA_VIDEO_ID_PERMUTATIONS.length || bits % 8 !== 0) throw new Error("WTA hash length must be a multiple of 8 up to 256 bits");
+  const out: number[] = [];
+  for (const [a, b] of WTA_VIDEO_ID_PERMUTATIONS.slice(0, bits)) out.push(vec[b]! > vec[a]! ? 1 : 0);
+  return bitsToBytes(out);
+}
+
+/**
+ * The Video-Code body for MPEG-7 frame signatures, 380 values each
+ * (iscc_core.code_content_video.soft_hash_video_v0): the column sums of the
+ * distinct signatures, WTA-hashed.
+ */
+export function softHashVideo(frameSigs: readonly ArrayLike<number>[], bits = 256): Uint8Array {
+  if (!frameSigs.length) throw new Error("Video-Code needs at least one frame signature");
+  const unique = new Map<string, ArrayLike<number>>();
+  for (const sig of frameSigs) unique.set(Array.from(sig).join(","), sig);
+  const width = Math.min(...[...unique.values()].map((s) => s.length));
+  const sums = new Array<number>(width).fill(0);
+  for (const sig of unique.values()) for (let i = 0; i < width; i++) sums[i]! += sig[i]!;
+  return wtaHash(sums, bits);
 }
 
 // ---------------------------------------------------------------------------

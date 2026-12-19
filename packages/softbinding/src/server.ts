@@ -16,6 +16,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { isTimed, sniffFormat } from "@provenancepath/core";
 import { ISCC_ALG, fingerprint } from "./binding.js";
 import { DEFAULT_THRESHOLD } from "./iscc.js";
 import type { ManifestIndex } from "./manifestIndex.js";
@@ -32,6 +33,17 @@ export interface ResolutionServerOptions {
 }
 
 const MAX_RESULTS_CAP = 100;
+
+/** Time limit for FFmpeg or fpcalc on one uploaded file. */
+const MEDIA_UPLOAD_TIMEOUT_MS = 30_000;
+
+let mediaQueue: Promise<unknown> = Promise.resolve();
+/** Runs uploads' fingerprints one after another, so a burst of uploads cannot start many decoders at once. */
+function mediaSlot<T>(fn: () => Promise<T>): Promise<T> {
+  const next = mediaQueue.then(fn, fn);
+  mediaQueue = next.catch(() => undefined);
+  return next;
+}
 
 export function createResolutionServer(index: ManifestIndex, options: ResolutionServerOptions = {}): Server {
   const base = (options.basePath ?? "").replace(/\/+$/, "");
@@ -107,7 +119,11 @@ export function createResolutionServer(index: ManifestIndex, options: Resolution
       } catch (e) {
         return json(res, 413, { error: (e as Error).message });
       }
-      const fp = await fingerprint(body, type.startsWith("image/") ? "unknown" : "other");
+      // Images are tried whatever their bytes; audio and video by the format their bytes show.
+      const sniffed = sniffFormat(body);
+      const format = type.startsWith("image/") ? "unknown" : (type.startsWith("audio/") || type.startsWith("video/")) && isTimed(sniffed) ? sniffed : "other";
+      // Uploads are untrusted: audio and video run FFmpeg or fpcalc, so one at a time and briefly.
+      const fp = format !== "other" && isTimed(format) ? await mediaSlot(() => fingerprint(body, format, { timeoutMs: MEDIA_UPLOAD_TIMEOUT_MS })) : await fingerprint(body, format);
       return json(res, 200, { matches: index.matchFingerprint(fp, threshold, max).map(apiMatch) });
     }
 

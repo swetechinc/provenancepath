@@ -151,6 +151,13 @@ export interface SoftBindingCheck {
    * "featureless" when the image is too flat to fingerprint.
    */
   imageNote?: "undecodable" | "featureless";
+  /**
+   * Why the file's own audio or video was not compared: "undecodable" when
+   * this machine could not read it (fpcalc or FFmpeg missing, no decoder, or
+   * too slow), so only the byte-level codes were compared; "featureless" when
+   * it gave nothing to hash.
+   */
+  contentNote?: "undecodable" | "featureless";
 }
 
 /** One manifest a soft binding lookup found for a file. */

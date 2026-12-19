@@ -127,7 +127,7 @@ export async function recoverManifest(
     if (sbc && !local) {
       // The manifest's own fingerprint, scored here, outranks what the service claims.
       const own = { similarityScore: Math.max(0, sbc.score), scoreFrom: "binding" as const };
-      if (sbc.score < threshold && sbc.imageNote !== "undecodable") {
+      if (sbc.score < threshold && sbc.imageNote !== "undecodable" && sbc.contentNote !== "undecodable") {
         candidates.push({ manifestId: m.manifestId, ...own, from, result, ...judged, problem: judged.problem ?? `its own fingerprint scores ${Math.max(0, sbc.score)} against this file, below the threshold of ${threshold}` });
         return;
       }
