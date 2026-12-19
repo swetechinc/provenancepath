@@ -251,6 +251,13 @@ export async function queryResolver(
   return queryResolverByBinding(baseUrl, ISCC_ALG, fp.base64, maxResults, options);
 }
 
+/** The URL without trailing slashes (a loop: a regular expression here is slow on a long run of them). */
+function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) end--;
+  return url.slice(0, end);
+}
+
 /**
  * Asks one service for manifests by a soft binding (GET /matches/byBinding):
  * a fingerprint in base64, or a watermark's value as its manifest records it.
@@ -262,7 +269,7 @@ export async function queryResolverByBinding(
   maxResults: number,
   options: ResolverOptions,
 ): Promise<{ ok: true; matches: ResolverMatch[] } | { ok: false; detail: string }> {
-  const base = baseUrl.replace(/\/+$/, "");
+  const base = trimTrailingSlashes(baseUrl);
   const q = new URLSearchParams({ alg, value, maxResults: String(maxResults) });
   const res = await guardedRequest(`${base}/matches/byBinding?${q}`, { ...options, maxBytes: Math.min(options.maxBytes ?? 1 << 20, 1 << 20) }, {
     accept: "application/json",
@@ -302,7 +309,7 @@ async function fetchResolverManifest(endpoint: string, service: string, manifest
   } catch {
     return "the match names an endpoint that is not a valid URL";
   }
-  const url = `${endpoint.replace(/\/+$/, "")}/manifests/${encodeURIComponent(manifestId)}?returnActiveManifest=false`;
+  const url = `${trimTrailingSlashes(endpoint)}/manifests/${encodeURIComponent(manifestId)}?returnActiveManifest=false`;
   // An endpoint the service names elsewhere is the service's choice, not the user's: it gets
   // no token, and no leave to reach private addresses.
   const res = await guardedRequest(url, sameOrigin ? options : { ...options, allowPrivateNetworks: false }, {

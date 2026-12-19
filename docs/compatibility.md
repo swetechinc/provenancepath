@@ -302,6 +302,32 @@ The image fixtures signed with an ISCC soft binding (`io.iscc.v0`, fingerprinted
 - **HEIC was not decoded here.** sharp on this machine cannot read HEIC, so only the bytes were compared (score about 50). It is a limit of the machine, not of the fingerprint; the report marks it "not decoded here", not "not found".
 - **A match is a lead, not proof.** A similar picture scores high too. `lookup` checks the manifest it finds and says whether its hash matches the file; after any of these re-encodes it does not.
 
+## Found again by watermark: Adobe TrustMark, 2026-12-19
+
+The JPEG, PNG and WebP fixtures (320 px wide), marked with [TrustMark](https://github.com/adobe/trustmark) 0.9.2, variant Q, before signing, through one step each in [examples/trustmark](../examples/trustmark). TrustMark then decoded each output and was compared with the value the original manifest records. Measured in CI, because TrustMark's models download from Adobe's server; one run on GitHub's `ubuntu-latest`.
+
+| Pipeline | JPEG | PNG | WebP |
+|---|---|---|---|
+| Byte copy (control) | ✅ kept | ✅ kept | ✅ kept |
+| Credential stripped | ✅ kept | ✅ kept | ✅ kept |
+| sharp re-encode | ✅ kept | ✅ kept | ✅ kept |
+| sharp to JPEG at quality 50 | ✅ kept | ✅ kept | ✅ kept |
+| sharp resize to 160 px | ✅ kept | ✅ kept | ❌ lost |
+| sharp thumbnail at 96 px | ❌ lost | ✅ kept | ❌ lost |
+| sharp to WebP at quality 80 | ✅ kept | ❌ lost | ✅ kept |
+| sharp to AVIF at quality 50 | ✅ kept | ✅ kept | ✅ kept |
+| sharp to PNG | ✅ kept | ✅ kept | ✅ kept |
+| sharp square crop, 240 px | ✅ kept | ✅ kept | ✅ kept |
+| sharp rotate 90° | ❌ lost | ❌ lost | ❌ lost |
+| ImageMagick crop | ✅ kept | ✅ kept | ❌ lost |
+| ImageMagick resize 50% | ✅ kept | ✅ kept | ❌ lost |
+| ImageMagick JPEG at quality 75 | ✅ kept | ✅ kept | ✅ kept |
+
+- **The watermark survived 33 of the 42 steps,** including every step that only strips the credential or re-encodes at the same size, JPEG at quality 50, and conversion to AVIF and PNG. A platform that keeps its manifests can find a stripped copy's manifest by its watermark.
+- **It was lost on a 90° turn every time, and on some smaller copies:** halving these 320 px images lost it on WebP, and a 96 px thumbnail lost it on JPEG and WebP. Larger images may hold up better; these fixtures are small.
+- **TrustMark read a watermark in 2 of 97 unmarked images** (2.1 %), both synthetic AVIF fixtures with no watermark. A decoded watermark is a lead: `lookup` counts it only when a manifest records that same value, and then checks that manifest against the file. No value was ever read as another file's watermark (`changed`) in this run.
+- **The sample is small:** three synthetic images per step, one run, one variant. The ISCC fingerprint above is the other way back to a manifest, and the two can be recorded side by side.
+
 ## Timestamps on real AI images, 2026-12-12
 
 Measured with c2pa-node 0.12.3 against the C2PA trust list and the Verify site's interim lists, with and without the C2PA time-stamp authority (TSA) trust list. A claim version 2 credential outlives its signing certificate only when its timestamp is trusted. For claim version 1 credentials the engine accepts the timestamp without checking who issued it, whatever lists are loaded, so ProvenancePath reports those timestamps as `unchecked`.
