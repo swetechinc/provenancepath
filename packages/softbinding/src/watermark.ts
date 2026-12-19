@@ -169,13 +169,17 @@ export class WatermarkTool {
   }
 }
 
-/** Replaces placeholders in each argument; one that appears nowhere is appended, in the order given. */
+/**
+ * Replaces placeholders in each argument, all in one pass, so a value that
+ * holds "$&" or another placeholder's name is put in as it is. A placeholder
+ * that appears nowhere is appended, in the order given.
+ */
 function withPlaceholders(argv: string[], values: Record<string, string>): string[] {
-  let out = [...argv];
-  for (const [k, v] of Object.entries(values)) {
-    if (out.some((a) => a.includes(k))) out = out.map((a) => a.replaceAll(k, v));
-    else out.push(v);
-  }
+  const keys = Object.keys(values);
+  if (!keys.length) return [...argv];
+  const pattern = new RegExp(keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const out = argv.map((a) => a.replace(pattern, (m) => values[m] ?? m));
+  for (const k of keys) if (!argv.some((a) => a.includes(k))) out.push(values[k]!);
   return out;
 }
 
@@ -197,7 +201,7 @@ const goodValue = (v: unknown): v is string => typeof v === "string" && v.length
 /** Checks a decoder's last line against the contract. */
 export function parseReading(stdout: string, file = "decoder"): WatermarkReading {
   const doc = lastJson(stdout, file);
-  if (typeof doc.alg !== "string" || !doc.alg) throw new WatermarkError(`watermark decoder ${file} gave no alg`);
+  if (!goodValue(doc.alg)) throw new WatermarkError(`watermark decoder ${file} gave no alg, or one that is too long or holds control characters`);
   if (typeof doc.found !== "boolean") throw new WatermarkError(`watermark decoder ${file} gave no found: true or false`);
   if (doc.found && !goodValue(doc.value)) throw new WatermarkError(`watermark decoder ${file} found a watermark but gave no usable value`);
   if (doc.confidence !== undefined && (typeof doc.confidence !== "number" || !Number.isFinite(doc.confidence))) {
@@ -214,7 +218,7 @@ export function parseReading(stdout: string, file = "decoder"): WatermarkReading
 /** Checks an encoder's last line against the contract. */
 export function parseMark(stdout: string, file = "encoder"): WatermarkMark {
   const doc = lastJson(stdout, file);
-  if (typeof doc.alg !== "string" || !doc.alg) throw new WatermarkError(`watermark encoder ${file} gave no alg`);
+  if (!goodValue(doc.alg)) throw new WatermarkError(`watermark encoder ${file} gave no alg, or one that is too long or holds control characters`);
   if (!goodValue(doc.value)) throw new WatermarkError(`watermark encoder ${file} gave no usable value`);
   return { alg: doc.alg, value: doc.value };
 }

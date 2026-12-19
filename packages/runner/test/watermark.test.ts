@@ -66,6 +66,18 @@ describe("the plug-in contract", () => {
     expect(await new WatermarkTool({ decode: [node, FAKE, "decode"] }).decodeFile(join(dir, "marked.png"))).toMatchObject({ found: true, value: "hello" });
   });
 
+  it("puts a path in as it is, even one holding $& or another placeholder's name", async () => {
+    const odd = join(dir, "a$&b{output}c.png");
+    await sharp({ create: { width: 64, height: 48, channels: 3, background: "#996633" } }).png().toFile(odd);
+    const out = join(dir, "x$'y.png");
+    expect(await tool.encodeFile(odd, out, "odd")).toEqual({ alg: ALG, value: "odd" });
+    expect(await tool.decodeFile(out)).toMatchObject({ found: true, value: "odd" });
+  });
+
+  it("refuses an alg with control characters", () => {
+    expect(() => parseReading(JSON.stringify({ alg: "a\u001b[31m", found: false }))).toThrow(WatermarkError);
+  });
+
   it("says what went wrong: a missing command, bad output, a failure, a timeout", async () => {
     const png = join(dir, "marked.png");
     const err = (t: WatermarkTool) => t.decodeFile(png).then(() => "no error", (e: Error) => (e instanceof WatermarkError ? e.message : `not a WatermarkError: ${e.message}`));

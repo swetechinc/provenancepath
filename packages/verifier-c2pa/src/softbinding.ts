@@ -118,7 +118,9 @@ export async function recoverManifest(
       // Found again another way: say so on the candidate already checked, once that way checks out too.
       const prior = candidates.find((c) => c.manifestId === m.manifestId);
       if (!prior?.foundBy || prior.foundBy.includes(via)) return;
-      if (via === "fingerprint") prior.foundBy.push(via);
+      if (via === "fingerprint") {
+        if (m.similarityScore >= threshold) prior.foundBy.push(via);
+      }
       else if (wm && prior.result && recordsWatermark(prior.result, wm)) {
         prior.foundBy.push(via);
         // The watermark confirms what a low fingerprint score did not (a crop, say).

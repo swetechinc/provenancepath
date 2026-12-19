@@ -9,7 +9,7 @@ import { replaceBmffEssence, replaceWebpEssence, stripC2pa, tamperEssence, trimA
 import { signCreated, signDerived, signDetached, type SourceType } from "./sign.js";
 import { createTestCa, type TestCa } from "./testCa.js";
 import { createRequire } from "node:module";
-import { type WatermarkTool, fingerprint, isccSoftBindingAssertion, watermarkSoftBindingAssertion } from "@provenancepath/softbinding";
+import { type WatermarkTool, WatermarkError, fingerprint, isccSoftBindingAssertion, watermarkSoftBindingAssertion } from "@provenancepath/softbinding";
 
 const VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 
@@ -458,7 +458,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
         await writeFile(join(tmp, `input.${EXT[format]}`), base);
         mark = await options.watermark.encodeFile(join(tmp, `input.${EXT[format]}`), join(tmp, `output.${EXT[format]}`));
         marked = new Uint8Array(await readFile(join(tmp, `output.${EXT[format]}`)).catch(() => {
-          throw new Error(`the watermark encoder did not write its output for ${format}`);
+          throw new WatermarkError(`the watermark encoder did not write its output for ${format}`);
         }));
       } finally {
         await rm(tmp, { recursive: true, force: true });
