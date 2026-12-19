@@ -1,0 +1,68 @@
+{
+  "name": "@provenancepath/badge",
+  "version": "0.1.0",
+  "description": "A React badge and details panel that show the C2PA Content Credential a file carries, from the output of provenancepath inspect.",
+  "license": "Apache-2.0",
+  "author": "ProvenancePath contributors",
+  "homepage": "https://github.com/swetechinc/provenancepath#readme",
+  "bugs": {
+    "url": "https://github.com/swetechinc/provenancepath/issues"
+  },
+  "keywords": [
+    "c2pa",
+    "content-credentials",
+    "provenance",
+    "react",
+    "badge"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./summary": {
+      "types": "./dist/summary.d.ts",
+      "default": "./dist/summary.js"
+    },
+    "./styles.css": "./styles.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist",
+    "src",
+    "styles.css"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swetechinc/provenancepath.git",
+    "directory": "packages/badge"
+  },
+  "dependencies": {
+    "@provenancepath/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "devDependencies": {
+    "@provenancepath/cli": "workspace:*",
+    "@provenancepath/fixtures": "workspace:*",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "happy-dom": "21.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
