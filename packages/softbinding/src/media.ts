@@ -9,7 +9,7 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -45,10 +45,13 @@ async function run(file: string, args: string[], timeoutMs: number, cwd?: string
     const { stdout } = await execFileAsync(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, ...(cwd ? { cwd } : {}) });
     return stdout;
   } catch (e) {
-    const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean };
+    const err = e as NodeJS.ErrnoException & { stderr?: string; code?: string | number; killed?: boolean; signal?: string | null };
     if (err.code === "ENOENT") throw new MediaToolError(`command not found: ${file}`, true);
     const stderr = err.stderr ? String(err.stderr).trim().slice(0, 500) : "";
     if (err.killed) throw new MediaToolError(`${file} timed out after ${timeoutMs} ms`, true);
+    // Stopped from outside, or not allowed to run: says nothing about the file.
+    if (err.signal) throw new MediaToolError(`${file} was stopped by ${err.signal}`, true, stderr);
+    if (err.code === "EACCES") throw new MediaToolError(`${file} could not be run: permission denied`, true);
     const why = err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "wrote more than 64 MB" : `exited with ${err.code}`;
     throw new MediaToolError(`${file} ${why}${stderr ? `: ${stderr}` : ""}`, NO_DECODER.test(stderr), stderr);
   }
@@ -56,7 +59,8 @@ async function run(file: string, args: string[], timeoutMs: number, cwd?: string
 
 /** Runs `fn` with `bytes` in a temp file named input.<ext>, then removes the folder. */
 export async function withTempFile<T>(bytes: Uint8Array, ext: string, fn: (path: string, dir: string) => Promise<T>): Promise<T> {
-  const dir = await mkdtemp(join(tmpdir(), "provenancepath-"));
+  // Absolute, because FFmpeg runs inside this folder and a relative TMPDIR would no longer point at the file.
+  const dir = await mkdtemp(join(resolve(tmpdir()), "provenancepath-"));
   try {
     const path = join(dir, `input.${ext}`);
     await writeFile(path, bytes);

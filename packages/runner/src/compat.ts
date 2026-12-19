@@ -486,7 +486,7 @@ export function renderCompatMarkdown(r: CompatReport): string {
     }
     softLines.push(
       "",
-      `🔎 a lookup by fingerprint would still find the manifest, even where the tool removed it · ✖ it would not${soft.some((c) => c.findable?.imageNote === "undecodable") ? " · ❔ this machine could not decode the output's image, so only its bytes were compared" : soft.some((c) => c.findable?.contentNote === "undecodable") ? " · ❔ this machine could not decode the output's audio or video (fpcalc or FFmpeg missing), so only its bytes were compared" : ""}. The score is out of 100.`,
+      `🔎 a lookup by fingerprint would still find the manifest, even where the tool removed it · ✖ it would not${soft.some((c) => c.findable?.imageNote === "undecodable") ? " · ❔ this machine could not decode the output's image, so only its bytes were compared" : ""}${soft.some((c) => c.findable?.contentNote === "undecodable") ? " · ❔ this machine could not decode the output's audio or video (fpcalc or FFmpeg missing), so only its bytes were compared" : ""}. The score is out of 100.`,
     );
   }
   const missing = r.tools.filter((t) => !t.available).map((t) => t.name);

@@ -191,6 +191,30 @@ describe("fingerprint with fpcalc and FFmpeg", () => {
   }
 });
 
+describe("tool failures", () => {
+  it.skipIf(!hasSignature)("reads video when TMPDIR is a relative path", async () => {
+    const bytes = new Uint8Array(readFileSync(new URL("av/video.mp4", dir)));
+    const saved = process.env.TMPDIR;
+    const rel = mkdtempSync("pp-reltmp-");
+    process.env.TMPDIR = rel;
+    try {
+      const fp = await fingerprint(bytes, "mp4");
+      expect(fp.contentNote).toBeUndefined();
+      expect(fp.units[0]!.subType).toBe(ContentSubType.VIDEO);
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+      rmSync(rel, { recursive: true, force: true });
+    }
+  });
+
+  it("calls a tool that is stopped by a signal unavailable, not a verdict on the file", async () => {
+    const bytes = new Uint8Array(readFileSync(new URL("av/audio.wav", dir)));
+    const fp = await fingerprint(bytes, "wav", { env: { ...process.env, PROVENANCEPATH_FPCALC: join(import.meta.dirname, "kill-self.sh") } });
+    expect(fp.contentNote).toBe("undecodable");
+  });
+});
+
 /** Similarity scores seen in the transcode checks, printed once at the end for the record. */
 const seen: string[] = [];
 afterAll(() => {
