@@ -36,6 +36,8 @@ const CAUSES = [
 ] as const;
 
 const verdict = z.enum(VERDICTS);
+const WATERMARK_STATUSES = ["kept", "lost", "changed", "not-checked"] as const;
+const watermarkStatus = z.enum(WATERMARK_STATUSES);
 const cause = z.enum(CAUSES);
 
 const fixturesInput = z
@@ -176,10 +178,17 @@ const expectation = z
     lineage: z.array(z.enum(["verified", "unverified", "broken", "none"])).min(1).optional(),
     /** The output still matches the input's ISCC soft binding, so its manifest can be found again by fingerprint. Inputs without one are skipped. */
     findable: z.boolean().optional(),
+    /**
+     * What the watermark decoder (top-level `watermark.decode`) reads from the
+     * output, against the watermark the input's manifest records: kept, lost,
+     * changed (another value: another watermark or a false positive) or
+     * not-checked. Inputs that record no watermark are skipped.
+     */
+    watermark: z.union([watermarkStatus, z.array(watermarkStatus).min(1)]).optional(),
   })
   .strict()
-  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.timestamp || e.lineage || e.findable !== undefined, {
-    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure, timestamp, lineage or findable",
+  .refine((e) => e.verdict || e.cause || e.causeNot || e.digitalSourceTypeKept !== undefined || e.disclosureKept !== undefined || e.disclosure || e.timestamp || e.lineage || e.findable !== undefined || e.watermark, {
+    message: "an expectation needs at least one check: verdict, cause, causeNot, digitalSourceTypeKept, disclosureKept, disclosure, timestamp, lineage, findable or watermark",
   });
 
 const pipeline = z
@@ -245,6 +254,21 @@ export const configSchema = z
           .default(false),
       })
       .strict()
+      .optional(),
+    /**
+     * A watermark plug-in: commands that decode (and embed, for fixtures) a
+     * watermark such as TrustMark. argv, run without a shell in the config's
+     * folder. decode gets {input} and prints {"alg","found","value"} as its
+     * last line; encode gets {input}, {output} and prints {"alg","value"}.
+     */
+    watermark: z
+      .object({
+        decode: z.array(z.string()).min(1).optional(),
+        encode: z.array(z.string()).min(1).optional(),
+        timeoutMs: z.number().int().positive().max(3_600_000).optional(),
+      })
+      .strict()
+      .refine((w) => w.decode || w.encode, { message: "watermark needs decode or encode" })
       .optional(),
     /** Steps that reach the network (http) run only when this is true. */
     allowNetwork: z.boolean().default(false),

@@ -1,4 +1,4 @@
-import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaFormat, Observation, SoftBindingCheck, Verdict } from "@provenancepath/core";
+import type { Cause, Diagnosis, Disclosure, EngineInfo, LineageCheck, MediaFormat, Observation, SoftBindingCheck, Verdict, WatermarkCheck } from "@provenancepath/core";
 
 /** Where the trust policy for a run came from. Reports always say, because "verified" means nothing without it. */
 export type TrustSource =
@@ -26,6 +26,11 @@ export interface StepRecord {
   softBinding?: SoftBindingCheck;
   /** Why no soft binding score was computed for this step, when the input has one. */
   softBindingSkipped?: string;
+  /**
+   * When the pipeline checks watermarks and the input's manifest records one:
+   * what the watermark decoder read from this step's output.
+   */
+  watermark?: WatermarkCheck;
   /** Path of the step's output when artifacts are kept. */
   artifact?: string;
   error?: string;
@@ -45,7 +50,7 @@ export interface CaseResult {
   id: string;
   pipeline: string;
   input: { id: string; path: string; format: MediaFormat; fixtureCase?: string; expectedVerdict?: Verdict };
-  original?: { verdict: Verdict; observation: Observation; disclosure: Disclosure };
+  original?: { verdict: Verdict; observation: Observation; disclosure: Disclosure; watermark?: WatermarkCheck };
   steps: StepRecord[];
   finalVerdict?: Verdict;
   /** The first step whose diagnosis is an error: where the credential was lost or broken. */

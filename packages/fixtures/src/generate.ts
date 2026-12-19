@@ -1,14 +1,15 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import type { Integrity, MediaFormat, Presence, Trust, Verdict } from "@provenancepath/core";
-import { sha256Hex } from "@provenancepath/core";
+import { sha256Hex, sniffFormat } from "@provenancepath/core";
 import { replaceBmffEssence, replaceWebpEssence, stripC2pa, tamperEssence, trimAudio } from "@provenancepath/forensics";
 import { signCreated, signDerived, signDetached, type SourceType } from "./sign.js";
 import { createTestCa, type TestCa } from "./testCa.js";
 import { createRequire } from "node:module";
-import { fingerprint, isccSoftBindingAssertion } from "@provenancepath/softbinding";
+import { type WatermarkTool, WatermarkError, fingerprint, isccSoftBindingAssertion, watermarkSoftBindingAssertion } from "@provenancepath/softbinding";
 
 const VERSION = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 
@@ -36,7 +37,8 @@ export type FixtureCase =
   | "remote"
   | "sidecar"
   | "fragmented"
-  | "soft-binding";
+  | "soft-binding"
+  | "watermark";
 
 export const ALL_CASES: FixtureCase[] = [
   "unsigned",
@@ -63,10 +65,17 @@ export const DETACHED_CASES: FixtureCase[] = ["remote", "sidecar"];
  * after a pipeline strips it. Images only, made only when asked for.
  */
 export const SOFT_BINDING_CASES: FixtureCase[] = ["soft-binding"];
+/**
+ * Cases that carry an invisible watermark, embedded by an outside encoder
+ * (GenerateOptions.watermark, such as TrustMark) before signing, and recorded
+ * in a c2pa.soft-binding assertion. Images only, made only when asked for and
+ * only with an encoder.
+ */
+export const WATERMARK_CASES: FixtureCase[] = ["watermark"];
 /** The cases made when none are named. */
 export const DEFAULT_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES];
 /** Every case fixtures can be made in. */
-export const KNOWN_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES, ...DETACHED_CASES, ...SOFT_BINDING_CASES];
+export const KNOWN_CASES: FixtureCase[] = [...ALL_CASES, ...VIDEO_CASES, ...DETACHED_CASES, ...SOFT_BINDING_CASES, ...WATERMARK_CASES];
 /** The image formats, made by default. */
 export const ALL_FORMATS: FixtureFormat[] = ["jpeg", "png", "webp", "avif"];
 /** Every format fixtures can be made in. Video (MP4 and QuickTime MOV) and audio (MP3, WAV, FLAC and M4A) are made only when asked for. */
@@ -112,6 +121,8 @@ export interface FixtureIndex {
   remoteManifests?: Record<string, string>;
   warning: string;
   fixtures: FixtureRecord[];
+  /** Cases that were asked for but not made, and why (such as a watermark case with no encoder). */
+  skipped?: Array<{ case: FixtureCase; format?: FixtureFormat; reason: string }>;
 }
 
 export interface GenerateOptions {
@@ -125,6 +136,8 @@ export interface GenerateOptions {
   /** Supply your own CAs (e.g. to reuse them across runs). Created fresh otherwise. */
   trustedCa?: TestCa;
   untrustedCa?: TestCa;
+  /** The watermark encoder for the watermark case. Without one, that case is skipped with a reason. */
+  watermark?: WatermarkTool;
 }
 
 const EXT: Record<FixtureFormat, string> = { jpeg: "jpg", png: "png", webp: "webp", avif: "avif", mp4: "mp4", mov: "mov", mp3: "mp3", wav: "wav", flac: "flac", m4a: "m4a" };
@@ -276,6 +289,10 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
   await writeFile(join(options.outDir, "trust", "anchors.pem"), trustedCa.certPem);
 
   const records: FixtureRecord[] = [];
+  const skipped: NonNullable<FixtureIndex["skipped"]> = [];
+  if (cases.has("watermark") && !options.watermark?.canEncode) {
+    skipped.push({ case: "watermark", reason: "no watermark encoder is configured (--watermark-encoder, or watermark.encode in a config)" });
+  }
   const write = async (rec: Omit<FixtureRecord, "file" | "sha256" | "size" | "id">, bytes: Uint8Array, manifest?: { path: string; bytes: Uint8Array }) => {
     const id = `${rec.format}-${rec.case}`;
     const file = join(rec.format, `${rec.case}.${EXT[rec.format]}`);
@@ -432,6 +449,42 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
         bytes,
       );
     }
+    if (cases.has("watermark") && options.watermark?.canEncode && !isVideo(format) && !isAudio(format)) {
+      // The encoder marks the unsigned image; the signature then covers the marked pixels and records the mark.
+      const tmp = await mkdtemp(join(tmpdir(), "provenancepath-wm-"));
+      let marked: Uint8Array;
+      let mark: { alg: string; value: string };
+      try {
+        await writeFile(join(tmp, `input.${EXT[format]}`), base);
+        mark = await options.watermark.encodeFile(join(tmp, `input.${EXT[format]}`), join(tmp, `output.${EXT[format]}`));
+        marked = new Uint8Array(await readFile(join(tmp, `output.${EXT[format]}`)).catch(() => {
+          throw new WatermarkError(`the watermark encoder did not write its output for ${format}`);
+        }));
+      } finally {
+        await rm(tmp, { recursive: true, force: true });
+      }
+      if (sniffFormat(marked) !== format) {
+        skipped.push({ case: "watermark", format, reason: `the watermark encoder wrote ${sniffFormat(marked)}, not ${format}` });
+      } else {
+        const bytes = await signCreated(marked, {
+          signer,
+          sourceType: "captured",
+          title: `watermark.${EXT[format]}`,
+          extraAssertions: [watermarkSoftBindingAssertion(mark)],
+        });
+        await write(
+          {
+            format,
+            case: "watermark",
+            sourceType: "captured",
+            softBinding: { alg: mark.alg, value: mark.value },
+            description: `Watermarked by the configured encoder (${mark.alg}) and signed by the trusted test CA, with the watermark recorded as a soft binding, so the manifest can be found again by decoding it if a pipeline strips it.`,
+            expected: EXPECT.verified,
+          },
+          bytes,
+        );
+      }
+    }
     if (cases.has("large-manifest")) {
       const bytes = await signCreated(base, { signer, sourceType: "captured", title: `large.${EXT[format]}`, extraAssertions: [bulkAssertion(160)] });
       await write(
@@ -471,6 +524,7 @@ export async function generateFixtures(options: GenerateOptions): Promise<Fixtur
     ...(records.some((r) => r.case === "remote") ? { remoteManifests: { [remoteBase]: "manifests" } } : {}),
     warning: WARNING,
     fixtures: records,
+    ...(skipped.length ? { skipped } : {}),
   };
   await writeFile(join(options.outDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
   await writeFile(

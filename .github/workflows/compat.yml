@@ -46,3 +46,80 @@ jobs:
         with:
           name: compatibility-matrix
           path: out/
+
+  # Adobe TrustMark: what each step in examples/trustmark does to a watermark,
+  # and how often TrustMark reads a watermark in unmarked images. Its models
+  # download from Adobe's server, so it runs only here. It runs on pull requests
+  # that touch watermark code (and on demand), beside the matrix, and never
+  # fails on results: read them in the job log, the job summary or the artifact.
+  # The models (a few hundred MB) are fetched on each run; caching them with
+  # actions/cache would need that action pinned by commit, which this repo does
+  # not use yet.
+  trustmark:
+    name: TrustMark watermark (measured)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Four decoders run at once; keep each from claiming every core.
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check whether this change touches watermarks
+        id: changes
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # A pull request is checked out as a merge commit: its first parent is the base branch.
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if grep -qE '^(examples/trustmark/|packages/softbinding/src/(watermark|manifestIndex|server)\.ts|packages/runner/src/(watermark|expect|runner|config)\.ts|packages/fixtures/src/generate\.ts|packages/verifier-c2pa/src/softbinding\.ts|packages/cli/src/index\.ts|\.github/workflows/compat\.yml)' <<< "$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No watermark code changed; skipping the TrustMark measurement."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.run == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: examples/trustmark/requirements.txt
+      - name: Install ImageMagick
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick
+      - if: steps.changes.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.run == 'true'
+        run: pnpm build
+      - name: Install TrustMark (CPU)
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          python -m venv examples/trustmark/.venv
+          examples/trustmark/.venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          examples/trustmark/.venv/bin/pip install -r examples/trustmark/requirements.txt
+          echo "$PWD/examples/trustmark/.venv/bin" >> "$GITHUB_PATH"
+      - name: Fetch the TrustMark models (variant Q)
+        if: steps.changes.outputs.run == 'true'
+        working-directory: examples/trustmark
+        run: python3 -c 'import tmplugin; tmplugin.load("Q"); print("TrustMark Q is ready")'
+      - name: Measure
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          bash examples/trustmark/run.sh
+          cat out/trustmark/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trustmark
+          path: out/trustmark/

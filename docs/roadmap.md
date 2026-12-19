@@ -131,6 +131,14 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Since rc.2: `--c2pa-trust` checks real files against the official C2PA trust lists with nothing to download first; `init --template` starts from the kind of pipeline you have; `inspect` and `diff` take a URL and show what each browser gets; clearer errors for a missing config or trust file.
 - The release is ready for npm trusted publishing (no stored token), every GitHub Action is pinned by commit, and the repository's dependency alerts are fixed.
 
+## Watermarks (in progress)
+
+- A watermark plug-in: an outside command that decodes a watermark (and embeds one, for test files), run without a shell, with a timeout, and checked against a small JSON contract. Set in `provenancepath.yml` (`watermark:`) or with `--watermark-decoder` and `--watermark-encoder`.
+- `lookup` decodes the watermark and looks the manifest up by it, in the index and at resolution services, beside the fingerprint; it says which way found each manifest, and counts one only when the manifest records the same watermark.
+- A `watermark` expectation (`kept`, `lost`, `changed` or `not-checked`), and a `watermark` fixture case marked by the encoder before signing.
+- Adobe TrustMark wrappers and a measurement in [examples/trustmark](../examples/trustmark): what common image steps do to the watermark, and how often TrustMark reads one in unmarked images. Its models download from Adobe, so it runs only in CI, on pull requests that touch watermark code. First two runs: kept through 33 of 42 steps, read in 2 of 97 unmarked images.
+- Not done: a baseline for TrustMark; other watermarks; watermarks in video and audio.
+
 ## Later
 
-Watermark decoding (TrustMark), a runtime gateway, a React badge and viewer, hosted monitoring.
+A runtime gateway, a React badge and viewer, hosted monitoring.

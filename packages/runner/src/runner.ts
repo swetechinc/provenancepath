@@ -26,7 +26,8 @@ import { reassemble } from "./stream.js";
 import { ConfigError, type Expectation, type LoadedConfig, type PipelineConfig } from "./config.js";
 import { evaluateExpectations } from "./expect.js";
 import { pixelFingerprint } from "./pixels.js";
-import { ISCC_ALG, fingerprint, softBindingCheck } from "@provenancepath/softbinding";
+import { ISCC_ALG, type WatermarkTool, fingerprint, softBindingCheck } from "@provenancepath/softbinding";
+import { checkWatermark, recordedWatermarks, watermarkToolFor } from "./watermark.js";
 import type { CaseResult, ExpectationResult, RunReport, StepRecord, TrustSource } from "./report.js";
 
 /** The version comes from this package's own package.json, so it can't drift from what was published. */
@@ -57,6 +58,8 @@ export interface RunOptions {
   pipelines?: string[];
   onCase?: (result: CaseResult) => void;
   signal?: AbortSignal;
+  /** The watermark decoder for `watermark` checks. Defaults to the config's `watermark`. */
+  watermark?: WatermarkTool;
 }
 
 interface FixtureIndexFile {
@@ -291,7 +294,7 @@ export async function runCase(
   input: ResolvedInput,
   pipeline: PipelineConfig,
   verifier: Verifier,
-  options: Pick<RunOptions, "artifactsDir" | "signal"> & { adapterContexts?: ReadonlyMap<string, AdapterContext> } = {},
+  options: Pick<RunOptions, "artifactsDir" | "signal" | "watermark"> & { adapterContexts?: ReadonlyMap<string, AdapterContext> } = {},
 ): Promise<CaseResult> {
   const started = performance.now();
   const id = `${pipeline.name}/${input.id}`;
@@ -306,6 +309,9 @@ export async function runCase(
   // The input's ISCC soft binding, if its manifest has one: each output is scored against it.
   const binding = original.verification.activeManifest?.softBindings?.find((b) => b.alg === ISCC_ALG && b.valueKind === "bytes" && !b.problem);
   const bindingBytes = binding ? Uint8Array.from(Buffer.from(binding.value, "base64")) : undefined;
+  // The input's watermarks, decoded only when an expectation asks about them (a decoder can be slow).
+  const watermarks = pipeline.expect.some((e) => e.watermark !== undefined) ? recordedWatermarks(original) : [];
+  const originalWatermark = watermarks.length && !asset.stream ? await checkWatermark(options.watermark, bytes, original.carrier.format, watermarks, options.signal) : undefined;
   let current: Uint8Array = bytes;
   let currentStream = asset.stream;
   const history = new Map<string, Uint8Array>([["original", bytes]]);
@@ -349,6 +355,11 @@ export async function runCase(
       if (bindingBytes && !stream) {
         record.softBinding = softBindingCheck(bindingBytes, await fingerprint(out.bytes, obs.carrier.format));
       } else if (bindingBytes) record.softBindingSkipped = "the step's output is a stream, and streams are not fingerprinted";
+      if (watermarks.length) {
+        record.watermark = stream
+          ? { status: "not-checked", alg: watermarks[0]!.alg, expected: watermarks[0]!.value, detail: "the step's output is a stream, and streams are not decoded" }
+          : await checkWatermark(options.watermark, out.bytes, obs.carrier.format, watermarks, options.signal);
+      }
       if (artifactDir) {
         const name = `${i + 1}-${safe(stepConfig.name)}.${EXT[obs.carrier.format]}`;
         await writeFile(join(artifactDir, name), out.bytes);
@@ -390,6 +401,7 @@ export async function runCase(
     steps,
     finished: error === undefined,
     stepNames: pipeline.steps.map((s) => s.name),
+    ...(originalWatermark ? { originalWatermark } : {}),
   });
 
   const failed = expectations.some((e) => e.status === "fail");
@@ -403,7 +415,7 @@ export async function runCase(
       format: original.carrier.format,
       ...(input.fixture ? { fixtureCase: input.fixture.case, expectedVerdict: input.fixture.expectedVerdict } : {}),
     },
-    original: { verdict: originalVerdict, observation: original, disclosure: classifyDisclosure(original.verification) },
+    original: { verdict: originalVerdict, observation: original, disclosure: classifyDisclosure(original.verification), ...(originalWatermark ? { watermark: originalWatermark } : {}) },
     steps,
     finalVerdict: verdicts[verdicts.length - 1]!,
     ...(firstBreak ? { firstBreak } : {}),
@@ -469,11 +481,12 @@ export async function run(loaded: LoadedConfig, options: RunOptions = {}): Promi
     }
     contexts.set(p.name, perStep);
   }
+  const watermark = options.watermark ?? watermarkToolFor(loaded);
   const jobs = pipelines.flatMap((p) => inputs.map((i) => ({ p, i })));
   const cases = await pool(jobs, options.concurrency ?? Math.min(4, availableParallelism()), async ({ p, i }) => {
     let result: CaseResult;
     try {
-      result = await runCase(i, p, verifier, { ...options, adapterContexts: contexts.get(p.name)! });
+      result = await runCase(i, p, verifier, { ...options, ...(watermark ? { watermark } : {}), adapterContexts: contexts.get(p.name)! });
     } catch (e) {
       result = {
         id: `${p.name}/${i.id}`,

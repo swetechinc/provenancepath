@@ -7,7 +7,7 @@ import { KNOWN_CASES, KNOWN_FORMATS, type FixtureCase, type FixtureFormat, gener
 import { type ReporterName, REPORTERS, render } from "@provenancepath/reporters";
 import { COMPAT_TOOLS, ConfigError, TOOL, compareBaseline, strictDifferences, renderCompatMarkdown, renderCompatTerminal, runCompat, loadConfig, observe, readAsset, readBaseline, run, sidecarOf, StreamError, writeBaseline } from "@provenancepath/runner";
 import { C2paVerifier, indexAsset, pemText, recoverManifest, type RemoteManifestOptions } from "@provenancepath/verifier-c2pa";
-import { ManifestIndex, createResolutionServer, fingerprint } from "@provenancepath/softbinding";
+import { ManifestIndex, WatermarkError, WatermarkTool, createResolutionServer, fingerprint, splitCommand } from "@provenancepath/softbinding";
 import { DEFAULT_TEMPLATE, TEMPLATES, template } from "./templates.js";
 import { TRUST_LISTS, TrustListError, c2paTrustLists } from "./trustlists.js";
 
@@ -27,6 +27,7 @@ Usage:
   provenancepath test [--config provenancepath.yml] [--report <kind>=<file>]...
                       [--reporter <kind>] [--artifacts <dir>] [--pipeline <name>]...
                       [--concurrency <n>] [--baseline <file> [--update-baseline | --strict-baseline]] [--no-color]
+                      [--watermark-decoder <cmd>]
   provenancepath inspect <file-or-url>... [--as <profiles>] [--require-credential] [--allow-private] [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
   provenancepath diff <before> <after> [--trust <anchors.pem>]... [--allowed <certs.pem>]... [--tsa <tsa-anchors.pem>]... [--json]
       --c2pa-trust checks signers against the C2PA trust list, the Content Authenticity Initiative's
@@ -43,6 +44,8 @@ Usage:
       Remote manifests: --remote-dir <url-prefix>=<folder> reads the manifests a file links to from a folder;
       --fetch-remote fetches them over HTTPS (public addresses only, 16 MiB, 10 s).
   provenancepath fixtures [<dir>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--cases <list>] [--seed <n>]
+                         [--watermark-encoder <cmd>]
+      --cases watermark marks images with the encoder before signing and records the mark as a soft binding.
   provenancepath init [<file>] [--template <name>] [--list]
       Write a starter provenancepath.yml. Templates: ${TEMPLATES.map((t) => t.name).join(", ")} (default ${DEFAULT_TEMPLATE}).
   provenancepath fingerprint <file>... [--json]
@@ -53,9 +56,10 @@ Usage:
       Add signed files' manifests to a manifest index in <dir>, under each soft binding they carry
       and an ISCC computed from the file (leave that out with --no-compute).
   provenancepath lookup <file>... [--index <dir>] [--resolver <url>]... [--token <token>] [--allow-private]
-                        [--trust <anchors.pem>]... [--json]
+                        [--trust <anchors.pem>]... [--watermark-decoder <cmd>] [--json]
       Find a file's manifest again by fingerprint, in a manifest index or from Soft Binding Resolution
-      API services, and check each manifest found against the file. Only the fingerprint is sent.
+      API services, and check each manifest found against the file. Only the fingerprint is sent, and
+      with --watermark-decoder, the watermark decoded from the file, which is looked up too.
       Exits 0 only when every file led to a manifest checked here. The token can also come from
       PROVENANCEPATH_RESOLVER_TOKEN, which keeps it off the command line.
   provenancepath resolver <dir> [--port <n>] [--host 127.0.0.1] [--token <token>]
@@ -66,6 +70,10 @@ Usage:
       also copy them there and print the trust: lines for provenancepath.yml.
   provenancepath compat [--tools <ids>] [--formats jpeg,png,webp,avif,mp4,mov,mp3,wav,flac,m4a] [--json <file>] [--markdown <file>]
       Measure what each image, video and audio tool installed here does to a credential.
+
+Watermarks: <cmd> is a command run without a shell (quotes group words); see the README for what it
+gets and prints. A decoder gets the image's path; an encoder gets the input and output paths.
+--watermark-timeout <ms> changes the time each call may take (default 120000).
 
 Report kinds: ${REPORTERS.join(", ")}.
 Exit codes: 0 all passed, 1 a check failed or a step errored, 2 bad usage or config.
@@ -78,6 +86,32 @@ ended with another verdict, and cases added to or missing from the run.
 function fail(io: Io, msg: string): number {
   io.stderr(`provenancepath: ${msg}\n`);
   return EXIT.usage;
+}
+
+const WATERMARK_OPTIONS = {
+  "watermark-decoder": { type: "string" },
+  "watermark-encoder": { type: "string" },
+  "watermark-timeout": { type: "string" },
+} as const;
+
+/** --watermark-decoder, --watermark-encoder and --watermark-timeout, as a plug-in. */
+function watermarkToolFrom(values: { "watermark-decoder"?: string; "watermark-encoder"?: string; "watermark-timeout"?: string }): WatermarkTool | undefined {
+  const timeout = values["watermark-timeout"];
+  if (timeout !== undefined && !/^[1-9]\d*$/.test(timeout)) throw new ConfigError("--watermark-timeout must be a number of milliseconds");
+  const argv = (flag: "watermark-decoder" | "watermark-encoder") => {
+    const line = values[flag];
+    if (line === undefined) return undefined;
+    const a = splitCommand(line);
+    if (!a.length) throw new ConfigError(`--${flag} is empty`);
+    return a;
+  };
+  const decode = argv("watermark-decoder");
+  const encode = argv("watermark-encoder");
+  if (!decode && !encode) {
+    if (timeout !== undefined) throw new ConfigError("--watermark-timeout needs --watermark-decoder or --watermark-encoder");
+    return undefined;
+  }
+  return new WatermarkTool({ ...(decode ? { decode } : {}), ...(encode ? { encode } : {}), ...(timeout ? { timeoutMs: Number(timeout) } : {}) });
 }
 
 /** --remote-dir and --fetch-remote, as verifier options. */
@@ -442,9 +476,10 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { formats: { type: "string" }, cases: { type: "string" }, seed: { type: "string" } },
+    options: { formats: { type: "string" }, cases: { type: "string" }, seed: { type: "string" }, "watermark-encoder": WATERMARK_OPTIONS["watermark-encoder"], "watermark-timeout": WATERMARK_OPTIONS["watermark-timeout"] },
   });
   const outDir = resolve(io.cwd, positionals[0] ?? "fixtures");
+  const watermark = watermarkToolFrom(values);
   const formats = values.formats?.split(",").map((s) => s.trim()) as FixtureFormat[] | undefined;
   const cases = values.cases?.split(",").map((s) => s.trim()) as FixtureCase[] | undefined;
   const badF = formats?.filter((f) => !KNOWN_FORMATS.includes(f)) ?? [];
@@ -453,8 +488,9 @@ async function cmdFixtures(args: string[], io: Io): Promise<number> {
   if (badC.length) return fail(io, `unknown case: ${badC.join(", ")} (use ${KNOWN_CASES.join(", ")})`);
   const seed = values.seed ? Number(values.seed) : undefined;
   if (seed !== undefined && !Number.isInteger(seed)) return fail(io, "--seed must be an integer");
-  const index = await generateFixtures({ outDir, ...(formats ? { formats } : {}), ...(cases ? { cases } : {}), ...(seed !== undefined ? { seed } : {}) });
+  const index = await generateFixtures({ outDir, ...(formats ? { formats } : {}), ...(cases ? { cases } : {}), ...(seed !== undefined ? { seed } : {}), ...(watermark ? { watermark } : {}) });
   io.stdout(`Wrote ${index.fixtures.length} fixtures to ${outDir}\n${index.warning}\n`);
+  for (const s of index.skipped ?? []) io.stderr(`skipped the ${s.case} case${s.format ? ` for ${s.format}` : ""}: ${s.reason}\n`);
   return EXIT.ok;
 }
 
@@ -538,9 +574,12 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
       resolver: { type: "string", multiple: true },
       token: { type: "string" },
       "allow-private": { type: "boolean" },
+      "watermark-decoder": WATERMARK_OPTIONS["watermark-decoder"],
+      "watermark-timeout": WATERMARK_OPTIONS["watermark-timeout"],
     },
   });
   if (positionals.length === 0) return fail(io, "lookup needs at least one file");
+  const decoder = watermarkToolFrom(values);
   if (!values.index && !values.resolver?.length) return fail(io, "lookup needs --index <dir> or --resolver <url>");
   for (const u of values.resolver ?? []) {
     let url: URL;
@@ -558,11 +597,24 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
   let found = 0;
   for (const p of positionals) {
     const bytes = new Uint8Array(await readFile(resolve(io.cwd, p)));
+    // A decoder that fails is reported with the file, and the lookup goes on by fingerprint.
+    let watermark: Awaited<ReturnType<WatermarkTool["decodeFile"]>> | undefined;
+    let watermarkError: string | undefined;
+    if (decoder) {
+      try {
+        watermark = await decoder.decodeFile(resolve(io.cwd, p));
+      } catch (e) {
+        if (!(e instanceof WatermarkError)) throw e;
+        watermarkError = e.message;
+      }
+    }
     const r = await recoverManifest(verifier, bytes, {
+      ...(watermark ? { watermark } : {}),
       ...(index ? { index } : {}),
       ...(values.resolver?.length ? { resolvers: values.resolver } : {}),
       resolverOptions: { ...(token ? { token } : {}), ...(values["allow-private"] ? { allowPrivateNetworks: true, allowLoopbackHttp: true } : {}) },
     });
+    if (watermarkError) r.problems.unshift({ source: "watermark decoder", detail: watermarkError });
     // Found means checked here: a score that only the service vouches for does not count.
     if (r.candidates.some((c) => c.signatureValid && !c.problem && c.scoreFrom !== "service")) found++;
     results.push({ file: p, ...r });
@@ -574,9 +626,18 @@ async function cmdLookup(args: string[], io: Io): Promise<number> {
 
 /** What a lookup found, for people. */
 function describeRecovery(file: string, r: RecoveryResult): string {
-  const lines = [`${file}: ${r.candidates.length ? `${r.candidates.length} manifest${r.candidates.length === 1 ? "" : "s"} found by fingerprint` : "no manifest found by fingerprint"}`];
+  const ways = r.watermark?.found ? "by fingerprint or watermark" : "by fingerprint";
+  const lines = [`${file}: ${r.candidates.length ? `${r.candidates.length} manifest${r.candidates.length === 1 ? "" : "s"} found ${ways}` : `no manifest found ${ways}`}`];
+  if (r.watermark) {
+    lines.push(
+      `  watermark  ${r.watermark.found ? `${r.watermark.alg} ${r.watermark.value}${r.watermark.confidence !== undefined ? ` (confidence ${r.watermark.confidence})` : ""}` : `none found (${r.watermark.alg})`}`,
+    );
+  }
   for (const c of r.candidates) {
-    lines.push(`  ${c.manifestId}  score ${c.similarityScore}${c.scoreFrom === "service" ? " (as the service claims; the manifest has no fingerprint to check it against)" : ""}, from ${c.from}`);
+    const by = c.foundBy?.length ? ` by ${c.foundBy.join(" and ")}` : "";
+    lines.push(
+      `  ${c.manifestId}  score ${c.similarityScore}${c.scoreFrom === "service" ? " (as the service claims; the manifest has no fingerprint to check it against)" : c.scoreFrom === "watermark" ? " (the manifest records the watermark this file decodes to)" : ""}, from ${c.from}${by}`,
+    );
     if (c.problem) {
       lines.push(`    ${c.problem}`);
       continue;
@@ -597,7 +658,13 @@ function describeRecovery(file: string, r: RecoveryResult): string {
     if (src.length) lines.push(`    source     ${[...new Set(src)].join(", ")}`);
   }
   for (const p of r.problems) lines.push(`  ! ${p.source}: ${p.detail}`);
-  if (r.candidates.length) lines.push("  A match means the content looks the same, not that this file came from it: read each manifest as a lead.");
+  if (r.candidates.length) {
+    lines.push(
+      r.candidates.some((c) => c.foundBy?.includes("watermark"))
+        ? "  A match means the content looks the same or carries the same watermark (decoders have false positives), not that this file came from it: read each manifest as a lead."
+        : "  A match means the content looks the same, not that this file came from it: read each manifest as a lead.",
+    );
+  }
   return lines.join("\n");
 }
 
@@ -730,8 +797,11 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
       baseline: { type: "string" },
       "update-baseline": { type: "boolean" },
       "strict-baseline": { type: "boolean" },
+      "watermark-decoder": WATERMARK_OPTIONS["watermark-decoder"],
+      "watermark-timeout": WATERMARK_OPTIONS["watermark-timeout"],
     },
   });
+  const watermarkFlag = watermarkToolFrom(values);
   if (values["update-baseline"] && !values.baseline) return fail(io, "--update-baseline needs --baseline <file>");
   if (values["strict-baseline"] && !values.baseline) return fail(io, "--strict-baseline needs --baseline <file>");
   if (values["strict-baseline"] && values["update-baseline"]) return fail(io, "use --update-baseline or --strict-baseline, not both");
@@ -761,6 +831,7 @@ async function cmdTest(args: string[], io: Io): Promise<number> {
       ...(values.artifacts ? { artifactsDir: resolve(io.cwd, values.artifacts) } : {}),
       ...(values.pipeline ? { pipelines: values.pipeline } : {}),
       ...(concurrency ? { concurrency } : {}),
+      ...(watermarkFlag ? { watermark: watermarkFlag } : {}),
     });
   } catch (e) {
     return fail(io, (e as Error).message);
@@ -848,6 +919,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     if (e instanceof StreamError) return fail(io, `cannot read the stream: ${e.message}`);
     if (e instanceof UrlError) return fail(io, e.message);
     if (e instanceof TrustListError) return fail(io, e.message);
+    if (e instanceof WatermarkError) return fail(io, e.message);
     throw e;
   }
 }

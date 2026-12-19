@@ -1,0 +1,57 @@
+# What common image steps do to an Adobe TrustMark watermark (variant Q) and to
+# the Content Credential that records it. Each pipeline runs one step on the
+# watermarked, signed fixtures, and reads the watermark back with decode.py.
+# There is no baseline yet: results come from CI (see README.md). From the repo root:
+#   bash examples/trustmark/run.sh
+version: 1
+watermark:
+  # Run in this folder, without a shell. python3 must have requirements.txt installed.
+  decode: [python3, decode.py, "{input}"]
+  encode: [python3, encode.py, "{input}", "{output}"]
+  timeoutMs: 300000
+inputs:
+  - fixtures: ./fixtures          # made by run.sh with --cases watermark
+    cases: [watermark]
+pipelines:
+  - name: control
+    steps: [{ name: copy, use: copy }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: strip-credential
+    steps: [{ name: strip, use: simulate, with: { action: strip } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-reencode
+    steps: [{ name: reencode, use: sharp }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-jpeg-q50
+    steps: [{ name: jpeg-q50, use: sharp, with: { format: jpeg, quality: 50 } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-resize-half
+    steps: [{ name: resize-160, use: sharp, with: { resize: { width: 160 } } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-thumbnail
+    steps: [{ name: resize-96, use: sharp, with: { resize: { width: 96 } } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-to-webp
+    steps: [{ name: webp-q80, use: sharp, with: { format: webp, quality: 80 } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-to-avif
+    steps: [{ name: avif-q50, use: sharp, with: { format: avif, quality: 50 } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-to-png
+    steps: [{ name: png, use: sharp, with: { format: png } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-square-crop
+    steps: [{ name: square-240, use: sharp, with: { resize: { width: 240, height: 240, fit: cover } } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: sharp-rotate-90
+    steps: [{ name: rotate-90, use: sharp, with: { rotate: 90 } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: imagemagick-crop
+    steps: [{ name: crop-80, use: imagemagick, with: { args: [-gravity, center, -crop, "80%x80%+0+0", +repage] } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: imagemagick-resize
+    steps: [{ name: resize-50, use: imagemagick, with: { args: [-resize, "50%"] } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
+  - name: imagemagick-jpeg-q75
+    steps: [{ name: jpeg-q75, use: imagemagick, with: { args: [-quality, "75"], outputExt: jpg } }]
+    expect: [{ id: watermark-kept, watermark: kept }]
