@@ -1,6 +1,6 @@
 {
   "name": "@provenancepath/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The provenancepath command line: test pipelines, inspect and diff assets, generate fixtures.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",

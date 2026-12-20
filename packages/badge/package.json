@@ -1,6 +1,6 @@
 {
   "name": "@provenancepath/badge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A React badge and details panel that show the C2PA Content Credential a file carries, from the output of provenancepath inspect.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",

@@ -1,12 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+Finding a credential again, and showing it: audio and video can now be found again by fingerprint, watermarks by a plug-in such as Adobe TrustMark, and a new React badge shows a file's Content Credential on a site. Ten image servers and CMSs are measured and checked in CI.
+
+**Install:** `npx provenancepath` (or `npm install -g provenancepath`), Node 22.12 or later; the badge is `npm install @provenancepath/badge`. The GitHub Action is `swetechinc/provenancepath@v0.2.0`.
+
+### New since 0.1.0
 
 - **A badge for your site** ([`@provenancepath/badge`](packages/badge)): a React badge and details panel that show the Content Credential a file carries, from `inspect --json` via a small summary a server can precompute (`@provenancepath/badge/summary`, no React). Separate wording for a trusted signer, an unknown signer, changed after signing (which can be a harmless rewrite), an expired certificate and no credential ("This doesn't say how it was made."); the AI label from the IPTC digital source type, including one only an ingredient carries. React 18 or 19, server-rendered, accessible, themeable with CSS custom properties; [examples/badge](examples/badge) shows every state.
 - **Which image services keep Content Credentials** ([docs/services.md](docs/services.md)): imgproxy, imagor, Imaginary, imageproxy, WordPress, Ghost and Directus measured with signed fixtures, beside Next.js Image, Thumbor and the upload server. Every one drops the credential and the AI label from the images it resizes or converts, even with metadata stripping off; the report gives the original or pass-through setting that keeps it for each. Each has an example with a config, a baseline and its findings, and CI runs all seven against pinned container images on every pull request.
 - **Audio and video fingerprints**: `fingerprint`, `index`, `lookup`, the `resolver` and `findable` now give MP4, MOV, MP3, WAV, FLAC and M4A an ISCC Audio-Code or Video-Code, read with `fpcalc` and FFmpeg as `iscc-sdk` 0.9.7 does and checked bit for bit against it on committed test files, so a transcoded copy can be found again (a 128 kbit/s MP3 of a WAV scores 99, a smaller, lower-bitrate MP4 98). Without the tools a file gets only its Data-Code and Instance-Code, and the result says so.
 - **Watermarks**: a plug-in for an outside watermark decoder and encoder (`watermark:` in the config, `--watermark-decoder`, `--watermark-encoder`). `lookup` finds a manifest by its decoded watermark as well as by fingerprint, a `watermark` expectation reads `kept`, `lost`, `changed` or `not-checked` after each step, and `fixtures --cases watermark` marks images before signing. [examples/trustmark](examples/trustmark) wraps Adobe TrustMark; measured in CI, it kept the watermark through 33 of 42 image steps (lost on every 90° turn and on some small resizes, and once decoded to a different value) and read one in 2 of 97 unmarked images ([results](docs/compatibility.md#found-again-by-watermark-adobe-trustmark-2026-12-19)).
 - **`{input_url_raw}`** in an `http` step's URL puts the served input's address in as is, for services such as imageproxy that read it unencoded; `{input_url}` stays URL-encoded.
+
+### Known issues
+
+- Installing still pulls in `@contentauth/c2pa-node` 0.12.3 and its install script, with the same two `npm audit` advisories as 0.1.0 (see below).
+- TrustMark is measured only in CI, because its models download from Adobe's server, and has no baseline yet. Audio and video codes were compared bit for bit with FFmpeg 6.1.1 and `fpcalc` 1.5.1 only.
+- The badge is tested on the server and in a simulated DOM, not yet in real browsers.
 
 ## 0.1.0 (first stable release)
 

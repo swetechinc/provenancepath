@@ -131,7 +131,19 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Since rc.2: `--c2pa-trust` checks real files against the official C2PA trust lists with nothing to download first; `init --template` starts from the kind of pipeline you have; `inspect` and `diff` take a URL and show what each browser gets; clearer errors for a missing config or trust file.
 - The release is ready for npm trusted publishing (no stored token), every GitHub Action is pinned by commit, and the repository's dependency alerts are fixed.
 
-## Watermarks (in progress)
+## 0.2.0
+
+Finding a credential again, and showing it. All ten packages at `0.2.0`; `@provenancepath/badge` is new.
+
+### Service report
+
+- Seven more image servers and CMSs measured with signed fixtures and checked in CI against pinned container images: imgproxy, imagor, Imaginary, imageproxy, WordPress, Ghost and Directus. [docs/services.md](services.md) sums up all ten with the setting that keeps the credential for each.
+
+### Audio and video fingerprints
+
+- ISCC Audio-Code and Video-Code, read with `fpcalc` and FFmpeg and checked bit for bit against `iscc-sdk` 0.9.7, so `lookup` finds a transcoded audio or video file again.
+
+### Watermarks
 
 - A watermark plug-in: an outside command that decodes a watermark (and embeds one, for test files), run without a shell, with a timeout, and checked against a small JSON contract. Set in `provenancepath.yml` (`watermark:`) or with `--watermark-decoder` and `--watermark-encoder`.
 - `lookup` decodes the watermark and looks the manifest up by it, in the index and at resolution services, beside the fingerprint; it says which way found each manifest, and counts one only when the manifest records the same watermark.
@@ -139,7 +151,7 @@ v0.1 is built in rounds. Each round ends with tests on real signed media, a self
 - Adobe TrustMark wrappers and a measurement in [examples/trustmark](../examples/trustmark): what common image steps do to the watermark, and how often TrustMark reads one in unmarked images. Its models download from Adobe, so it runs only in CI, on pull requests that touch watermark code. First two runs: kept through 33 of 42 steps, read in 2 of 97 unmarked images.
 - Not done: a baseline for TrustMark; other watermarks; watermarks in video and audio.
 
-## Badge (in progress)
+### Badge
 
 - `@provenancepath/badge`: a React badge, details panel and media wrapper that show a file's Content Credential to visitors, from `inspect --json`. A summary module with no React (`toSummary`, `describe`) lets a server send a page only a few hundred bytes of JSON.
 - Six states, each worded and tested: signer on the trust list, signer unknown or not checked, changed after signing (which a harmless metadata rewrite causes too), expired certificate without a trusted timestamp, no credential ("This doesn't say how it was made."), and not checked. No state says "authentic", "real" or "safe".
