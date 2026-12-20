@@ -1,6 +1,6 @@
 {
   "name": "provenancepath",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find where Content Credentials (C2PA) break in your media pipeline, and why. Installs the provenancepath command.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",
