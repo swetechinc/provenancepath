@@ -53,11 +53,12 @@
   cursor: pointer;
 }
 .ppb-badge .ppb-icon { color: var(--ppb-accent, #4a5360); flex: none; }
-/* On a narrow picture the state moves to its own line instead of each phrase breaking. */
-.ppb-badge-text, .ppb-badge-state { white-space: nowrap; }
+/* On a narrow picture the state moves to its own line; the icon and each phrase stay whole. */
+.ppb-badge-label { display: inline-flex; align-items: center; gap: 0.35em; }
+.ppb-badge-label, .ppb-badge-state { white-space: nowrap; }
 .ppb-badge-state { color: var(--ppb-accent, #4a5360); font-weight: 600; }
 /* The separator ends the first phrase, so a state that wraps to its own line doesn't start with it. */
-.ppb-badge-text:not(:last-child)::after { content: "\00a0·"; color: var(--ppb-muted, #4a5360); }
+.ppb-badge-label:not(:last-child)::after { content: "\00a0·"; color: var(--ppb-muted, #4a5360); }
 .ppb-badge:hover { box-shadow: 0 0 0 1px var(--ppb-accent, #4a5360); }
 .ppb-badge:focus-visible,
 .ppb-close:focus-visible,
