@@ -395,6 +395,13 @@ import "@provenancepath/badge/styles.css";
 
 It has a separate state for a trusted signer, an unknown signer, a file changed after signing (which a harmless rewrite can cause too), an expired certificate, and no credential, which reads "No Content Credentials found. This doesn't say how it was made." and never "not AI". React 18 or 19 as a peer dependency, server-rendered, keyboard and screen-reader friendly. [examples/badge](examples/badge) builds a page with every state.
 
+<p>
+  <img src="docs/images/badge-ai-generated.png" alt="The badge's panel open on an AI-generated test image: signed, the signer is on the trust list, made with AI, declared by the signer" width="320">
+  <img src="docs/images/badge-changed.png" alt="The badge's panel open on a test image changed after signing: the details describe the file as it was signed and can't be relied on for this copy" width="320">
+</p>
+
+[Every state on one page](docs/images/badge-states.png): verified, unknown signer, changed after signing, no credential, not checked. The pictures show test fixtures signed with throwaway test certificates.
+
 ## Packages
 
 | Package | Purpose |

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Badge on narrow pictures**: the icon and each phrase stay whole, and the state ("changed after signing") moves to its own line instead of each phrase breaking into columns. The badge's label is now wrapped in `.ppb-badge-label`.
+- **Badge pictures**: the README shows the badge in every state, and a Badge demo workflow builds the demo from the signed test fixtures and uploads fresh pictures on every pull request.
+- **`scripts/fetch-corpus.mjs`**: each request times out after 60 seconds, a trust list or file that can't be downloaded no longer stops the rest, and the script ends by naming what is missing and what to do next.
+
 ## 0.2.0
 
 Finding a credential again, and showing it: audio and video can now be found again by fingerprint, watermarks by a plug-in such as Adobe TrustMark, and a new React badge shows a file's Content Credential on a site. Ten image servers and CMSs are measured and checked in CI.
