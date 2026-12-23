@@ -4,7 +4,7 @@ import { base32, unbase32 } from "@provenancepath/softbinding";
 import { pemText } from "@provenancepath/verifier-c2pa";
 import { createTestCa } from "@provenancepath/fixtures";
 import { beforeAll, describe, expect, it } from "vitest";
-import { parseXml } from "../src/stream.js";
+import { hlsAttrs, parseXml, readAttributes } from "../src/stream.js";
 
 const quick = (fn: () => unknown) => {
   const start = performance.now();
@@ -93,5 +93,53 @@ describe("base32 padding", () => {
 
   it("stays fast on a long run of padding before a bad character", () => {
     expect(quick(() => unbase32(`${"=".repeat(100_000)}!`))).toBeLessThan(1000);
+  });
+});
+
+describe("attribute lists", () => {
+  // The regular expressions these scans replace, as the reference.
+  const oldHls = (s: string) => {
+    const out: Record<string, string> = {};
+    for (const m of s.matchAll(/([A-Z0-9-]+)=("([^"]*)"|[^,]*)/g)) out[m[1]!] = m[3] ?? m[2]!;
+    return out;
+  };
+  const oldXml = (s: string) => [...s.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((a) => [a[1]!, a[2] ?? a[3] ?? ""]);
+  const tagAttrs = /<[A-Za-z_][\w.:-]*((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/;
+
+  // A small seeded generator, so a failure can be reproduced.
+  let seed = 1;
+  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const pick = (chars: string, len: number) => Array.from({ length: len }, () => chars[rand(chars.length)]).join("");
+
+  it("reads HLS attribute lists as the old regular expression did", () => {
+    const fixed = [
+      'BANDWIDTH=1280000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=640x360',
+      'METHOD=AES-128,URI="key.bin",IV=0x1234',
+      'URI="unclosed,BYTERANGE=12@0',
+      "=A=1,b=2,X Y=3,,Z=",
+      'K="a"junk,L=1',
+    ];
+    for (const s of fixed) expect(hlsAttrs(s)).toEqual(oldHls(s));
+    for (let i = 0; i < 2000; i++) {
+      const s = pick('AZ09-=",x ', rand(40));
+      expect(hlsAttrs(s), JSON.stringify(s)).toEqual(oldHls(s));
+    }
+  });
+
+  it("reads XML attributes as the old regular expression did", () => {
+    let checked = 0;
+    for (let i = 0; i < 4000; i++) {
+      const tag = `<a${pick(" a:b=\"'x-", rand(30))}>`;
+      const m = tagAttrs.exec(tag);
+      if (!m || m.index !== 0) continue;
+      checked++;
+      expect(readAttributes(m[1]!), JSON.stringify(tag)).toEqual(oldXml(m[1]!));
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it("stays fast on long runs of key characters", () => {
+    expect(quick(() => hlsAttrs("-".repeat(100_000)))).toBeLessThan(1000);
+    expect(quick(() => parseXml(`<a ${"-".repeat(100_000)}>`))).toBeLessThan(1000);
   });
 });
