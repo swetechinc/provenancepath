@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Code scanning**: regular expressions that a long, crafted input could make slow are now plain scans: PEM blocks in trust settings, comments and CDATA in a DASH manifest, a remote manifest URL's path, base32 padding and a resolver's base path. They find the same things as before; an unclosed comment in a DASH manifest now ends it. The test server that stands in for an image optimizer fetches only from 127.0.0.1.
+
 ## 0.2.0
 
 Finding a credential again, and showing it: audio and video can now be found again by fingerprint, watermarks by a plug-in such as Adobe TrustMark, and a new React badge shows a file's Content Credential on a site. Ten image servers and CMSs are measured and checked in CI.

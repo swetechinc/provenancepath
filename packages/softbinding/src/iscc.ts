@@ -537,7 +537,9 @@ export function unbase32(s: string): Uint8Array {
   const out: number[] = [];
   let buffer = 0;
   let count = 0;
-  for (const ch of s.replace(/=+$/, "")) {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === "=") end--;
+  for (const ch of s.slice(0, end)) {
     const v = B32.indexOf(ch);
     if (v < 0) throw new Error(`Invalid base32 character ${JSON.stringify(ch)}`);
     buffer = (buffer << 5) | v;

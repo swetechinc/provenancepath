@@ -309,11 +309,38 @@ interface Node {
   text?: string;
 }
 
+/**
+ * The text with comments, processing instructions and CDATA sections left out,
+ * in one pass from the start: what one section leaves behind is never read as
+ * the start of another, and an unclosed section drops the rest of the text.
+ */
+function dropMarkup(text: string): string {
+  const sections: [string, string][] = [["<!--", "-->"], ["<?", "?>"], ["<![CDATA[", "]]>"]];
+  // Where each kind of section next opens, found again only once the scan has passed it.
+  const opens = sections.map(([open]) => text.indexOf(open));
+  let out = "";
+  let at = 0;
+  for (;;) {
+    let kind = -1;
+    for (let k = 0; k < sections.length; k++) {
+      if (opens[k]! >= 0 && opens[k]! < at) opens[k] = text.indexOf(sections[k]![0], at);
+      if (opens[k]! >= 0 && (kind < 0 || opens[k]! < opens[kind]!)) kind = k;
+    }
+    if (kind < 0) return out + text.slice(at);
+    const [open, close] = sections[kind]!;
+    const start = opens[kind]!;
+    out += text.slice(at, start);
+    const end = text.indexOf(close, start + open.length);
+    if (end < 0) return out;
+    at = end + close.length;
+  }
+}
+
 /** Enough of XML for a DASH manifest: elements, attributes and the text of leaf elements such as BaseURL. */
 export function parseXml(text: string): Node {
   const root: Node = { name: "#root", attrs: {}, children: [] };
   let cur = root;
-  const body = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<\?[\s\S]*?\?>/g, "").replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
+  const body = dropMarkup(text);
   let last = 0;
   for (const m of body.matchAll(/<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g)) {
     const [, close, name, attrText, selfClose] = m;

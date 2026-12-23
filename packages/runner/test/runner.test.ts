@@ -177,14 +177,21 @@ describe("http adapter", () => {
           res.end(body);
         } else if (path === "/form") {
           // Pull the file part back out of the multipart body.
-          const boundary = /boundary=(.+)$/.exec(req.headers["content-type"] ?? "")![1]!;
+          const type = req.headers["content-type"] ?? "";
+          const boundary = type.slice(type.indexOf("boundary=") + "boundary=".length);
           const part = body.toString("latin1").split(`--${boundary}`)[1]!;
           const start = part.indexOf("\r\n\r\n") + 4;
           res.writeHead(200).end(Buffer.from(part.slice(start, part.length - 2), "latin1"));
         } else if (path === "/fetch") {
           // Like an image optimizer: fetch the image from the address in ?url= and send it back.
-          const src = new URL(req.url ?? "/", "http://x").searchParams.get("url")!;
-          void fetch(src).then(async (r) => {
+          // Only the runner's own file server on this machine, as an optimizer with an allow-list would.
+          const src = new URL(new URL(req.url ?? "/", "http://x").searchParams.get("url") ?? "", "http://invalid");
+          const port = Number.parseInt(src.port, 10);
+          if (src.protocol !== "http:" || src.hostname !== "127.0.0.1" || !(port > 0 && port < 65536)) {
+            res.writeHead(400).end("only addresses on 127.0.0.1 are fetched");
+            return;
+          }
+          void fetch(`http://127.0.0.1:${port}/${src.pathname.slice(1)}${src.search}`).then(async (r) => {
             res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "" }).end(Buffer.from(await r.arrayBuffer()));
           });
         } else if (path === "/no-fetch") {

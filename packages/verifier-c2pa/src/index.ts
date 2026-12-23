@@ -204,6 +204,47 @@ export function hasJumbfStore(bytes: Uint8Array): boolean {
 }
 
 /**
+ * The PEM blocks in a text, in order: each from "-----BEGIN <LABEL>-----" to the
+ * next "-----END <LABEL>-----". A scan rather than one regular expression, so a
+ * long text of BEGIN lines with no END can't make it slow.
+ */
+function pemBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  // The label after BEGIN or END, if a valid one ("CERTIFICATE") follows at `at`; it ends at the next "-----".
+  const labelEnd = (at: number): number => {
+    const head = text.slice(at, at + 80);
+    const k = head.indexOf("-----");
+    return k > 0 && /^[A-Z0-9 ]+$/.test(head.slice(0, k)) ? at + k : -1;
+  };
+  let from = 0;
+  for (;;) {
+    const begin = text.indexOf("-----BEGIN ", from);
+    if (begin < 0) break;
+    const afterBegin = labelEnd(begin + 11);
+    if (afterBegin < 0) {
+      from = begin + 11;
+      continue;
+    }
+    let search = afterBegin + 5;
+    let block = "";
+    for (;;) {
+      const end = text.indexOf("-----END ", search);
+      if (end < 0) break;
+      const afterEnd = labelEnd(end + 9);
+      if (afterEnd >= 0) {
+        block = text.slice(begin, afterEnd + 5);
+        break;
+      }
+      search = end + 9;
+    }
+    if (!block) break; // no END after this BEGIN, so none after any later one either
+    blocks.push(block);
+    from = begin + block.length;
+  }
+  return blocks;
+}
+
+/**
  * Join PEM texts into one string. Refuses anything that is not PEM, because the
  * engine treats a string that looks like a URL as an address to fetch, and
  * trust settings should never cause network access by accident.
@@ -214,8 +255,8 @@ export function pemText(value: string | string[], what = "trust anchors and allo
   for (const p of parts) {
     // Keep only the PEM blocks. The engine fetches any value that starts with
     // "http", so text before the first block (a comment, a URL) never reaches it.
-    const found = p.match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g);
-    if (!found) throw new Error(`${what} must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs`);
+    const found = pemBlocks(p);
+    if (!found.length) throw new Error(`${what} must be PEM text (-----BEGIN CERTIFICATE-----), not paths or URLs`);
     for (const b of found) {
       // A certificate block that does not parse would be dropped by the engine without a word.
       if (b.startsWith("-----BEGIN CERTIFICATE-----")) {
