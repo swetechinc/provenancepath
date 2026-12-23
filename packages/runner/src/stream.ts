@@ -215,10 +215,40 @@ function count(s: string | undefined, what: string): number {
 
 // ---------------------------------------------------------------- HLS
 
-function hlsAttrs(s: string): Record<string, string> {
+/**
+ * An HLS attribute list (KEY=value,KEY="quoted, value",...). Each key is the run
+ * of A-Z, 0-9 and "-" just before an "="; a value runs to its closing quote, or
+ * else to the next comma. A scan rather than a regular expression, so a long run
+ * of key characters with no "=" can't make it slow.
+ * @internal Exported for tests.
+ */
+export function hlsAttrs(s: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of s.matchAll(/([A-Z0-9-]+)=("([^"]*)"|[^,]*)/g)) out[m[1]!] = m[3] ?? m[2]!;
-  return out;
+  const keyChar = (c: string) => (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c === "-";
+  let at = 0;
+  for (;;) {
+    const eq = s.indexOf("=", at);
+    if (eq < 0) return out;
+    let k = eq;
+    while (k > at && keyChar(s[k - 1]!)) k--;
+    if (k === eq) {
+      at = eq + 1;
+      continue;
+    }
+    const key = s.slice(k, eq);
+    if (s[eq + 1] === '"') {
+      const close = s.indexOf('"', eq + 2);
+      if (close >= 0) {
+        out[key] = s.slice(eq + 2, close);
+        at = close + 1;
+        continue;
+      }
+    }
+    const comma = s.indexOf(",", eq + 1);
+    const end = comma < 0 ? s.length : comma;
+    out[key] = s.slice(eq + 1, end);
+    at = end;
+  }
 }
 
 const lines = (text: string) =>
@@ -336,6 +366,36 @@ function dropMarkup(text: string): string {
   }
 }
 
+/** The name without its namespace prefix: "cenc:pssh" is "pssh". */
+const localName = (name: string) => name.slice(name.lastIndexOf(":") + 1);
+
+/**
+ * The name="value" (or name='value') pairs in a tag's attribute text, which the
+ * tag pattern has already checked has that shape. A scan rather than a regular
+ * expression, so a long run of name characters can't make it slow.
+ */
+/** @internal Exported for tests. */
+export function readAttributes(text: string): [string, string][] {
+  const out: [string, string][] = [];
+  const space = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
+  let i = 0;
+  while (i < text.length) {
+    while (space(text[i])) i++;
+    const eq = text.indexOf("=", i);
+    if (eq < 0) break;
+    const name = text.slice(i, eq).trim();
+    let j = eq + 1;
+    while (space(text[j])) j++;
+    const quote = text[j];
+    if (quote !== '"' && quote !== "'") break;
+    const close = text.indexOf(quote, j + 1);
+    if (close < 0) break;
+    if (name) out.push([name, text.slice(j + 1, close)]);
+    i = close + 1;
+  }
+  return out;
+}
+
 /** Enough of XML for a DASH manifest: elements, attributes and the text of leaf elements such as BaseURL. */
 export function parseXml(text: string): Node {
   const root: Node = { name: "#root", attrs: {}, children: [] };
@@ -344,7 +404,7 @@ export function parseXml(text: string): Node {
   let last = 0;
   for (const m of body.matchAll(/<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g)) {
     const [, close, name, attrText, selfClose] = m;
-    const local = name!.replace(/^.*:/, "");
+    const local = localName(name!);
     const between = body.slice(last, m.index).trim();
     last = m.index! + m[0].length;
     if (between && cur !== root) cur.text = unescape((cur.text ?? "") + between);
@@ -353,7 +413,7 @@ export function parseXml(text: string): Node {
       continue;
     }
     const attrs: Record<string, string> = {};
-    for (const a of attrText!.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attrs[a[1]!.replace(/^.*:/, "")] = unescape(a[2] ?? a[3] ?? "");
+    for (const [attr, value] of readAttributes(attrText!)) attrs[localName(attr)] = unescape(value);
     const node: Node = { name: local, attrs, children: [], parent: cur };
     cur.children.push(node);
     if (!selfClose) cur = node;
