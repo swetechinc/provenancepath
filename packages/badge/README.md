@@ -4,6 +4,11 @@ Part of [ProvenancePath](https://github.com/swetechinc/provenancepath), an open-
 
 A React badge and details panel that show visitors the Content Credential an image, video or audio file carries: who signed it, whether it says it was made or edited with AI, its history, and whether the credential checks out. It reads the output of `provenancepath inspect --json`.
 
+<p>
+  <img src="https://raw.githubusercontent.com/swetechinc/provenancepath/main/docs/images/badge-ai-generated.png" alt="The badge's panel open on an AI-generated test image" width="300">
+  <img src="https://raw.githubusercontent.com/swetechinc/provenancepath/main/docs/images/badge-changed.png" alt="The badge's panel open on a test image changed after signing" width="300">
+</p>
+
 ## Use
 
 Check the file on the server, keep only the summary, and send that to the page:

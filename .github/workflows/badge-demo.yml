@@ -1,0 +1,39 @@
+name: Badge demo
+
+# Builds the badge demo page from signed test fixtures and takes pictures of
+# every state, so a change to the badge shows up as pictures on the pull
+# request. The page and the pictures are uploaded as an artifact.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: Build the demo and take pictures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # No .corpus/ here, so the page holds only the signed test fixtures.
+      - run: node examples/badge/build.mjs badge-demo/site
+      # Playwright drives the Chrome the runner already has; no browser is downloaded.
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.1
+      - run: node examples/badge/screenshots.mjs badge-demo/site badge-demo/shots
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: badge-demo
+          path: badge-demo
+          if-no-files-found: error

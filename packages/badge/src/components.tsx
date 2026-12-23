@@ -261,8 +261,10 @@ export function CredentialBadge({ summary, hideWhenNone = false, defaultOpen = f
           setOpen(!open);
         }}
       >
-        <CredentialIcon state={summary.state} />
-        <span className="ppb-badge-text">{summary.state === "none" ? "No Content Credentials" : "Content Credentials"}</span>
+        <span className="ppb-badge-label">
+          <CredentialIcon state={summary.state} />
+          <span className="ppb-badge-text">{summary.state === "none" ? "No Content Credentials" : "Content Credentials"}</span>
+        </span>
         {text.badge ? <span className="ppb-badge-state">{text.badge}</span> : null}
       </button>
       <CredentialPanel
