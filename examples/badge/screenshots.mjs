@@ -21,7 +21,8 @@ const { chromium } = createRequire(join(resolve(pwDir), "noop.js"))("playwright"
 await mkdir(shots, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL ?? "chrome" });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  // Reduced motion turns off the panel's fade-in, so a picture never catches it half drawn.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
   await page.goto(pathToFileURL(resolve(site, "index.html")).href);
   await page.waitForLoadState("networkidle");
 
@@ -43,8 +44,11 @@ try {
     await badge.click();
     const panel = card.locator(".ppb-panel");
     await panel.waitFor({ state: "visible" });
-    const a = await card.boundingBox();
-    const b = await panel.boundingBox();
+    // boundingBox() is relative to the viewport; a full-page clip needs page coordinates.
+    const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+    const shift = (r) => ({ ...r, x: r.x + scroll.x, y: r.y + scroll.y });
+    const a = shift(await card.boundingBox());
+    const b = shift(await panel.boundingBox());
     const pad = 12;
     const x = Math.max(0, Math.min(a.x, b.x) - pad);
     const y = Math.max(0, Math.min(a.y, b.y) - pad);

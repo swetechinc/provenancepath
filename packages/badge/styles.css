@@ -38,8 +38,9 @@
 
 .ppb-badge {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.35em;
+  gap: 0 0.35em;
   margin: 0;
   padding: 0.25em 0.7em 0.25em 0.5em;
   min-height: 2em;
@@ -52,6 +53,8 @@
   cursor: pointer;
 }
 .ppb-badge .ppb-icon { color: var(--ppb-accent, #4a5360); flex: none; }
+/* On a narrow picture the state moves to its own line instead of each phrase breaking. */
+.ppb-badge-text, .ppb-badge-state { white-space: nowrap; }
 .ppb-badge-state { color: var(--ppb-accent, #4a5360); font-weight: 600; }
 .ppb-badge-state::before { content: "·"; margin-inline-end: 0.35em; color: var(--ppb-muted, #4a5360); font-weight: 400; }
 .ppb-badge:hover { box-shadow: 0 0 0 1px var(--ppb-accent, #4a5360); }
