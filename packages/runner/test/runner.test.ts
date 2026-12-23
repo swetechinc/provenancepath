@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -191,9 +191,10 @@ describe("http adapter", () => {
             res.writeHead(400).end("only addresses on 127.0.0.1 are fetched");
             return;
           }
-          void fetch(`http://127.0.0.1:${port}/${src.pathname.slice(1)}${src.search}`).then(async (r) => {
-            res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "" }).end(Buffer.from(await r.arrayBuffer()));
-          });
+          get({ host: "127.0.0.1", port, path: `${src.pathname}${src.search}` }, (r) => {
+            res.writeHead(r.statusCode ?? 502, { "content-type": r.headers["content-type"] ?? "" });
+            r.pipe(res);
+          }).on("error", () => res.writeHead(502).end());
         } else if (path === "/no-fetch") {
           res.writeHead(400).end("url parameter is not allowed");
         } else if (path === "/html") {
