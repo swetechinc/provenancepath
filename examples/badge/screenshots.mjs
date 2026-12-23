@@ -37,7 +37,7 @@ try {
     ["stripped", "none"],
   ];
   for (const [fixture, name] of states) {
-    const card = page.locator("li.card", { has: page.locator("h2", { hasText: `Test fixture: ${fixture}` }) });
+    const card = page.locator("li.card", { has: page.getByRole("heading", { level: 2, name: `Test fixture: ${fixture}`, exact: true }) });
     if ((await card.count()) !== 1) throw new Error(`no single card for the ${fixture} fixture`);
     const badge = card.locator(".ppb-badge");
     await badge.click();
