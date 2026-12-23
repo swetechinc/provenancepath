@@ -46,7 +46,8 @@ function mediaSlot<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export function createResolutionServer(index: ManifestIndex, options: ResolutionServerOptions = {}): Server {
-  const base = (options.basePath ?? "").replace(/\/+$/, "");
+  let base = options.basePath ?? "";
+  while (base.endsWith("/")) base = base.slice(0, -1);
   const maxBody = options.maxBodyBytes ?? 16 * 1024 * 1024;
   const threshold = options.threshold ?? DEFAULT_THRESHOLD;
   return createServer((req, res) => {

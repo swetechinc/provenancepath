@@ -5,6 +5,7 @@
 - **Badge on narrow pictures**: the icon and each phrase stay whole, and the state ("changed after signing") moves to its own line instead of each phrase breaking into columns. The badge's label is now wrapped in `.ppb-badge-label`.
 - **Badge pictures**: the README shows the badge in every state, and a Badge demo workflow builds the demo from the signed test fixtures and uploads fresh pictures on every pull request.
 - **`scripts/fetch-corpus.mjs`**: each request times out after 60 seconds, a trust list or file that can't be downloaded no longer stops the rest, and the script ends by naming what is missing and what to do next.
+- **Code scanning**: regular expressions that a long, crafted input could make slow are now plain scans: PEM blocks in trust settings, comments and CDATA in a DASH manifest, a remote manifest URL's path, base32 padding and a resolver's base path. They find the same things as before; an unclosed comment in a DASH manifest now ends it. The test server that stands in for an image optimizer fetches only from 127.0.0.1.
 
 ## 0.2.0
 

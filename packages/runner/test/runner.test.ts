@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -177,16 +177,24 @@ describe("http adapter", () => {
           res.end(body);
         } else if (path === "/form") {
           // Pull the file part back out of the multipart body.
-          const boundary = /boundary=(.+)$/.exec(req.headers["content-type"] ?? "")![1]!;
+          const type = req.headers["content-type"] ?? "";
+          const boundary = type.slice(type.indexOf("boundary=") + "boundary=".length);
           const part = body.toString("latin1").split(`--${boundary}`)[1]!;
           const start = part.indexOf("\r\n\r\n") + 4;
           res.writeHead(200).end(Buffer.from(part.slice(start, part.length - 2), "latin1"));
         } else if (path === "/fetch") {
           // Like an image optimizer: fetch the image from the address in ?url= and send it back.
-          const src = new URL(req.url ?? "/", "http://x").searchParams.get("url")!;
-          void fetch(src).then(async (r) => {
-            res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "" }).end(Buffer.from(await r.arrayBuffer()));
-          });
+          // Only the runner's own file server on this machine, as an optimizer with an allow-list would.
+          const src = new URL(new URL(req.url ?? "/", "http://x").searchParams.get("url") ?? "", "http://invalid");
+          const port = Number.parseInt(src.port, 10);
+          if (src.protocol !== "http:" || src.hostname !== "127.0.0.1" || !(port > 0 && port < 65536)) {
+            res.writeHead(400).end("only addresses on 127.0.0.1 are fetched");
+            return;
+          }
+          get({ host: "127.0.0.1", port, path: `${src.pathname}${src.search}` }, (r) => {
+            res.writeHead(r.statusCode ?? 502, { "content-type": r.headers["content-type"] ?? "" });
+            r.pipe(res);
+          }).on("error", () => res.writeHead(502).end());
         } else if (path === "/no-fetch") {
           res.writeHead(400).end("url parameter is not allowed");
         } else if (path === "/html") {

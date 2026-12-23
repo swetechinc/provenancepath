@@ -137,7 +137,8 @@ export async function resolveRemoteManifest(url: string, options: RemoteManifest
 }
 
 async function readFromFolder(rest: string, folder: string, url: string): Promise<RemoteLookup> {
-  const path = rest.replace(/[?#].*$/, "");
+  const cut = rest.search(/[?#]/);
+  const path = cut < 0 ? rest : rest.slice(0, cut);
   const parts = path.split("/");
   let segments: string[];
   try {
