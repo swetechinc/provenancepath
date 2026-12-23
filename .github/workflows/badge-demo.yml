@@ -37,5 +37,3 @@ jobs:
           name: badge-demo
           path: badge-demo
           if-no-files-found: error
-      - name: TEMP print pictures
-        run: for f in badge-demo/shots/*.png; do echo "BEGIN $f"; base64 -w 76 "$f"; echo "END $f"; done
