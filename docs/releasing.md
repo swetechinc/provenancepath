@@ -46,3 +46,5 @@ A new trusted publisher that has not published within two days expires on npm's 
 4. Create a GitHub release for the tag with the changelog section as its notes. Mark a release candidate as a pre-release. The GitHub Action is then usable as `swetechinc/provenancepath@v0.2.0`.
 
 A published version can't be replaced. If something is wrong, deprecate it (`npm deprecate`) and publish the next version.
+
+The GitHub Action needs no step of its own. It downloads the packages at its commit's version from npm and uses their compiled files only when their source is the same as the commit's (`scripts/action-prebuilt.mjs`). Until the publish finishes, and at any commit after it that changes a package, it builds from source, which gives the same result a few seconds later.

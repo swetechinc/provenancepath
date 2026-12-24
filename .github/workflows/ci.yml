@@ -70,3 +70,23 @@ jobs:
         run: |
           for f in report.json junit.xml summary.md report.html; do test -s "$REPORT_DIR/$f"; done
           node -e 'const r=require(process.argv[1]); if (r.summary.failed||r.summary.errored) process.exit(1)' "$REPORT_DIR/report.json"
+
+  action-release:
+    name: GitHub Action self-test (published packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The self-test above builds whenever a package has changed since the last release. This one
+      # puts a release's packages under the current action, so the npm route is always tested too.
+      - name: Use the packages of a release
+        run: |
+          git fetch --depth 1 origin tag v0.2.0
+          git checkout v0.2.0 -- packages package.json pnpm-lock.yaml pnpm-workspace.yaml
+      - name: Run the action on the re-sign example (every check should pass)
+        uses: ./
+        with:
+          working-directory: examples/resign
+          fixtures: fixtures
+          upload-report: "false"
+      - name: Check nothing was compiled
+        run: test -s packages/cli/dist/bin.js && test ! -e node_modules/typescript

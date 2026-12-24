@@ -36,15 +36,21 @@ runs:
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: ${{ inputs.node-version }}
-    - name: Build ProvenancePath
+    - name: Set up ProvenancePath
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
         COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       run: |
         corepack enable
-        pnpm install --frozen-lockfile
-        pnpm build
+        # A release is already compiled on npm. Any other commit is compiled here.
+        # Either way the dependencies are the ones pnpm-lock.yaml pins.
+        if node scripts/action-prebuilt.mjs; then
+          pnpm install --frozen-lockfile --prod --filter provenancepath...
+        else
+          pnpm install --frozen-lockfile
+          pnpm build
+        fi
     - name: Run ProvenancePath
       id: run
       shell: bash

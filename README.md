@@ -362,7 +362,7 @@ A regression is a case that now fails and did not, or now fails at a different s
     baseline: provenancepath.baseline.json   # optional
 ```
 
-The action builds ProvenancePath from source, runs `provenancepath test`, writes JSON, JUnit, Markdown and HTML reports, adds the Markdown summary to the job page and uploads the reports as an artifact. Inputs reach the shell only through environment variables.
+At a release, the action uses the compiled packages from npm, at exactly that version; at any other commit it builds from source. Both install the dependencies pinned in `pnpm-lock.yaml`. It then runs `provenancepath test`, writes JSON, JUnit, Markdown and HTML reports, adds the Markdown summary to the job page and uploads the reports as an artifact. Inputs reach the shell only through environment variables.
 
 Other commands:
 
