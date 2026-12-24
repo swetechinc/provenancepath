@@ -1,0 +1,954 @@
+{
+  "schema": "provenancepath.baseline/v1",
+  "createdAt": "2026-12-24T05:44:55.636Z",
+  "cases": {
+    "cloudflare-no-op-auto/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-no-op-auto/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-no-op-auto/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op-auto/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-no-op-auto/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op-auto/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "cloudflare-no-op/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "cloudflare-no-op/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-no-op/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "cloudflare-no-op/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "cloudflare-no-op/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-no-op/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-no-op/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-no-op/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-original/jpeg-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/jpeg-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/jpeg-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/jpeg-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/jpeg-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "cloudflare-original/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "cloudflare-original/png-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/png-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/png-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/png-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/png-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "cloudflare-original/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "cloudflare-original/webp-ai-edited": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/webp-ai-generated": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/webp-captured": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/webp-derived": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/webp-large-manifest": {
+      "status": "pass",
+      "finalVerdict": "verified"
+    },
+    "cloudflare-original/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "broken"
+    },
+    "cloudflare-original/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-original/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "untrusted"
+    },
+    "cloudflare-resize-avif/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-avif/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-avif/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-avif/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-avif/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-avif/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-keep-metadata/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-keep-metadata/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-keep-metadata/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-keep-metadata/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-webp/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-webp/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize-webp/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize-webp/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize-webp/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/jpeg-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/jpeg-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize/jpeg-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/jpeg-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/png-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/png-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize/png-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/png-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-ai-edited": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-ai-generated": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-captured": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-derived": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-large-manifest": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    },
+    "cloudflare-resize/webp-stripped": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/webp-tampered": {
+      "status": "pass",
+      "finalVerdict": "stripped"
+    },
+    "cloudflare-resize/webp-unsigned": {
+      "status": "pass",
+      "finalVerdict": "missing"
+    },
+    "cloudflare-resize/webp-untrusted-signer": {
+      "status": "fail",
+      "finalVerdict": "stripped",
+      "breakCause": "stripped-and-reencoded",
+      "breakStep": "cloudflare"
+    }
+  }
+}

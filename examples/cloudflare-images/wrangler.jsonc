@@ -1,0 +1,12 @@
+{
+  // A Worker with no code: it serves the signed test images in ./public as static
+  // files, with Cloudflare's /cdn-cgi/image/ resizing turned on for them.
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "provenancepath-image-test",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./public" },
+  // No allowed_origins: only images from this Worker's own address can be resized.
+  "images": { "url_transformations": { "enabled": true } }
+}

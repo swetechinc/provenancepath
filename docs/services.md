@@ -1,8 +1,8 @@
 # Which image services keep Content Credentials
 
-Measured December 2026 by [ProvenancePath](../README.md), on real running services, with signed JPEG, PNG, WebP and AVIF test images, some labeled AI-generated or AI-edited. Every result here is re-checked in CI against a pinned version of the service, so this page changes when a service does.
+Measured December 2026 by [ProvenancePath](../README.md), on real running services, with signed JPEG, PNG, WebP and AVIF test images, some labeled AI-generated or AI-edited. Every result but Cloudflare's is re-checked in CI against a pinned version of the service, so this page changes when a service does.
 
-**The short answer: none of them keep a credential on an image they resize or convert.** Ten services were measured. Each one drops the credential, and with it the AI label, from every image it resizes, re-encodes or converts, and turning off their metadata stripping makes no difference. What survives is the original: the file as uploaded, or a pass-through option that serves it untouched.
+**The short answer: by default, none of them keep a credential on an image they resize or convert.** Eleven services were measured. With its default settings, each one drops the credential, and with it the AI label, from every image it resizes, re-encodes or converts, and turning off their metadata stripping makes no difference. What survives is the original: the file as uploaded, or a pass-through option that serves it untouched. One service has a setting that does better: with Preserve Content Credentials on, Cloudflare Images re-signs what it resizes and keeps the original's credential as its parent.
 
 | Service | Resized or converted | Original or pass-through | Setting that keeps the credential |
 |---|---|---|---|
@@ -15,6 +15,7 @@ Measured December 2026 by [ProvenancePath](../README.md), on real running servic
 | [WordPress](../examples/wordpress) 7.2 | ➖ removed from `medium`, `thumbnail`, WebP and AVIF copies, even with `image_strip_meta` off or the GD editor | ✅ kept in the upload and the full size | `big_image_size_threshold` off, for uploads over 2560 px |
 | [Ghost](../examples/ghost) 6.84 | ➖ removed from every `size/` and `format/` URL | ➖ removed from the image posts embed; ✅ kept in the stored `_o` original | `imageOptimization__resize=false` |
 | [Directus](../examples/directus) 12.7 | ➖ removed from every transform | ✅ kept at `/assets/<id>` with no query | none for transforms |
+| [Cloudflare Images](../examples/cloudflare-images), December 24, 2026 | ➖ removed, even with `metadata=keep` | ✅ kept for JPEG and PNG when there is nothing to resize; ➖ removed from WebP, and from everything with `format=auto` | Preserve Content Credentials, a switch per domain: every resized image is re-signed with the original as its parent. [Know the limits](../examples/cloudflare-images#with-preserve-content-credentials-on): the signer was not on the C2PA trust list when measured, and the AI label is only in the history |
 | [Upload server with sharp](../examples/upload-server) 0.35 | ➖ removed, even with `keepMetadata()` | ✅ kept when stored as uploaded | store the upload as is |
 
 No service carried an old credential onto a changed image, so none of them made a credential that reads as tampered. The image simply comes out unlabeled. A viewer then cannot tell an AI-generated picture from any other.
@@ -39,4 +40,4 @@ Add `--baseline provenancepath.baseline.json --update-baseline` once, commit the
 
 ## How these were measured
 
-Each service ran locally, from the version in the table, with its defaults unless a row says otherwise. The test images are made by `provenancepath fixtures`: small synthetic images signed by a test certificate authority, with the result each should give. Each folder in [examples](../examples) has the commands, the config, the exact requests and the full results, and [docs/compatibility.md](compatibility.md) has the command-line tools. Hosted services (Cloudinary, imgix, Cloudflare Images and others) need an account and are not measured here yet; the same configs work against them.
+Each service but Cloudflare ran locally, from the version in the table, with its defaults unless a row says otherwise. Cloudflare Images was measured on one day, on Cloudflare's own servers and the free plan: with the default settings from a `workers.dev` address, and with Preserve Content Credentials on from a domain. The test images are made by `provenancepath fixtures`: small synthetic images signed by a test certificate authority, with the result each should give. Each folder in [examples](../examples) has the commands, the config, the exact requests and the full results, and [docs/compatibility.md](compatibility.md) has the command-line tools. Other hosted services (Cloudinary, imgix) need an account and are not measured here yet.
