@@ -1,6 +1,6 @@
 {
   "name": "@provenancepath/core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Result model, verdict rules and step diagnosis for ProvenancePath.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",

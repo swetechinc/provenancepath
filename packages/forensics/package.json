@@ -1,6 +1,6 @@
 {
   "name": "@provenancepath/forensics",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Parsers for C2PA carriers in JPEG, PNG, WebP, AVIF, HEIC and MP4, with structural diffing and per-track media hashes.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",

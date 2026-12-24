@@ -159,6 +159,11 @@ Finding a credential again, and showing it. All ten packages at `0.2.0`; `@prove
 - Tested on the fixtures' real `inspect` output, on the corpus's expired Google and Nikon files, rendered on the server and driven in a DOM. [examples/badge](../examples/badge) builds a page with every state.
 - Not done: an expired-certificate fixture (the C2PA engine refuses to sign with an expired certificate, so the test uses the corpus and a fixture's output with the engine's expired codes), translations, and a visual check in real browsers.
 
+## 0.2.1
+
+- Fixes only, at the same version in all ten packages: the badge stays readable on narrow pictures, and regular expressions that a long, crafted input could make slow are plain scans.
+- The README shows the badge in every state, from pictures CI takes of the demo page in Chrome.
+
 ## Later
 
 A runtime gateway, hosted monitoring.
