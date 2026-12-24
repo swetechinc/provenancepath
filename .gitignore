@@ -11,3 +11,5 @@ examples/*/fixtures/
 .venv/
 out/
 badge-demo/
+examples/*/public/
+.wrangler/

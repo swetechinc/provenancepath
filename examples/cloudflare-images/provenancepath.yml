@@ -1,0 +1,71 @@
+version: 1
+inputs:
+  - fixtures: ./fixtures
+    # Cloudflare reads AVIF sources only on Enterprise plans, so AVIF inputs are left out.
+    formats: [jpeg, png, webp]
+pipelines:
+  - name: cloudflare-original
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "original", "{input}", "{output}"]
+    expect:
+      - verdict: [verified]
+      - disclosureKept: true
+  - name: cloudflare-resize
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=120", "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: cloudflare-resize-webp
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=120,format=webp", "{input}", "{output}"]
+          outputExt: webp
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: cloudflare-resize-avif
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=120,format=avif", "{input}", "{output}"]
+          outputExt: avif
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: cloudflare-no-op
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=2000", "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: cloudflare-no-op-auto
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=2000,format=auto", "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
+  - name: cloudflare-resize-keep-metadata
+    steps:
+      - name: cloudflare
+        use: command
+        with:
+          run: [node, ./fetch.mjs, "width=120,metadata=keep", "{input}", "{output}"]
+    expect:
+      - verdict: [verified, re-signed]
+      - disclosureKept: true
