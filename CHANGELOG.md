@@ -1,11 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
-- **Badge on narrow pictures**: the icon and each phrase stay whole, and the state ("changed after signing") moves to its own line instead of each phrase breaking into columns. The badge's label is now wrapped in `.ppb-badge-label`.
-- **Badge pictures**: the README shows the badge in every state, and a Badge demo workflow builds the demo from the signed test fixtures and uploads fresh pictures on every pull request.
-- **`scripts/fetch-corpus.mjs`**: each request times out after 60 seconds, a trust list or file that can't be downloaded no longer stops the rest, and the script ends by naming what is missing and what to do next.
-- **Code scanning**: regular expressions that a long, crafted input could make slow are now plain scans: PEM blocks in trust settings, comments and CDATA in a DASH manifest, a remote manifest URL's path, base32 padding and a resolver's base path. They find the same things as before; an unclosed comment in a DASH manifest now ends it. The test server that stands in for an image optimizer fetches only from 127.0.0.1. Attributes in a DASH manifest and attribute lists in an HLS playlist are read the same way.
+A maintenance release: the badge now reads properly on narrow pictures, and long, crafted playlists, manifests and trust files no longer slow a check down. There are no new commands or settings.
+
+**Install:** `npx provenancepath` (or `npm install -g provenancepath`), Node 22.12 or later; the badge is `npm install @provenancepath/badge`. The GitHub Action is `swetechinc/provenancepath@v0.2.1`.
+
+### New since 0.2.0
+
+- **Badge on narrow pictures** ([`@provenancepath/badge`](packages/badge)): the icon and each phrase stay whole, and the state ("changed after signing") moves to its own line instead of each phrase breaking into columns. If your own CSS reaches inside the badge, check it: the icon and "Content Credentials" now sit in a `.ppb-badge-label` element, which also draws the dot that `.ppb-badge-state` used to draw.
+- **Crafted input**: regular expressions that a long, crafted input could make slow are now plain scans. They read HLS attribute lists, DASH manifests, PEM blocks in trust settings, a remote manifest URL's path, ISCC codes and a resolver's base path. Ordinary files read the same as before.
+- **Broken DASH manifests**: a comment, processing instruction or CDATA section that is never closed now ends the manifest there. Before, the elements after it were still read.
+- **Badge pictures**: the README shows the badge [in every state](docs/images/badge-states.png), and CI takes fresh pictures of the demo page on every pull request.
+- **For contributors**: `scripts/fetch-corpus.mjs` gives up on a request after 60 seconds, carries on past a trust list or file it can't download, and ends by naming what is missing and what to do next. The test server that stands in for an image optimizer fetches only from 127.0.0.1.
+
+### Known issues
+
+- Installing still pulls in `@contentauth/c2pa-node` 0.12.3 and its install script. `npm audit` now reports one advisory for it, `unzipper` 0.10 (GHSA-2756-j7rr-9464), on a code path the install script does not use (see rc.2 below); the `glob` advisory listed there no longer applies to the version it installs.
+- TrustMark is measured only in CI, because its models download from Adobe's server, and has no baseline yet. Audio and video codes were compared bit for bit with FFmpeg 6.1.1 and `fpcalc` 1.5.1 only.
+- The badge's demo page is now drawn in Chrome in CI, but the React component itself is still tested only on the server and in a simulated DOM.
 
 ## 0.2.0
 

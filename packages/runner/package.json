@@ -1,6 +1,6 @@
 {
   "name": "@provenancepath/runner",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Runs images and video through real pipeline steps and records what happens to their Content Credentials.",
   "license": "Apache-2.0",
   "author": "ProvenancePath contributors",

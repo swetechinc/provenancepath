@@ -29,20 +29,20 @@ A new trusted publisher that has not published within two days expires on npm's 
 2. Tag the merge commit and push the tag:
 
    ```sh
-   git tag v0.2.0 <merge commit>
-   git push origin v0.2.0
+   git tag v0.2.1 <merge commit>
+   git push origin v0.2.1
    ```
 
-3. The release workflow runs in two jobs. The first, with no secrets, checks that the tag matches every package version, builds from clean, runs the tests and the pack-and-install check, and packs the tarballs. The second, in the `npm` environment, publishes exactly those tarballs with npm provenance and `--ignore-scripts`, dependencies first. If it fails halfway, re-run it: versions already published are skipped. If the first job fails, nothing was published: fix the cause in a pull request, then move the tag to the new merge commit (`git push --delete origin v0.2.0`, then tag and push again; a tag ruleset may need a maintainer's bypass for the delete).
+3. The release workflow runs in two jobs. The first, with no secrets, checks that the tag matches every package version, builds from clean, runs the tests and the pack-and-install check, and packs the tarballs. The second, in the `npm` environment, publishes exactly those tarballs with npm provenance and `--ignore-scripts`, dependencies first. If it fails halfway, re-run it: versions already published are skipped. If the first job fails, nothing was published: fix the cause in a pull request, then move the tag to the new merge commit (`git push --delete origin v0.2.1`, then tag and push again; a tag ruleset may need a maintainer's bypass for the delete).
 
    A version with a hyphen (`0.1.0-rc.2`) goes to the `next` dist-tag, a plain version (`0.1.0`) to `latest`. A stable release leaves `next` on the last release candidate, so `npx provenancepath@next` gets an older version until the next candidate. To point it at the stable release too, run this once with an npm login that has two-factor authentication (trusted publishing can only publish, not move tags):
 
    ```sh
-   v=0.2.0
+   v=0.2.1
    for p in provenancepath @provenancepath/core @provenancepath/forensics @provenancepath/softbinding @provenancepath/verifier-c2pa @provenancepath/fixtures @provenancepath/runner @provenancepath/reporters @provenancepath/cli; do
      npm dist-tag add "$p@$v" next
    done
    ```
-4. Create a GitHub release for the tag with the changelog section as its notes. Mark a release candidate as a pre-release. The GitHub Action is then usable as `swetechinc/provenancepath@v0.2.0`.
+4. Create a GitHub release for the tag with the changelog section as its notes. Mark a release candidate as a pre-release. The GitHub Action is then usable as `swetechinc/provenancepath@v0.2.1`.
 
 A published version can't be replaced. If something is wrong, deprecate it (`npm deprecate`) and publish the next version.
